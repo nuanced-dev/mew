@@ -35,6 +35,19 @@ final class MewUITests: XCTestCase {
     XCTAssertTrue(app.buttons["projectPicker"].label.contains("pacific-northwest"))
     capture("large")
     try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait])
+    app.buttons["projectPicker"].tap()
+    let details = app.descendants(matching: .any)["Selected project URL"].firstMatch
+    XCTAssertTrue(details.waitForExistence(timeout: 5))
+    details.tap()
+    app.swipeUp()
+    let address = app.descendants(matching: .any).matching(
+      NSPredicate(
+        format: "label BEGINSWITH 'https://github.com/' AND label ENDSWITH 'pacific-northwest'")
+    ).firstMatch
+    XCTAssertTrue(address.waitForExistence(timeout: 5))
+    capture("projectAddress")
+    app.buttons["Cancel"].firstMatch.tap()
+    XCTAssertTrue(app.buttons["Use project"].waitForNonExistence(timeout: 5))
     let field = app.textFields["composer"]
     field.tap()
     field.typeText("Check the next draft")

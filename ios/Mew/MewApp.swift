@@ -252,6 +252,8 @@ struct Workspace: View {
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         .navigationTitle("Choose project").navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color(uiColor: .systemGroupedBackground), for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) { Button("Cancel") { project = false } }
         }
@@ -454,6 +456,8 @@ struct Workspace: View {
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         .navigationTitle("Active Work").navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Color(uiColor: .systemGroupedBackground), for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .toolbar { Button("Done") { work = false } }
     }
     .presentationBackground(Color(uiColor: .systemGroupedBackground))
