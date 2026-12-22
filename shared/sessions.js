@@ -1104,7 +1104,7 @@
       if (typeof saved !== 'string') {
         show('findProjects', true)
         status(saved?.status === 401 ? 'Sign in again to open shared projects.'
-          : 'Could not restore your last project. Refresh to choose a project.')
+          : 'Could not restore your last project.')
         return
       }
       pin = saved

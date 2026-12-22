@@ -116,6 +116,8 @@
   #sessions header button{min-height:38px}
 }
 #sessions #back[hidden] + #heading{order:0;flex:1}
+dialog#sessions header:has(#back[hidden]){max-height:none}
+dialog#sessions #back[hidden] + #heading{white-space:normal;line-height:1.2}
 dialog#sessions #back[hidden] ~ #leave{min-height:44px}
 
 /* The session rail owns the gutters, including when the Docs host is split. */
@@ -161,10 +163,11 @@ dialog#sessions #send{border-radius:50%;width:44px;height:44px;font-size:22px;ba
 dialog#sessions.reviewing>:not(#RunReview){display:none!important}
 dialog#sessions #RunReview{height:100%;overflow:auto;padding:8px 5px 30px;--surface-app:color-mix(in srgb,var(--ink) 5%,transparent);--docs-text:var(--ink)}
 @media(max-height:520px){
+  dialog#sessions #lobby:has(#lobbyStatus:not(:empty)) h2{display:none}
   dialog#sessions .compose{max-height:52%;padding:5px}
   dialog#sessions:has(#compose textarea:focus) #members:not(:has(details[open])),dialog#sessions:has(#compose textarea:focus) #projectPane:not([open]){display:none}
   dialog#sessions .compose textarea{max-height:calc(4.35em + 18px)}
-  dialog#sessions header.row{max-height:50px;flex-wrap:nowrap}
+  dialog#sessions header.row{max-height:max(50px,calc(1.45em + 16px));flex-wrap:nowrap}
   dialog#sessions #heading{flex:1;order:0}
 }
 dialog#sessions .run-row{font-size:.87em}

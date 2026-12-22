@@ -191,7 +191,17 @@ async function checkMobileOpening(context) {
     }
     assert.deepEqual(await page.evaluate(() => window.requests),[])
     if (action === 'reject') {
-      await page.getByRole('button',{name:'Refresh projects'}).click()
+      await page.setViewportSize({width:320,height:460})
+      await page.evaluate(() => { document.body.style.fontSize = '31px' })
+      const refresh = page.getByRole('button',{name:'Refresh projects'})
+      const header = await page.locator('#sessions header').boundingBox()
+      const control = await done.boundingBox()
+      assert(control.y >= header.y && control.y + control.height <= header.y + header.height + 0.5)
+      assert(await page.locator('#heading').evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+      assert(await refresh.evaluate(el => el.getBoundingClientRect().bottom <= el.parentElement.getBoundingClientRect().bottom))
+      await refresh.focus()
+      await capture(page,'restore-large')
+      await refresh.press('Enter')
       const project = page.getByRole('button',{name:'Weather stations · member'})
       await project.waitFor()
       assert.deepEqual(await page.evaluate(() => window.requests),['projects'])
