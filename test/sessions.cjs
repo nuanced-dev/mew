@@ -18,6 +18,7 @@ const objectives = [1,2].map(() => ({kind:'checkpoint',runId:randomUUID(),checkp
 history.push(...objectives.map(record=>({record})))
 const second = randomUUID()
 let deniedRead, missingRoute, legacy, nextTitle, saved = '', title, invited, joined, revoked, drop, offline
+let agentAvailable = true, viewOnly = false
 const service = http.createServer(async (req,res) => {
   const index = req.headers.authorization === 'Bearer sam' ? 0 : 1
   assert.equal(req.headers.authorization, index ? 'Bearer lee' : 'Bearer sam')
@@ -59,7 +60,7 @@ const service = http.createServer(async (req,res) => {
     const {task,entry,revision} = data.request
     if (task === 'append') {
       assert.equal(revision,history.length)
-      history.push({record:entry})
+      history.push({record:entry,revision:history.length+1})
       return send({revision:history.length})
     }
     if (task === 'resume') {
@@ -75,7 +76,13 @@ const service = http.createServer(async (req,res) => {
     assert.equal(data.op,'presence')
     return send({online:data.online})
   }
-  if (data.op === 'checkpoint') return send({},400)
+  if (data.op === 'checkpoint') {
+    const output = events.find(event => event.run === data.run && event.data?.type === 'output')
+    if (!output) return send({},400)
+    return send({ projectId, run:data.run, revision:pin.split('@')[1], checkpointId:history.at(-1).record.checkpointId,
+      status:events.some(event => event.run === data.run && event.kind === 'cancelled') ? 'cancelled' : 'running',
+      lastConfirmed:2, artifacts:[{session:sessionId,type:'output',seq:output.seq}] })
+  }
   if (receipts.has(data.requestId)) return send(receipts.get(data.requestId))
   const base = '/api/mew/v1/sessions'
   assert.equal(req.url,base)
@@ -83,7 +90,8 @@ const service = http.createServer(async (req,res) => {
     assert.equal(data.projectId,projectId)
     assert.equal(req.method,'POST')
     if (data.op === 'list') return send({ sessions:title && (!index || invited)
-      ? [{ sessionId, invitationId, title, accepted:!index || joined, role:person.role }, ...(nextTitle && !index ? [{sessionId:second,title:nextTitle,role:'owner',accepted:true}] : [])] : [] })
+      ? [{ sessionId, invitationId, title, accepted:!index || joined, role:person.role },
+        ...(nextTitle && !index ? [{sessionId:second,title:nextTitle,role:viewOnly ? 'viewer' : 'owner',accepted:true}] : [])] : [] })
     if (data.op === 'create' && title) { nextTitle=data.title; return send({sessionId:second}) }
     if (data.op === 'create') { title = data.title; return send({sessionId}) }
     assert.equal(data.sessionId,sessionId)
@@ -107,7 +115,7 @@ const service = http.createServer(async (req,res) => {
     return send({people:joined ? users : [users[0]], messages:messages.slice(data.after), cursor:messages.length, more:false})
   }
   assert.equal(data.sessionId,sessionId)
-  if (data.op === 'history') return send({execute:true,credentials:true,events:events.slice(data.after)})
+  if (data.op === 'history') return send({execute:true,credentials:agentAvailable,events:events.slice(data.after)})
   const run = data.run || objectives.find(item=>item.checkpointId===data.checkpointId)?.runId
   assert(run)
   if (data.op === 'invoke') assert(!events.some(e=>e.run===run))
@@ -242,6 +250,52 @@ async function run() {
   await a.locator('#projectNotes').getByText(/Exclude wire/).waitFor()
   await a.click('#projectLine')
   await a.getByRole('button',{name:'Ask agent'}).click()
+  // Reopening a private draft must preserve its exact checkpoint and caret.
+  // Changing a target behind the same checkpoint ID requires a fresh choice.
+  const privateDraft = a.locator('#docsComposer textarea')
+  const chosen = objectives[1]
+  await a.selectOption('#objective', chosen.checkpointId)
+  await privateDraft.fill('For the second checkpoint only')
+  await privateDraft.evaluate(box => box.setSelectionRange(8,14,'backward'))
+  await a.click('#back')
+  await a.getByText(/Delta reconstruction · owner/).click()
+  await a.waitForFunction(() => {
+    const field = document.querySelector('#docsComposer textarea')
+    return field === document.activeElement && field.selectionStart === 8 && field.selectionEnd === 14
+  })
+  assert.equal(await a.inputValue('#objective'),chosen.checkpointId)
+  assert.equal(await a.inputValue('#mode'),'invoke')
+  const authorized = chosen.runId
+  chosen.runId = randomUUID()
+  await a.locator('#recipientWarning').getByText(/Choose a recipient/).waitFor()
+  assert.equal(await a.inputValue('#mode'),'')
+  assert.equal(await a.locator('#docsComposer [aria-pressed=true]').count(),0)
+  await privateDraft.press('Enter')
+  assert.equal(await privateDraft.inputValue(),'For the second checkpoint only')
+  assert(!JSON.stringify(requests).includes('For the second checkpoint only'))
+  await capture(a,'changed-checkpoint')
+  chosen.runId = authorized
+  await a.reload()
+  await a.locator('.shared-resume').click()
+  await a.locator('#recipientWarning').getByText(/Choose a recipient/).waitFor()
+  assert.equal(await privateDraft.inputValue(),'For the second checkpoint only')
+  assert.equal(await a.inputValue('#mode'),'')
+  await a.getByRole('button',{name:'Ask agent'}).click()
+  await a.selectOption('#objective', objectives[0].checkpointId)
+  agentAvailable = false
+  await a.locator('#status').getByText(/Messages go to people only/).waitFor()
+  assert.equal(await a.inputValue('#mode'),'')
+  assert(await a.getByRole('button',{name:'Ask agent'}).isDisabled())
+  await privateDraft.press('Enter')
+  assert.equal(await privateDraft.inputValue(),'For the second checkpoint only')
+  assert(!JSON.stringify(requests).includes('For the second checkpoint only'))
+  await capture(a,'credentials-changed')
+  agentAvailable = true
+  await a.waitForFunction(() => !document.getElementById('mode').options[1].disabled)
+  assert.equal(await a.inputValue('#mode'),'')
+  await a.getByRole('button',{name:'Ask agent'}).click()
+  await a.selectOption('#objective', objectives[0].checkpointId)
+  await privateDraft.fill('')
   await a.click('#context summary')
   assert.match(await a.locator('#included').textContent(),/Sam.*wire decoding.*\nLee.*decoded COPY/)
   await capture(a,'recipient')
@@ -269,15 +323,46 @@ async function run() {
   await b.setViewportSize({width:820,height:1024})
   await b.click('#names')
   await capture(b,'tablet')
+  // Read-only synthetic receipts. No command or checkout is executed.
+  for (const data of [
+    {type:'command',seq:1,text:'compare decoded lengths'},
+    {type:'output',seq:2,text:'Decoded lengths match.',exitCode:0,stdout:'Lengths match.\n',stderr:'',
+      stdoutTruncated:false,stderrTruncated:false,stdoutRedacted:false,stderrRedacted:false}
+  ]) events.push({kind:'worker',run:events[0].run,seq:events.length+1,data,created:new Date().toISOString()})
   const returned = await client(chromium,1080,760,false)
   await returned.getByText(/Delta reconstruction · owner/).click()
   await returned.getByText('Cancel queued').waitFor()
   await capture(returned,'mac')
+  await returned.locator('#reviewSource').press('Enter')
+  await returned.waitForSelector('#close:focus')
+  await returned.locator('#RunReview').getByText(/Read only/).waitFor()
+  assert(!/undefined/.test(await returned.innerText('#RunReview')))
+  await returned.locator('#RunReview article details summary').first().click()
+  await returned.locator('#RunReview [data-stream=stdout]').getByText(/Lengths match/).waitFor()
+  await capture(returned,'mac-review')
+  await returned.keyboard.press('Escape')
+  await returned.waitForSelector('#reviewSource:focus')
+  assert(await returned.locator('#RunReview').isHidden())
+  await returned.emulateMedia({colorScheme:'dark'})
+  await returned.setViewportSize({width:680,height:560})
+  await returned.locator('#names').press('Enter')
+  await capture(returned,'mac-narrow-members')
+  await returned.locator('#names').press('Enter')
+  await returned.setViewportSize({width:1080,height:760})
+  await returned.emulateMedia({colorScheme:'light'})
+  await returned.getByRole('button',{name:'Steer agent'}).click()
+  await returned.fill('#docsComposer textarea','Only for the current run')
   await returned.getByText('Stop',{exact:true}).click()
   await returned.locator('#feed').getByText(/cancelled/).waitFor()
-  assert.deepEqual(events.map(e=>e.kind),['invoke','running','worker','steer','invoke','cancel','cancelled'])
+  await returned.locator('#recipientWarning').getByText(/Choose a recipient/).waitFor()
+  await returned.locator('#docsComposer textarea').press('Enter')
+  assert.equal(await returned.inputValue('#mode'),'')
+  assert.equal(await returned.inputValue('#docsComposer textarea'),'Only for the current run')
+  assert(!JSON.stringify(requests).includes('Only for the current run'))
+  await returned.getByRole('button',{name:'People',exact:true}).click()
+  assert.deepEqual(events.map(e=>e.kind),['invoke','running','worker','steer','invoke','worker','worker','cancel','cancelled'])
   assert.equal(events[0].run,events[3].run)
-  assert.equal(events[0].run,events[5].run)
+  assert.equal(events[0].run,events[7].run)
   drop = true
   await returned.fill('#docsComposer textarea','Confirm once')
   await returned.locator('#docsComposer textarea').press('Enter')
@@ -331,7 +416,7 @@ async function run() {
   await returned.reload()
   await returned.locator('.shared-resume').waitFor()
   await capture(returned,'resume-home')
-  await returned.getByRole('button',{name:'Writing',exact:true}).click()
+  await returned.getByRole('button',{name:'Open document',exact:true}).click()
   await returned.click('#openFile')
   await returned.locator('.cm-content').first().waitFor()
   assert.match(await returned.locator('#fileEditor').innerText(),/Compare exact bytes/)
@@ -347,9 +432,42 @@ async function run() {
   assert(await returned.getByRole('button',{name:'Ask agent'}).isDisabled())
   assert(await returned.locator('#projectPane').isHidden())
   await capture(returned,'legacy')
+  await returned.click('#reviewSource')
+  await returned.locator('#RunReview').getByText('Project goal unavailable').waitFor()
+  assert(!(await returned.innerText('#RunReview')).includes('Lengths match'))
+  await capture(returned,'legacy-review')
+  await returned.click('#leave')
+  assert(await returned.locator('#RunReview').isHidden())
+  await returned.waitForSelector('#homeView .composer-textarea:focus')
+  await returned.locator('.shared-resume').click()
+  await returned.locator('#status').getByText(/Messages go to people only/).waitFor()
   const key = projectId + ':' + second
   const pointer = () => returned.evaluate(async () => (await window.privateStorage('preferences')).sharedProject)
   const draft = () => returned.evaluate(key => window.privateStorage('sessionCache',{key}),key)
+  await returned.evaluate(key => window.privateStorage('saveSessionCache', {
+    key, value:{draft:'Before the role change', recipient:{mode:'message'}}
+  }),key)
+  viewOnly = true
+  await returned.reload()
+  await returned.locator('.shared-resume').click()
+  await returned.locator('#status').getByText('View only').waitFor()
+  assert(await returned.locator('#compose').isHidden())
+  assert.equal(await draft(),null)
+  assert(!JSON.stringify(requests).includes('Before the role change'))
+  await capture(returned,'view-only')
+  await returned.click('#leave')
+  viewOnly = false
+  await returned.evaluate(key => window.privateStorage('saveSessionCache', {
+    key, value:{draft:'An older draft without an address'}
+  }),key)
+  await returned.reload()
+  await returned.locator('.shared-resume').click()
+  await returned.locator('#recipientWarning').getByText(/Choose a recipient/).waitFor()
+  await returned.locator('#docsComposer textarea').press('Enter')
+  assert.equal(await returned.inputValue('#mode'),'')
+  assert.equal(await returned.inputValue('#docsComposer textarea'),'An older draft without an address')
+  assert(!JSON.stringify(requests).includes('An older draft without an address'))
+  await returned.getByRole('button',{name:'People',exact:true}).click()
   await returned.fill('#docsComposer textarea','Private unsent')
   assert.equal(await pointer(),key)
   missingRoute = true
@@ -363,10 +481,18 @@ async function run() {
   await returned.click('#leave')
   missingRoute = false
   deniedRead = true
-  await returned.evaluate(() => window.resumeShared())
+  await returned.evaluate(() => {
+    window.previewed = false
+    const check = () => {
+      if (document.querySelector('#docsComposer textarea')?.value) window.previewed = true
+    }
+    new MutationObserver(check).observe(document.querySelector('#compose'),{subtree:true,childList:true,characterData:true,attributes:true})
+    window.resumeShared()
+  })
   await returned.locator('#lobbyStatus').getByText(/Access unavailable/).waitFor()
   assert.equal(await pointer(),'')
   assert.equal(await draft(),null)
+  assert.equal(await returned.evaluate(() => window.previewed),false)
   assert.equal(await returned.locator('#feed').textContent(),'')
   assert.equal(await returned.locator('#projectName').textContent(),'')
   assert(await returned.locator('#findProjects').isVisible())
@@ -390,6 +516,7 @@ async function run() {
   }
   assert.deepEqual(errors,[])
   console.log(JSON.stringify({revision:JSON.parse(read(mac+'/package.json')).revision, messages:messages.length,
-    actions:events.map(e=>e.kind),legacy:true,manualRetryAfterReload:true,duplicateMessages:0,accessCleared:true,errors}))
+    actions:events.map(e=>e.kind),legacy:true,manualRetryAfterReload:true,duplicateMessages:0,
+    recipientChangesBlocked:['checkpoint','credentials','steer','unaddressed'],viewOnlyCleared:true,accessCleared:true,errors}))
 }
 run().finally(async()=>{ for (const b of browsers) await b.close(); service.close() })

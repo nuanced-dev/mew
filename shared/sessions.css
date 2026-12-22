@@ -201,3 +201,9 @@ dialog#sessions #RunReview pre{white-space:pre-wrap;overflow-wrap:anywhere;backg
 }
 dialog#sessions .recipients{display:flex}
 dialog#sessions :is(.recipients button:not(.send),.segments label){flex:auto;padding:6px 4px;min-height:36px;font-size:.85em}
+#sessions #recipientWarning:not(:empty){padding:5px 8px;border-radius:8px;margin-bottom:4px;font-size:.92em;color:var(--ink);line-height:1.4}
+@media(forced-colors:active){
+  #sessions #feed{mask-image:none}
+  #sessions .recipients button[aria-pressed=true]{border-color:Highlight;color:Highlight}
+  #sessions :focus-visible{outline:2px solid Highlight;outline-offset:1px}
+}

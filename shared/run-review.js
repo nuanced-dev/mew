@@ -157,8 +157,8 @@ else window.addEventListener('DOMContentLoaded', () => {
       return
     }
     const runs = reviewRuns(scope, project, states, events)
-    const latest = kind => project?.projectId === scope.projectId &&
-      project.history.findLast(item => item.record.kind === kind)
+    const latest = kind => project?.projectId === scope.projectId
+      ? project.history.findLast(item => item.record.kind === kind) : undefined
     const goal = latest('goal'), decision = latest('decision')
     const next = JSON.stringify([scope, goal, decision, runs])
     if (signature === next) return

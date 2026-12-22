@@ -62,6 +62,7 @@
     <div id="compose" class="compose">
       <div id="running" class="row"></div>
       <details id="context"><summary>Includes up to 12 latest shared messages at send time</summary><div id="included"></div></details>
+      <div id="recipientWarning" role="alert" tabindex="-1"></div>
       <div id="docsComposer"></div>
       <textarea rows="2" maxlength="16000" aria-label="Session message" placeholder="Message people"></textarea>
       <div class="row">
@@ -92,22 +93,17 @@
     input.hidden = el('send').hidden = true
     window.addEventListener('DOMContentLoaded', () => {
       paint = MewUI.sessionComposer(el('docsComposer'), value => {
+        if (!room || restoring || room.role === 'viewer' || pending || busy) return
         input.value = value
         input.oninput()
-      }, submit, value => {
-        mode.value = value
-        controls()
-      })
+      }, submit, chooseRecipient)
     })
   } else {
     const targets = el('docsComposer')
     targets.className = 'recipients'
     targets.setAttribute('role','group')
     targets.setAttribute('aria-label','Send to')
-    for (const choice of mode.options) button(targets, choice.text, () => {
-      mode.value = choice.value
-      controls()
-    })
+    for (const choice of mode.options) button(targets, choice.text, () => chooseRecipient(choice.value))
     paint = state => {
       state.choices.forEach((choice,i) => {
         const target = targets.children[i]
@@ -130,6 +126,42 @@
   const drafts = new Map()
   let projectId, room, timer, busy, pending, running, execute, online, generation = 0
   let messages = [], events = [], cursor = 0, reviewStates = []
+  // A private draft is bound to one room and one destination. A refreshed
+  // list must never implicitly select its first checkpoint for a saved draft.
+  let recipient, selection, restoring, destinations = []
+  const field = () => mobile ? input : el('docsComposer').querySelector('.composer-textarea')
+  function chosen(value) {
+    if (value === 'message') return { mode:value }
+    if (!execute) return
+    if (value === 'steer' && running) return { mode:value, run:running }
+    if (value !== 'invoke') return
+    const target = destinations.find(t => t.checkpointId === el('objective').value)
+    if (target) return { mode:value, checkpointId:target.checkpointId, run:target.runId, pin:target.pin }
+  }
+  function stillSelected() {
+    const target = chosen(mode.value)
+    return target && recipient && target.mode === recipient.mode && target.run === recipient.run &&
+      target.checkpointId === recipient.checkpointId && target.pin === recipient.pin
+  }
+  function chooseRecipient(value) {
+    if (!room || restoring || pending || busy || room.role === 'viewer') return
+    const next = chosen(value)
+    if (!next) return
+    mode.value = value
+    recipient = next
+    if (input.value) keepDraft()
+    controls()
+  }
+  const feed = el('feed')
+  let following = true, measuredHeight
+  feed.addEventListener('scroll', () => {
+    if (feed.clientHeight === measuredHeight)
+      following = feed.scrollHeight - feed.clientHeight - feed.scrollTop <= 1
+  }, { passive:true })
+  new ResizeObserver(() => {
+    measuredHeight = feed.clientHeight
+    if (following && measuredHeight) feed.scrollTop = feed.scrollHeight
+  }).observe(feed)
   function clearEvidence() {
     reviewStates = []
     window.runReview?.clear()
@@ -245,7 +277,7 @@
     el('status').textContent = room ? text : ''
     el('lobbyStatus').textContent = room ? '' : text
   }
-  function controls() {
+  function controls(focus = false) {
     const locked = busy || !!pending
     for (const node of dialog.querySelectorAll('button,input,select')) if (!node.closest('#docsComposer')) node.disabled = locked
     el('record').elements.kind[1].disabled = locked || room?.role !== 'owner'
@@ -261,7 +293,7 @@
     show('members', room && online)
     show('projectPane', room && online && project)
     show('feed', room)
-    show('compose', room && room.role !== 'viewer')
+    show('compose', room && !restoring && room.role !== 'viewer')
     if (!online) for (const node of el('running').querySelectorAll('button')) node.disabled = true
     show('invite', room?.role === 'owner')
     el('invite').querySelector('button[type=submit]').disabled = locked || !memberId
@@ -271,22 +303,29 @@
     mode.options[1].disabled = !execute || !el('objective').value
     mode.options[2].disabled = !execute || !running
     mode.options[1].textContent = running ? 'Queue agent' : 'Ask agent'
+    if (online && !pending && recipient && !stillSelected() && mode.value) {
+      mode.value = ''
+      recipient = undefined
+      if (input.value) keepDraft()
+    }
+    const needsChoice = !mode.value && room && room.role !== 'viewer'
+    const warning = needsChoice ? 'Choose a recipient before sending. Your draft is private.' : ''
+    if (el('recipientWarning').textContent !== warning) el('recipientWarning').textContent = warning
     show('objective', mode.value === 'invoke')
     el('objective').parentElement.classList.toggle('choosing',mode.value === 'invoke')
     show('context', mode.value === 'invoke')
     if (mode.value === 'invoke') {
       el('included').textContent = messages.slice(-12).map(m => m.login + ' · ' + m.text).join('\n') || 'No shared discussion yet.'
     }
-    input.readOnly = !!pending
-    const verb = mode.value === 'message' ? 'Send' : mode.value === 'steer' ? 'Steer' : running ? 'Queue' : 'Invoke'
+    input.readOnly = locked
+    const verb = !mode.value || mode.value === 'message' ? 'Send' : mode.value === 'steer' ? 'Steer' : running ? 'Queue' : 'Invoke'
     el('send').textContent = '↑'
     el('send').setAttribute('aria-label', verb)
-    input.placeholder = mode.value === 'message' ? 'Message people' : verb + ' the cloud agent'
-    el('send').disabled = locked || !online || !input.value.trim() ||
-      (mode.value === 'invoke' && !el('objective').value) ||
-      (mode.value !== 'message' && (!execute || (mode.value === 'steer' && !running)))
+    input.placeholder = needsChoice ? 'Private draft' : mode.value === 'message' ? 'Message people' : verb + ' the cloud agent'
+    el('send').disabled = locked || !!restoring || !online || !room || room.role === 'viewer' ||
+      !input.value.trim() || !stillSelected()
     paint?.({
-      session: room?.sessionId, text:input.value, locked, canSend:!el('send').disabled,
+      session: room && cacheKey(), text:input.value, locked, focus, canSend:!el('send').disabled,
       mode:mode.value, placeholder:input.placeholder,
       choices:Array.from(mode.options, o => ({ label:o.text, value:o.value, disabled:o.disabled }))
     })
@@ -296,10 +335,14 @@
     clearTimeout(timer)
     generation++
     room = running = pending = project = checkpoint = null
+    recipient = selection = restoring = undefined
+    destinations = []
+    following = true
     el('projectNote').value = ''
     clearEvidence()
     dialog.classList.remove('reviewing')
     if (mobile && el('RunReview')) el('RunReview').hidden = true
+    if (!mobile && document.getElementById('RunReview')?.hidden === false) pane('')
     el('proof').open = false
     el('leave').textContent = 'Done'
     el('record').elements.kind.value = 'decision'
@@ -337,6 +380,8 @@
       return
     }
     if (!mobile && busy) return
+    if (mobile && room) drafts.delete(cacheKey())
+    else rememberSelection()
     reset()
     if (mobile) dialog.close()
     else {
@@ -424,7 +469,7 @@
       el('roster').append(row)
     }
     const log = el('feed')
-    const bottom = log.scrollHeight - log.scrollTop - log.clientHeight < 50
+    const bottom = following
     const runs = new Map()
     const rows = messages.map(m => ({ key: 'm'+m.cursor, author:m.login, text:m.text, date:m.sentAt }))
     for (const event of events) {
@@ -449,14 +494,14 @@
     const targets = (project?.history || []).map(row => row.record)
       .filter(row => row.kind === 'checkpoint' && !used.has(row.runId) && row.command === 'mew-agent')
     const select = el('objective')
-    const ids = targets.map(t => t.checkpointId).join()
+    destinations = targets
+    const ids = JSON.stringify(targets.map(t => [t.checkpointId,t.runId,t.pin]))
     if (select.dataset.ids !== ids) {
-      const selected = select.value
+      const selected = recipient?.mode === 'invoke' ? recipient.checkpointId : select.value
       select.dataset.ids = ids
       select.replaceChildren(...targets.map(t =>
         new Option(t.pin.split('@')[0] + ' · ' + t.checkpointId.slice(0,8), t.checkpointId)))
       if (selected && targets.some(t => t.checkpointId === selected)) select.value = selected
-      else if (selected && mode.value === 'invoke') mode.value = 'message'
     }
     const list = el('running')
     const signature = JSON.stringify([execute, ...runs])
@@ -574,6 +619,13 @@
       messages.push(...page.messages)
       cursor = page.cursor
       online = true
+      // Do not expose cached text, even briefly, until this room's access
+      // check succeeds. Read failures must leave the private cache untouched.
+      const initial = restoring
+      if (initial) {
+        restoring = undefined
+        restoreDraft(initial.saved)
+      }
       remember(projectId + ':' + room.sessionId)
       projectInfo(recovered)
       const follow = render(page.people)
@@ -581,7 +633,10 @@
       reviewStates = states
       window.runReview.update(ids, project, states, events)
       if (follow) el('feed').scrollTop = el('feed').scrollHeight
+      const reconnecting = document.activeElement === el('refreshSession')
       show('refreshSession', false)
+      controls(!!initial || reconnecting)
+      if (initial || reconnecting) focusDraft(initial?.previous)
       status(pending ? 'Delivery unconfirmed. Retry the same request.' :
         room.role === 'viewer' ? 'View only' : !execute ? 'Agent unavailable · Messages go to people only' : '')
       if (!document.hidden && Date.now() - lastSeen > 25000) {
@@ -594,45 +649,94 @@
       if (ticket !== generation) return
       failed(e)
       if (room) timer = setTimeout(refresh, 5000)
+      controls()
     }
-    controls()
   }
   // Keep a per-account outbox in the Mac encrypted profile. A read or
   // reconnect never submits an outstanding request.
   const cacheKey = () => projectId + ':' + room.sessionId
   function saveDraft() {
-    if (mobile || !room) return Promise.resolve(true)
+    if (!room || restoring || room.role === 'viewer') return Promise.resolve(true)
     const key = cacheKey()
-    const value = input.value || pending ? { draft:input.value, body:pending?.body } : null
+    const value = input.value || pending ? { draft:input.value, recipient, selection, body:pending?.body } : null
+    if (mobile) {
+      if (value) drafts.set(key, value)
+      else drafts.delete(key)
+      return Promise.resolve(true)
+    }
     return window.mew('saveSessionCache', { key, value }).then(reply => !reply.error, () => false)
   }
+  function keepDraft() {
+    const selected = room
+    saveDraft().then(ok => { if (!ok && room === selected) status('Draft not saved. Copy before closing.') })
+  }
+  function rememberSelection() {
+    const box = field()
+    if (!room || !input.value || box?.value !== input.value || pending || busy) return
+    if (selection && selection[0] === box.selectionStart && selection[1] === box.selectionEnd &&
+        selection[2] === box.selectionDirection) return
+    selection = [box.selectionStart, box.selectionEnd, box.selectionDirection]
+    keepDraft()
+  }
+  dialog.addEventListener('select', event => {
+    if (event.target === field()) rememberSelection()
+  }, true)
   function forget(key) {
-    if (!mobile && key) window.mew('saveSessionCache', { key, value:null }).catch(() => {})
+    drafts.delete(key)
+    if (!mobile && key) {
+      const warn = () => status('Could not clear the private session draft. Check secure storage or sign out.')
+      window.mew('saveSessionCache', { key, value:null }).then(result => {
+        if (result.error) warn()
+      }, warn)
+    }
   }
   let lastSeen = 0
+  function restoreDraft(saved) {
+    if (saved?.body?.sessionId === room.sessionId && saved.body.projectId === projectId)
+      pending = { body:saved.body, done:() => {
+        if (['message','steer','invoke'].includes(saved.body.op)) clearMessage()
+      } }
+    input.value = saved?.draft || ''
+    if (!input.value) return
+    // Older caches stored only text. Require a choice in that case too.
+    recipient = saved.recipient
+    mode.value = recipient?.mode || ''
+    selection = saved.selection
+  }
+  function focusDraft(previous) {
+    const item = room
+    if (item.role === 'viewer' || (mobile && !selection)) return
+    requestAnimationFrame(() => {
+      const box = field()
+      if (room !== item || !box || (document.activeElement !== previous &&
+          document.activeElement !== document.body && document.activeElement !== box)) return
+      box.focus({ preventScroll:true })
+      if (selection && box.value === input.value) box.setSelectionRange(...selection)
+    })
+  }
   async function open(item) {
     reset()
     room = item
     lastSeen = 0
-    if (!mobile) {
+    const key = cacheKey()
+    if (room.role === 'viewer') forget(key)
+    else {
       const ticket = generation
+      restoring = { previous:document.activeElement }
       busy = true
       controls()
-      const result = await window.mew('sessionCache', { key:cacheKey() })
+      let result
+      try {
+        result = mobile ? { value:drafts.get(key) } : await window.mew('sessionCache', { key })
+      } catch {}
       if (ticket !== generation) return
       busy = false
-      if (result.error) { reset(); status('Cannot read the private draft. Reopen this session.'); return }
-      const saved = result.value
-      if (saved?.body?.sessionId === room.sessionId && saved.body.projectId === projectId && room.role !== 'viewer')
-        pending = { body:saved.body, done:() => {
-          if (['message','steer','invoke'].includes(saved.body.op)) clearMessage()
-        } }
-      input.value = saved?.draft || ''
-    } else input.value = drafts.get(room.sessionId) || ''
+      if (!result || result.error) { reset(); status('Cannot read the private draft. Reopen this session.'); return }
+      restoring.saved = result.value
+    }
     status('Connecting…')
     controls()
     refresh()
-    if (!mobile && room.role !== 'viewer') requestAnimationFrame(() => el('docsComposer').querySelector('textarea')?.focus())
   }
   let projectRole
   async function discover(resume = false) {
@@ -760,17 +864,23 @@
     controls()
   }
   function clearMessage() {
-    drafts.delete(room.sessionId)
+    drafts.delete(cacheKey())
+    recipient = selection = undefined
     input.value = ''
     mode.value = 'message'
-    input.focus()
+    const current = room
+    requestAnimationFrame(() => {
+      if (room === current && (document.activeElement === document.body || el('compose').contains(document.activeElement)))
+        field()?.focus({ preventScroll:true })
+    })
   }
   async function submit() {
-    if (el('send').disabled) return
+    controls()
+    if (el('send').disabled || !stillSelected()) return
     const text = input.value.trim()
     const sent = clearMessage
     if (mode.value === 'message') return write({ op:'message', ...scope(), text }, sent)
-    const target = mode.value === 'invoke' ? { checkpointId:el('objective').value } : { run:running }
+    const target = mode.value === 'invoke' ? { checkpointId:recipient.checkpointId } : { run:recipient.run }
     return write({ op:mode.value, ...scope(), ...target, text }, sent)
   }
   function form(id, action) {
@@ -821,23 +931,19 @@
     })
   })
   el('send').onclick = submit
-  el('back').onclick = () => lookup()
+  el('back').onclick = () => { rememberSelection(); lookup() }
   el('leave').onclick = close
   el('refreshSession').onclick = () => room ? refresh() : lookup()
   el('retrySession').onclick = retry
-  mode.onchange = controls
+  mode.onchange = () => chooseRecipient(mode.value)
+  el('objective').onchange = () => chooseRecipient('invoke')
   input.oninput = () => {
-    if (!room || pending || busy) return
+    if (!room || restoring || pending || busy || room.role === 'viewer') return
     el('leave').textContent = 'Done'
-    drafts.set(room.sessionId, input.value)
-    const selected = room
-    saveDraft().then(ok => { if (!ok && room === selected) status('Draft not saved. Copy before closing.') })
+    selection = undefined
+    if (!recipient && mode.value === 'message') recipient = chosen(mode.value)
+    keepDraft()
     controls()
-  }
-  el('proof').ontoggle = () => {
-    const feed = el('feed')
-    if (el('proof').open && feed.lastElementChild?.offsetTop > feed.scrollTop + feed.clientHeight)
-      feed.scrollTop = feed.scrollHeight
   }
   el('projectPane').ontoggle = () => {
     if (el('projectPane').open) el('members').querySelector('details').open = false
@@ -848,11 +954,21 @@
       if (room?.role === 'owner') candidates()
     }
   }
+  // A normal Send keystroke must not replace the current selection with
+  // a newline while the user is being asked to confirm a changed recipient.
+  el('compose').addEventListener('keydown', event => {
+    if (mode.value || event.target !== field() || event.key !== 'Enter' || event.isComposing || event.shiftKey ||
+        (mobile && !event.metaKey && !event.ctrlKey)) return
+    event.preventDefault()
+    event.stopPropagation()
+    el('recipientWarning').focus()
+  }, true)
   dialog.onkeydown = event => {
     event.stopPropagation()
     if (!mobile && !event.defaultPrevented && event.key === 'Escape' && !event.isComposing) {
       event.preventDefault()
-      close()
+      if (document.getElementById('RunReview')?.hidden === false) closePane()
+      else close()
     }
     if (!event.isComposing && event.key === 'Enter' && (event.metaKey || event.ctrlKey) && event.target === input) {
       event.preventDefault()
