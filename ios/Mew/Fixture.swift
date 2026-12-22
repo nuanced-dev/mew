@@ -26,6 +26,33 @@
           let bytes = request.httpBody,
           let data = try JSONSerialization.jsonObject(with: bytes) as? Object
         else { throw Failure.invalid }
+        if CommandLine.arguments.contains("-sessionRetry") {
+          let project = "00000000-0000-4000-8000-000000000001"
+          let room = "00000000-0000-4000-8000-000000000002"
+          switch data["op"] as? String {
+          case "projects":
+            return ["projects": [["projectId": project, "name": "Weather", "role": "member"]]]
+          case "list":
+            return ["sessions": [["sessionId": room, "title": "Station checks",
+              "accepted": true, "role": "member"]]]
+          case "project": return ["projectId": project, "revision": 1, "history": []]
+          case "history": return ["execute": false, "events": []]
+          case "presence": return ["online": true]
+          case "read": return ["messages": [], "people": [], "cursor": 0, "more": false]
+          case "message":
+            guard let id = data["requestId"] as? String, data["text"] as? String == "Compare readings",
+              data["sessionId"] as? String == room, data["projectId"] as? String == project
+            else { throw Failure.invalid }
+            let key = "fixture.sessionRetry"
+            if let first = UserDefaults.standard.string(forKey: key) {
+              guard id == first else { throw Failure.invalid }
+              return ["cursor": 1]
+            }
+            UserDefaults.standard.set(id, forKey: key)
+            throw Failure.invalid
+          default: throw Failure.invalid
+          }
+        }
         switch data["op"] as? String {
         case "projects":
           return [
@@ -116,6 +143,9 @@
   extension Home {
     func exercise() async {
       guard cloud.fixture else { return }
+      if CommandLine.arguments.contains("-sessionRetry") {
+        UserDefaults.standard.removeObject(forKey: "fixture.sessionRetry")
+      }
       var projects = Timeline()
       projects.select(cloud.mock.repo)
       projects.draft = "First project"

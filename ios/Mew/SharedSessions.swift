@@ -2,6 +2,44 @@ import CryptoKit
 import SwiftUI
 import WebKit
 
+// One protected file per conversation. Session.file is the local account
+// identity, never a bearer or a server-provided path.
+extension Session {
+  private var outbox: URL { url.appendingPathExtension("sessions") }
+
+  func clearOutbox() throws {
+    do { try FileManager.default.removeItem(at: outbox) } catch CocoaError.fileNoSuchFile {}
+  }
+
+  func sessionCache(_ key: String, write: Object? = nil) throws -> Object {
+    let ids = key.split(separator: ":", omittingEmptySubsequences: false)
+    guard ids.count == 2, ids.allSatisfy({ UUID(uuidString: String($0)) != nil }),
+      key.wholeMatch(of: /[a-f0-9-]{36}:[a-f0-9-]{36}/) != nil else { throw Failure.invalid }
+    let file = outbox.appendingPathComponent(key.replacingOccurrences(of: ":", with: "_"))
+    if let write {
+      if write["value"] is NSNull {
+        do { try FileManager.default.removeItem(at: file) } catch CocoaError.fileNoSuchFile {}
+      } else {
+        guard let value = write["value"] as? Object else { throw Failure.invalid }
+        let bytes = try JSONSerialization.data(withJSONObject: value)
+        guard bytes.count <= 1_000_000 else { throw Failure.storage }
+        var folder = outbox
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var flags = URLResourceValues()
+        flags.isExcludedFromBackup = true
+        try folder.setResourceValues(flags)
+        try bytes.write(to: file, options: [.atomic, .completeFileProtection])
+      }
+      return ["value": true]
+    }
+    do {
+      let bytes = try Data(contentsOf: file)
+      guard let value = try JSONSerialization.jsonObject(with: bytes) as? Object else { throw Failure.invalid }
+      return ["value": value]
+    } catch CocoaError.fileReadNoSuchFile { return ["value": NSNull()] }
+  }
+}
+
 // Only the bundled conversation can call this bridge. Credentials stay in Cloud.
 struct SharedSessions: UIViewRepresentable {
   let home: Home
@@ -30,6 +68,12 @@ struct SharedSessions: UIViewRepresentable {
       guard message.frameInfo.isMainFrame, let data = message.body as? Object,
         let session = home.session, session.file == owner
       else { replyHandler(["status": 401], nil); return }
+      if let key = data["sessionCache"] as? String {
+        do {
+          replyHandler(try session.sessionCache(key, write: data["value"] == nil ? nil : data), nil)
+        } catch { replyHandler(["error": true], nil) }
+        return
+      }
       if let text = data["snapshotText"] as? String {
         replyHandler(SharedSessions.snapshotDigest(text), nil)
         return
@@ -158,7 +202,9 @@ extension Home {
     } catch {
       guard owner.file == session?.file, pin == sharedPin else { return }
       switch error as? Failure {
-      case .expired, .http(403), .http(404): sharedPin = ""
+      case .expired, .http(403), .http(404):
+        _ = try? owner.sessionCache(pin, write: ["value": NSNull()])
+        sharedPin = ""
       case .http(405), .http(501): sharedSummary = nil
       case .http(400): sharedSummary = "Shared sessions"
       default: sharedSummary = "Reconnect to shared project"

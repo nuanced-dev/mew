@@ -18,6 +18,8 @@ const objectives = [1,2].map(() => ({kind:'checkpoint',runId:randomUUID(),checkp
 history.push(...objectives.map(record=>({record})))
 const second = randomUUID()
 let deniedRead, missingRoute, legacy, nextTitle, saved = '', title, invited, joined, revoked, drop, offline
+const mobileCache = new Map()
+let expectedTarget = randomUUID(), changeAtDispatch = false
 let agentAvailable = true, viewOnly = false, loseAgentRequest = false, loseAgentResponse = false
 const service = http.createServer(async (req,res) => {
   const index = req.headers.authorization === 'Bearer sam' ? 0 : 1
@@ -70,7 +72,8 @@ const service = http.createServer(async (req,res) => {
       return send({projectId,revision:history.length,checkpoint:history.at(-1).record,repository:{pin,files:['decoder.rtt']}})
     }
     assert.equal(task,'recover')
-    return send({projectId,revision:history.length,history})
+    return send({projectId,revision:history.length,history:history.map(row =>
+      row.record.command === 'mew-agent' ? {...row,expectedTarget} : row)})
   }
   if (data.sessionId === second) {
     if (data.op === 'history') return send({events:[],execute:false,credentials:false})
@@ -120,6 +123,11 @@ const service = http.createServer(async (req,res) => {
   if (data.op === 'history') return send({execute:true,credentials:agentAvailable,events:events.slice(data.after)})
   const run = data.run || objectives.find(item=>item.checkpointId===data.checkpointId)?.runId
   assert(run)
+  if (data.op === 'invoke' && changeAtDispatch) {
+    changeAtDispatch = false
+    expectedTarget = randomUUID()
+  }
+  if (data.op === 'invoke' && (!expectedTarget || data.expectedTarget !== expectedTarget)) return send({},409)
   if (data.op === 'invoke') assert(!events.some(e=>e.run===run))
   function append(kind, actor, payload = {}) {
     events.push({ kind, actor, run, seq:events.length+1, data:payload, created:new Date().toISOString() })
@@ -225,6 +233,13 @@ async function client(engine, width, height, mobile) {
     return fetch('http://127.0.0.1:' + service.address().port + new URL(url).pathname + new URL(url).search,options)
   })
   await page.exposeFunction('sessionCall', async args => {
+    if (args.close) return true
+    if (args.sessionCache) {
+      if (!Object.hasOwn(args,'value')) return {value:mobileCache.get(args.sessionCache) ?? null}
+      if (args.value) mobileCache.set(args.sessionCache,args.value)
+      else mobileCache.delete(args.sessionCache)
+      return {value:true}
+    }
     if (args.restore) return saved
     if (Object.hasOwn(args,'pin')) { saved = args.pin; return true }
     try { return {value:await invoke('session',args)} }
@@ -318,7 +333,25 @@ async function run() {
   await b.locator('#feed').getByText(/wire decoding/).waitFor()
   await b.fill('#compose textarea','Private draft')
   assert(!JSON.stringify(requests).match(/Private draft|Personal note/))
-  await message(b,'Keep the claim to decoded COPY and INSERT.')
+  await b.click('#leave')
+  await b.context().browser().close()
+  b = await client(webkit,390,844,true)
+  await b.locator('#feed').getByText(/wire decoding/).waitFor()
+  assert.equal(await b.inputValue('#compose textarea'),'Private draft')
+  await capture(b,'restored-private')
+  drop = true
+  await b.fill('#compose textarea','Keep the claim to decoded COPY and INSERT.')
+  await b.click('#send')
+  await b.locator('#retrySession').waitFor()
+  const original = mobileCache.get(saved).body
+  await b.context().browser().close()
+  b = await client(webkit,390,844,true)
+  await b.locator('#retrySession').waitFor()
+  await capture(b,'restored-retry')
+  assert.equal(requests.filter(r=>r.requestId===original.requestId).length,1)
+  await b.click('#retrySession')
+  await b.waitForFunction(()=>!document.querySelector('#compose textarea').value)
+  assert.deepEqual(requests.filter(r=>r.requestId===original.requestId),[original,original])
   assert.equal(events.length,0)
   await a.locator('#feed').getByText(/decoded COPY/).waitFor()
   assert.equal(await a.locator('#feed strong').allTextContents().then(x=>x.join()),'Sam,Lee')
@@ -395,6 +428,23 @@ async function run() {
   await a.reload()
   await a.locator('.shared-resume').click()
   await a.locator('#recipientWarning').getByText(/Choose a recipient/).waitFor()
+  await a.getByRole('button',{name:'Ask agent'}).click()
+  await privateDraft.fill('Only the displayed destination')
+  changeAtDispatch = true
+  await privateDraft.press('Enter')
+  await a.locator('#recipientWarning').getByText(/Choose a recipient/).waitFor()
+  assert.equal(events.length,0)
+  assert.equal(await privateDraft.inputValue(),'Only the displayed destination')
+  assert.equal(requests.filter(r=>r.text==='Only the displayed destination').length,1)
+  await capture(a,'target-race')
+  await a.waitForFunction(()=>!document.querySelector('#mode').options[1].disabled)
+  expectedTarget = undefined
+  await a.getByText(/This server cannot confirm agent runs/).waitFor()
+  assert(await a.getByRole('button',{name:'Ask agent'}).isDisabled())
+  assert(await a.getByRole('button',{name:'People',exact:true}).isEnabled())
+  await capture(a,'legacy-no-token')
+  expectedTarget = randomUUID()
+  await a.waitForFunction(()=>!document.querySelector('#mode').options[1].disabled)
   // A lost request may have no receipt. A retry with the same ID must
   // never address a new run behind the original checkpoint.
   await a.getByRole('button',{name:'Ask agent'}).click()
@@ -474,7 +524,7 @@ async function run() {
   assert.deepEqual(attempts[0],attempts[1])
   assert.equal(events.filter(item => item.kind === 'invoke').length,1)
   assert.equal(await a.inputValue('#mode'),'message')
-  assert.deepEqual(Object.keys(requests.find(r=>r.op==='invoke')).sort(),['checkpointId','op','projectId','requestId','sessionId','text'])
+  assert.deepEqual(Object.keys(requests.find(r=>r.op==='invoke')).sort(),['checkpointId','expectedTarget','op','projectId','requestId','sessionId','text'])
   await b.getByText('Stop',{exact:true}).waitFor()
   await a.keyboard.press('Escape')
   assert.equal(await a.locator('#homeView .composer-textarea').inputValue(),'Personal note')
@@ -582,6 +632,7 @@ async function run() {
   await b.getByText(/Access unavailable/).waitFor()
   assert.equal(await b.locator('#feed').textContent(),'')
   assert.equal(await b.locator('#compose textarea').inputValue(),'')
+  assert.equal(mobileCache.size,0)
   await capture(b,'revoked')
   await returned.keyboard.press('Escape')
   assert.equal(await returned.locator('#homeView .composer-textarea').inputValue(),'Personal note')
@@ -671,9 +722,9 @@ async function run() {
   assert(await returned.locator('#findProjects').isVisible())
   assert(!JSON.stringify(requests).includes('Private unsent'))
   await capture(returned,'read-denied')
-  assert.equal(requests.filter(x=>x.op==='invoke').length,4)
+  assert.equal(requests.filter(x=>x.op==='invoke').length,5)
   assert.equal(requests.filter(item => item.text === interrupted).length,1)
-  assert.equal(requests.filter(x=>x.op==='message').length,4)
+  assert.equal(requests.filter(x=>x.op==='message').length,5)
   if (process.argv.includes('--compare-stdin')) {
     const fixture = JSON.parse(read(0))
     for (const item of Object.values(fixture)) {

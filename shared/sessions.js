@@ -123,29 +123,44 @@
       input.style.height = input.scrollHeight + 2 + 'px'
     }
     // The recipient row tracks both available width and scaled text.
-    new ResizeObserver(fitDraft).observe(targets)
+    new ResizeObserver(() => requestAnimationFrame(fitDraft)).observe(targets)
     const viewport = window.visualViewport
     viewport?.addEventListener('resize', () => { dialog.style.height = viewport.height + 'px' })
   }
-  const drafts = new Map()
   let projectId, room, timer, busy, pending, running, execute, online, generation = 0
   let messages = [], events = [], cursor = 0, reviewStates = []
   // A private draft is bound to one room and one destination. A refreshed
   // list must never implicitly select its first checkpoint for a saved draft.
   let recipient, selection, restoring, destinations = []
   const field = () => mobile ? input : el('docsComposer').querySelector('.composer-textarea')
+  // Each recovered checkpoint carries its own server precondition. Duplicate
+  // or legacy rows cannot safely identify a destination.
+  function boundTargets(data) {
+    const rows = data?.history.filter(({record}) => record.kind === 'checkpoint' && record.command === 'mew-agent') || []
+    const ids = new Set(), duplicates = new Set()
+    for (const {record} of rows) {
+      if (ids.has(record.checkpointId)) duplicates.add(record.checkpointId)
+      ids.add(record.checkpointId)
+    }
+    return rows.filter(({record, expectedTarget}) => !duplicates.has(record.checkpointId) &&
+      typeof expectedTarget === 'string' && expectedTarget.trim() && expectedTarget.length <= 256)
+      .map(({record, expectedTarget}) => ({ ...record, expectedTarget }))
+  }
   function chosen(value) {
     if (value === 'message') return { mode:value }
     if (!execute) return
-    if (value === 'steer' && running) return { mode:value, run:running }
+    if (value === 'steer' && running) {
+      const active = boundTargets(project).find(t => t.runId === running)
+      if (active) return { mode:value, run:running, expectedTarget:active.expectedTarget }
+    }
     if (value !== 'invoke') return
     const target = destinations.find(t => t.checkpointId === el('objective').value)
-    if (target) return { mode:value, checkpointId:target.checkpointId, run:target.runId, pin:target.pin }
+    if (target) return { mode:value, expectedTarget:target.expectedTarget, checkpointId:target.checkpointId, run:target.runId, pin:target.pin }
   }
   function stillSelected() {
     const target = chosen(mode.value)
     return target && recipient && target.mode === recipient.mode && target.run === recipient.run &&
-      target.checkpointId === recipient.checkpointId && target.pin === recipient.pin
+      target.checkpointId === recipient.checkpointId && target.pin === recipient.pin && target.expectedTarget === recipient.expectedTarget
   }
   const agentRequest = body => body?.op === 'invoke' || body?.op === 'steer'
   // An idempotency key protects a request that reached the service. It cannot
@@ -153,19 +168,18 @@
   function sameAgent(body, data) {
     if (!room || room.role === 'viewer' || body.sessionId !== room.sessionId || body.projectId !== projectId ||
         body.op !== recipient?.mode || body.text !== input.value.trim() || !recipient.run) return false
+    if (data?.projectId !== projectId || !recipient.expectedTarget) return false
+    const point = boundTargets(data).find(t => t.runId === recipient.run)
+    if (!point || point.expectedTarget !== recipient.expectedTarget) return false
     if (body.op === 'steer') return body.run === recipient.run && body.run === running
-    if (data?.projectId !== projectId || !recipient.pin || body.checkpointId !== recipient.checkpointId) return false
-    const matches = data.history.filter(({record}) =>
-      record.kind === 'checkpoint' && record.checkpointId === body.checkpointId)
-    const point = matches[0]?.record
-    return matches.length === 1 && point.command === 'mew-agent' &&
-      point.runId === recipient.run && point.pin === recipient.pin
+    return body.expectedTarget === point.expectedTarget && body.checkpointId === recipient.checkpointId &&
+      point.checkpointId === recipient.checkpointId && point.pin === recipient.pin
   }
   async function confirmAgent(body) {
     if (!online || !execute || !sameAgent(body, project)) return false
     const ids = scope()
     const [data, latest] = await Promise.all([
-      body.op === 'invoke' ? recover(ids) : undefined,
+      recover(ids),
       api({ ...ids, op:'history', after:events.at(-1)?.seq || 0 })
     ])
     if (!latest.execute || !latest.credentials || latest.more || !sameAgent(body, data)) return false
@@ -310,9 +324,8 @@
     const locked = busy || !!pending
     for (const node of dialog.querySelectorAll('button,input,select')) if (!node.closest('#docsComposer')) node.disabled = locked
     el('record').elements.kind[1].disabled = locked || room?.role !== 'owner'
-    el('leave').disabled = false
-    if (!mobile) el('leave').disabled = busy
-    if (!pending && el('leave').textContent !== 'Discard draft') el('leave').textContent = 'Done'
+    el('leave').disabled = busy && !(mobile && restoring)
+    el('leave').textContent = 'Done'
     const agent = agentRequest(pending?.body)
     if (agent && online && !busy && (!execute || !sameAgent(pending.body, project))) pending.blocked = true
     const blocked = !!pending?.blocked
@@ -340,7 +353,7 @@
     if (room) el('heading').title = room.title
     else el('heading').removeAttribute('title')
     mode.options[1].disabled = !execute || !el('objective').value
-    mode.options[2].disabled = !execute || !running
+    mode.options[2].disabled = !chosen('steer')
     mode.options[1].textContent = running ? 'Queue agent' : 'Ask agent'
     if (online && !pending && recipient && !stillSelected() && mode.value) {
       mode.value = ''
@@ -415,19 +428,14 @@
     el('projectName').textContent = el('titleField').value = ''
   }
   async function close() {
-    if (mobile && input.value && !pending && el('leave').textContent !== 'Discard draft') {
-      status('Your session draft stays on this screen only. Choose Discard draft to leave.')
-      el('leave').textContent = 'Discard draft'
-      return
+    if (busy && !(mobile && restoring)) return
+    rememberSelection()
+    if (mobile && room && !restoring) {
+      const ticket = generation
+      const saved = await saveDraft()
+      if (ticket !== generation) return
+      if (!saved) return status('Could not save the draft. Copy it before closing.')
     }
-    if (pending && mobile && el('leave').textContent !== 'Close anyway') {
-      status('Closing loses the retry ID. Check history before sending again.')
-      el('leave').textContent = 'Close anyway'
-      return
-    }
-    if (!mobile && busy) return
-    if (mobile && room) drafts.delete(cacheKey())
-    else rememberSelection()
     reset()
     if (mobile) {
       const ticket = generation
@@ -548,8 +556,7 @@
     running = [...runs].find(([, state]) => state === 'running')?.[0]
     // One checkpoint authorizes one run. Never turn a repeat into another invocation.
     const used = new Set(events.filter(e => e.kind === 'invoke').map(e => e.run))
-    const targets = (project?.history || []).map(row => row.record)
-      .filter(row => row.kind === 'checkpoint' && !used.has(row.runId) && row.command === 'mew-agent')
+    const targets = boundTargets(project).filter(row => !used.has(row.runId))
     const select = el('objective')
     destinations = targets
     const ids = JSON.stringify(targets.map(t => [t.checkpointId,t.runId,t.pin]))
@@ -609,7 +616,6 @@
       unavailable = missing
       if (!missing) {
         forget(room ? cacheKey() : pin)
-        drafts.clear()
         remember('')
       }
       clearDirectory()
@@ -697,7 +703,9 @@
       controls(!!initial || reconnecting)
       if (initial || reconnecting) focusDraft(initial?.previous)
       status(pending?.blocked ? 'Delivery unconfirmed.' : pending ? 'Delivery unconfirmed. Retry the same request.' :
-        room.role === 'viewer' ? 'View only' : !execute ? 'Agent unavailable · Messages go to people only' : '')
+        room.role === 'viewer' ? 'View only' : !execute ? 'Agent unavailable · Messages go to people only' :
+        project?.history.some(({record}) => record.kind === 'checkpoint' && record.command === 'mew-agent') &&
+        !boundTargets(project).length ? 'Destination unavailable. This server cannot confirm agent runs.' : '')
       if (!document.hidden && Date.now() - lastSeen > 25000) {
         await api({ ...ids, op:'presence', online:true })
         if (ticket !== generation) return
@@ -711,19 +719,20 @@
       controls()
     }
   }
-  // Keep a per-account outbox in the Mac encrypted profile. A read or
-  // reconnect never submits an outstanding request.
+  // Persist the exact request before delivery. Restoring never sends it.
   const cacheKey = () => projectId + ':' + room.sessionId
+  async function storeDraft(key, value) {
+    try {
+      const reply = await (mobile ? mobile.postMessage({ sessionCache:key, value:JSON.parse(JSON.stringify(value)) })
+        : window.mew('saveSessionCache', { key, value }))
+      return reply?.value === true
+    } catch { return false }
+  }
   function saveDraft() {
     if (!room || restoring || room.role === 'viewer') return Promise.resolve(true)
-    const key = cacheKey()
-    const value = input.value || pending ? { draft:input.value, recipient, selection, body:pending?.body } : null
-    if (mobile) {
-      if (value) drafts.set(key, value)
-      else drafts.delete(key)
-      return Promise.resolve(true)
-    }
-    return window.mew('saveSessionCache', { key, value }).then(reply => !reply.error, () => false)
+    const value = input.value || pending ? { draft:input.value, recipient, selection,
+      body:pending?.body, blocked:!!pending?.blocked } : null
+    return storeDraft(cacheKey(), value)
   }
   function keepDraft() {
     const selected = room
@@ -741,18 +750,14 @@
     if (event.target === field()) rememberSelection()
   }, true)
   function forget(key) {
-    drafts.delete(key)
-    if (!mobile && key) {
-      const warn = () => status('Could not clear the private session draft. Check secure storage or sign out.')
-      window.mew('saveSessionCache', { key, value:null }).then(result => {
-        if (result.error) warn()
-      }, warn)
-    }
+    if (key) storeDraft(key, null).then(ok => {
+      if (!ok) status('Could not clear the private session draft. Check secure storage or sign out.')
+    })
   }
   let lastSeen = 0
   function restoreDraft(saved) {
     if (saved?.body?.sessionId === room.sessionId && saved.body.projectId === projectId)
-      pending = { body:saved.body, done:() => {
+      pending = { body:saved.body, blocked:!!saved.blocked, done:() => {
         if (['message','steer','invoke'].includes(saved.body.op)) clearMessage()
       } }
     input.value = saved?.draft || ''
@@ -786,11 +791,11 @@
       controls()
       let result
       try {
-        result = mobile ? { value:drafts.get(key) } : await window.mew('sessionCache', { key })
+        result = mobile ? await mobile.postMessage({ sessionCache:key }) : await window.mew('sessionCache', { key })
       } catch {}
       if (ticket !== generation) return
       busy = false
-      if (!result || result.error) { reset(); status('Cannot read the private draft. Reopen this session.'); return }
+      if (!result || !Object.hasOwn(result,'value') || result.error) { reset(); status('Cannot read the private draft. Reopen this session.'); return }
       restoring.saved = result.value
     }
     status('Connecting…')
@@ -814,7 +819,7 @@
       const [id,session] = pin.split(':')
       const available = projects.filter(p => uuid.test(p.id) && ['member','owner'].includes(p.role))
       const previous = available.find(p => p.id === id)
-      if (pin && !previous) { forget(pin); remember(''); publish(''); drafts.clear() }
+      if (pin && !previous) { forget(pin); remember(''); publish('') }
       status(available.length ? '' : 'No accessible projects. Join a shared project in Docs first.')
       function choose(item, target) {
         projectId = item.id
@@ -831,7 +836,7 @@
       if (ticket !== generation) return
       if (unsupported(e)) return failed(e)
       if ([401,403,404].includes(e.status)) {
-        forget(pin); remember(''); publish(''); drafts.clear()
+        forget(pin); remember(''); publish('')
         status('Project access unavailable. This account needs Docs project access.')
       } else status('Could not load projects. Refresh to check access.')
     }
@@ -852,7 +857,6 @@
         forget(pin)
         remember('')
         publish('')
-        drafts.clear()
         status('Session no longer available.')
       }
       show('create', projectRole === 'owner')
@@ -941,7 +945,18 @@
     } catch (error) {
       if (ticket !== generation) return
       busy = false
-      if (error.status === 403 && room) {
+      if (agentRequest(body) && [400,409,412].includes(error.status)) {
+        // Never fall back to an unbound request, including on mixed versions.
+        execute = false
+        if (first) {
+          pending = recipient = undefined
+          mode.value = ''
+        } else pending.blocked = true
+        status(first ? 'Destination could not be confirmed. Check the project and choose again.'
+          : 'Delivery unconfirmed. Check history before sending again.')
+        keepDraft()
+        timer = setTimeout(refresh, 3000)
+      } else if (error.status === 403 && room) {
         clearEvidence()
         pending = null
         online = false
@@ -956,7 +971,6 @@
     controls()
   }
   function clearMessage() {
-    drafts.delete(cacheKey())
     recipient = selection = undefined
     input.value = ''
     mode.value = 'message'
@@ -972,7 +986,7 @@
     const text = input.value.trim()
     const sent = clearMessage
     if (mode.value === 'message') return write({ op:'message', ...scope(), text }, sent)
-    const target = mode.value === 'invoke' ? { checkpointId:recipient.checkpointId } : { run:recipient.run }
+    const target = mode.value === 'invoke' ? { checkpointId:recipient.checkpointId, expectedTarget:recipient.expectedTarget } : { run:recipient.run }
     return write({ op:mode.value, ...scope(), ...target, text }, sent)
   }
   function form(id, action) {
@@ -1134,7 +1148,7 @@
         if (unsupported(e)) {
           unavailable = true
           publish('')
-        } else if ([401,403,404].includes(e.status)) { forget(pin); remember(''); drafts.clear(); publish('') }
+        } else if ([401,403,404].includes(e.status)) { forget(pin); remember(''); publish('') }
         else publish('Reconnect to shared project')
       }
     }

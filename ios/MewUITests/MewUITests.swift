@@ -141,6 +141,48 @@ final class MewUITests: XCTestCase {
     XCTAssertEqual(field.value as? String, draft)
   }
 
+  @MainActor func testSharedDraftAndUncertainDeliverySurviveRelaunch() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["-fixture", "-exercise", "-interactive", "-sessionRetry"]
+    app.launch()
+    let web = app.webViews.firstMatch
+    let field = web.textViews.firstMatch
+    let done = web.buttons["Done"].firstMatch
+    let retry = web.buttons["Retry same request"].firstMatch
+    XCTAssertTrue(app.textFields["composer"].waitForExistence(timeout: 15))
+    open("Shared sessions", in: app)
+    let room = web.buttons["Station checks · member"]
+    XCTAssertTrue(room.waitForExistence(timeout: 8))
+    room.tap()
+    XCTAssertTrue(field.waitForExistence(timeout: 8))
+    field.tap()
+    field.typeText("Compare readings")
+    done.tap()
+    XCTAssertTrue(web.waitForNonExistence(timeout: 8))
+    open("Shared sessions", in: app)
+    XCTAssertTrue(field.waitForExistence(timeout: 8))
+    XCTAssertEqual(field.value as? String, "Compare readings")
+    web.buttons["Send"].firstMatch.tap()
+    XCTAssertTrue(retry.waitForExistence(timeout: 8))
+    app.terminate()
+    app.launchArguments = ["-fixture", "-interactive", "-sessionRetry"]
+    app.launch()
+    XCTAssertTrue(app.textFields["composer"].waitForExistence(timeout: 12))
+    open("Shared sessions", in: app)
+    XCTAssertTrue(retry.waitForExistence(timeout: 8))
+    XCTAssertEqual(field.value as? String, "Compare readings")
+    capture("restoredUnconfirmed")
+    retry.tap()
+    XCTAssertTrue(retry.waitForNonExistence(timeout: 8))
+    done.tap()
+    XCTAssertTrue(web.waitForNonExistence(timeout: 8))
+    open("Shared sessions", in: app)
+    XCTAssertTrue(field.waitForExistence(timeout: 8))
+    XCTAssertFalse(retry.exists)
+    XCTAssertNotEqual(field.value as? String, "Compare readings")
+  }
+
   @MainActor func testFirstUseAndInterruptedSend() {
     continueAfterFailure = false
     let app = XCUIApplication()

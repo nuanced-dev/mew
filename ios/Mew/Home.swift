@@ -90,6 +90,7 @@ final class Home {
   func logout() {
     do {
       if let session {
+        try session.clearOutbox()
         try store.clear(at: session.url)
         sharedPin = ""
         try session.clearToken(cloud.fixture)
