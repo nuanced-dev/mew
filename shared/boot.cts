@@ -1,6 +1,6 @@
-const fs = require('node:fs'),
-  path = require('node:path')
-const { app } = require('electron')
+const fs: typeof import('node:fs') = require('node:fs'),
+  path: typeof import('node:path') = require('node:path')
+const { app }: typeof import('electron') = require('electron')
 const pkg = require('./package.json')
 const verify = process.argv.includes('--verify-shared')
 if (!pkg.localOnly && process.argv.includes('--local-sessions')) {
@@ -14,17 +14,17 @@ if (verify) {
     console.error(e.message)
     app.exit(4)
   })
-  const directory = fs.mkdtempSync(path.join(process.env.TMPDIR, 'mew-check-'))
+  const directory = fs.mkdtempSync(path.join(process.env.TMPDIR ?? app.getPath('temp'), 'mew-check-'))
   app.setPath('appData', directory)
   app.setPath('sessionData', directory)
-  const violations = []
+  const violations: string[] = []
   app.once('browser-window-created', (_, w) => {
     w.webContents.on('console-message', details => {
       if (details.level === 'error' || /Content Security Policy/i.test(details.message))
         violations.push(details.message.slice(0, 100))
     })
     w.webContents.once('did-finish-load', async () => {
-      const result = await w.webContents.executeJavaScript(`(async()=>({
+      const result: Record<string, boolean> = await w.webContents.executeJavaScript(`(async()=>({
         preload:typeof window.mew==='function',
         startup:!document.getElementById('welcome').hidden,
         mode:location.href==='mew-ui://renderer/index.html',
@@ -93,7 +93,7 @@ try {
   }
   require('./main.cjs')
 } catch (error) {
-  if (verify) console.error(error.message)
+  if (verify) console.error(error instanceof Error ? error.message : 'Startup failed')
   app.exit(4)
   process.exit(4)
 }

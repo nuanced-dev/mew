@@ -1,23 +1,25 @@
-const { createHash, randomUUID } = require('node:crypto')
-const { createServer } = require('node:http')
-const { createReadStream, createWriteStream } = require('node:fs')
-const { mkdtemp, rm } = require('node:fs/promises')
-const { tmpdir } = require('node:os')
-const { join } = require('node:path')
-const { pipeline } = require('node:stream/promises')
-const { execFileSync } = require('node:child_process')
-const { repository, archive, manifest, newer, validate } = require('./release.cjs')
+const { createHash, randomUUID }: typeof import('node:crypto') = require('node:crypto')
+const { createServer }: typeof import('node:http') = require('node:http')
+const { createReadStream, createWriteStream }: typeof import('node:fs') = require('node:fs')
+const { mkdtemp, rm }: typeof import('node:fs/promises') = require('node:fs/promises')
+const { tmpdir }: typeof import('node:os') = require('node:os')
+const { join }: typeof import('node:path') = require('node:path')
+const { pipeline }: typeof import('node:stream/promises') = require('node:stream/promises')
+const { execFileSync }: typeof import('node:child_process') = require('node:child_process')
+const { repository, archive, manifest, newer, validate }: import('./release.cts').Release = require('./release.cjs')
 
 const installed = require('./package.json')
-const channel = installed.renderer === 'shared' ? require('./channel.cjs') : undefined
+type Update = import('./release.cts').Update
+type Transport = (url: string, options: RequestInit) => Promise<Response>
+const channel: import('./channel.cts').Channel | undefined = installed.renderer === 'shared' ? require('./channel.cjs') : undefined
 
-async function response(url, transport, timeout) {
+async function response(url: string, transport: Transport, timeout: number) {
   const result = await transport(url, { signal: AbortSignal.timeout(timeout) })
   if (!result.ok || !result.body) throw Error('Release download failed')
   return result.body
 }
 
-async function json(url, transport, limit) {
+async function json(url: string, transport: Transport, limit: number): Promise<unknown> {
   const chunks = []
   for await (const chunk of await response(url, transport, 30000)) {
     limit -= chunk.length
@@ -27,11 +29,11 @@ async function json(url, transport, limit) {
   return JSON.parse(Buffer.concat(chunks).toString())
 }
 
-function asset(version, name) {
+function asset(version: string, name: string) {
   return 'https://github.com/' + repository + '/releases/download/v' + version + '/' + name
 }
 
-async function latest(current, transport = fetch) {
+async function latest(current: string, transport: Transport = fetch) {
   let best = current
   for (let page = 1; ; page++) {
     const releases = await json('https://api.github.com/repos/' + repository +
@@ -51,7 +53,7 @@ async function latest(current, transport = fetch) {
   return validate(candidate, best)
 }
 
-async function download(update, file, transport = fetch) {
+async function download(update: Update, file: string, transport: Transport = fetch) {
   const hash = createHash('sha256')
   let remaining = update.size
   await pipeline(await response(asset(update.version, archive), transport, 300000),
@@ -67,15 +69,20 @@ async function download(update, file, transport = fetch) {
 }
 
 // Squirrel.Mac receives only the verified bytes. It checks the app signature.
-async function stage(native, update, transport = fetch) {
-  if (channel) channel.eligible(installed, update, update.version)
+async function stage(native: Pick<Electron.AutoUpdater, 'once' | 'off' | 'setFeedURL' | 'checkForUpdates'>, update: Update, transport: Transport = fetch) {
+  const shared = channel?.eligible(installed, update, update.version)
   const dir = await mkdtemp(join(tmpdir(), 'mew-update-'))
   const file = join(dir, archive)
   const path = '/' + randomUUID()
+  function port() {
+    const address = server.address()
+    if (!address || typeof address === 'string') throw Error('Missing loopback address')
+    return address.port
+  }
   const server = createServer((req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end()
     if (req.url === path + '/feed') {
-      const url = 'http://127.0.0.1:' + server.address().port + path + '/' + archive
+      const url = 'http://127.0.0.1:' + port() + path + '/' + archive
       return res.writeHead(200, { 'Content-Type': 'application/json' })
         .end(JSON.stringify({ url, name: update.version }))
     }
@@ -89,16 +96,16 @@ async function stage(native, update, transport = fetch) {
   })
   try {
     await download(update, file, transport)
-    if (channel) await channel.verifyArchive(file, update)
-    await new Promise((resolve, reject) => {
+    if (channel && shared) await channel.verifyArchive(file, shared)
+    await new Promise<void>((resolve, reject) => {
       server.once('error', reject)
       server.listen(0, '127.0.0.1', resolve)
     })
-    await new Promise((resolve, reject) => {
+    await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => finish(Error('Staging timeout')), 180000)
       const ready = () => finish()
       const missing = () => finish(Error('Update unavailable'))
-      function finish(error) {
+      function finish(error?: unknown) {
         clearTimeout(timer)
         native.off('error', finish)
         native.off('update-not-available', missing)
@@ -110,7 +117,7 @@ async function stage(native, update, transport = fetch) {
       native.once('update-not-available', missing)
       native.once('update-downloaded', ready)
       try {
-        native.setFeedURL({ url: 'http://127.0.0.1:' + server.address().port + path + '/feed' })
+        native.setFeedURL({ url: 'http://127.0.0.1:' + port() + path + '/feed' })
         native.checkForUpdates()
       } catch (error) { finish(error) }
     })
@@ -121,7 +128,7 @@ async function stage(native, update, transport = fetch) {
   }
 }
 
-function installUpdates({ app, Menu, MenuItem, autoUpdater, dialog }) {
+function installUpdates({ app, Menu, MenuItem, autoUpdater, dialog }: typeof import('electron')) {
   if (installed.localOnly || installed.verificationOnly || process.platform !== 'darwin' || process.arch !== 'arm64' || !app.isPackaged) return
   try {
     execFileSync('/usr/bin/codesign', ['--verify', '-R',
@@ -140,7 +147,7 @@ function installUpdates({ app, Menu, MenuItem, autoUpdater, dialog }) {
   Menu.setApplicationMenu(application)
   autoUpdater.on('error', () => {}) // A native callback can arrive after a timeout.
   let staged = false
-  async function check(manual) {
+  async function check(manual: boolean) {
     if (!item.enabled || staged) return
     item.enabled = false
     try {

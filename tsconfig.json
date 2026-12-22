@@ -1,17 +1,18 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "lib": ["ES2023", "DOM", "DOM.Iterable", "DOM.AsyncIterable"],
     "module": "NodeNext",
     "moduleDetection": "force",
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "skipLibCheck": true,
+    "resolveJsonModule": true,
     "noEmit": true,
     "erasableSyntaxOnly": true,
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "include": ["*.cts", "tools/**/*.cts", "shared/**/*.cts", "test/**/*.cts", "test/**/*.ts"]
+  "include": ["*.cts", "tools/**/*.cts", "tools/**/*.ts", "shared/**/*.cts", "test/**/*.cts", "test/**/*.ts"]
 }

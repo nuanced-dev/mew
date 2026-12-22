@@ -16,7 +16,12 @@ function newer(candidate: string, current: string) {
   return false
 }
 
-function validate(input: unknown, version: string) {
+export interface Update extends Record<string, unknown> {
+  version: string
+  size: number
+  sha256: string
+}
+function validate(input: unknown, version: string): Update {
   if (!input || typeof input !== 'object') throw Error('Invalid Mew update manifest')
   const data = input as Record<string, unknown>
   versionParts(version)
@@ -24,7 +29,8 @@ function validate(input: unknown, version: string) {
       data.file !== archive || typeof data.size !== 'number' || !Number.isSafeInteger(data.size) || data.size < 1 ||
       data.size > 512 * 1024 * 1024 || typeof data.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(data.sha256))
     throw Error('Invalid Mew update manifest')
-  return data
+  return data as Update
 }
 
 module.exports = { repository, archive, manifest, versionParts, newer, validate }
+export type Release = {repository: string, archive: string, manifest: string, validate: typeof validate, newer: typeof newer, versionParts: typeof versionParts}

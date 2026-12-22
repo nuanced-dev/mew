@@ -1,18 +1,22 @@
 // Bundle the packed UI's public ESM entry. Never consume its application checkout.
-const path = require('node:path')
-const fs = require('node:fs')
-const { pin, sha, unpack } = require('./ui.cjs')
+const path: typeof import('node:path') = require('node:path')
+const fs: typeof import('node:fs') = require('node:fs')
+const { pin, sha, unpack }: import('./ui.cts').Ui = require('./ui.cts')
 
-function within(root, name) {
+interface BundleResult {
+  metafile: { inputs: Record<string,unknown>, outputs: Record<string,{imports:{path: string,external?: boolean}[]}> }
+  outputFiles: {path:string, contents:Uint8Array}[]
+}
+function within(root: string, name: string) {
   const relative = path.relative(root, name)
   return relative && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)
 }
 
-function inspect(result, pkg, dependencies, diagramGuard) {
-  const packages = new Map()
-  const files = {}
-  const licenses = JSON.parse(fs.readFileSync(path.join(pkg, 'dist/licenses.json')))
-  const lock = JSON.parse(fs.readFileSync(path.join(dependencies, '..', 'package-lock.json')))
+function inspect(result: BundleResult, pkg: string, dependencies: string, diagramGuard: string) {
+  const packages = new Map<string,{name:string, version:string, license:string}>()
+  const files: Record<string,string> = {}
+  const licenses = JSON.parse(fs.readFileSync(path.join(pkg, 'dist/licenses.json'), 'utf8')) as import('./ui.cts').Notice[]
+  const lock = JSON.parse(fs.readFileSync(path.join(dependencies, '..', 'package-lock.json'), 'utf8')) as {packages: Record<string,{version:string}>}
   for (const name of Object.keys(result.metafile.inputs)) {
     if (name === 'mew.tsx') continue
     const source = path.resolve(path.dirname(dependencies), name)
@@ -21,6 +25,7 @@ function inspect(result, pkg, dependencies, diagramGuard) {
     if (!within(dependencies, source)) throw Error('Renderer dependency outside the approved lock')
     const relative = path.relative(dependencies, source)
     const root = relative.match(/^((?:.*\/node_modules\/)?(?:@[^/]+\/)?[^/]+)\//)?.[1]
+    if (!root) throw Error('Invalid dependency path')
     const entry = lock.packages['node_modules/' + root]
     if (!entry) throw Error('Unknown dependency ' + relative)
     files[relative] = sha(fs.readFileSync(source))
@@ -28,7 +33,7 @@ function inspect(result, pkg, dependencies, diagramGuard) {
     const manifest = path.join(dependencies, root, 'package.json')
     const bytes = fs.readFileSync(manifest)
     files[root + '/package.json'] = sha(bytes)
-    const { name: id, version } = JSON.parse(bytes)
+    const { name: id, version } = JSON.parse(bytes.toString()) as {name:string, version:string}
     if (entry.version !== version || !(id === root || root.endsWith('/node_modules/' + id)))
       throw Error('Dependency identity mismatch')
     if (/^(?:mermaid|@mermaid-js\/.*|layout-base|cose-base|cytoscape.*|elkjs)$/.test(id))
@@ -60,16 +65,16 @@ function inspect(result, pkg, dependencies, diagramGuard) {
   return { modules, inputsSha256, externalImports: [], browserInputs: Object.keys(result.metafile.inputs).length }
 }
 
-function bundle(dir, stage, entry, app, revision) {
+function bundle(dir: string, stage: string, entry: string, app: string, revision: string) {
   const pkg = unpack(dir, stage)
   const dependencies = path.join(dir, 'node_modules')
   if (fs.realpathSync(dependencies) !== dependencies || process.env.ESBUILD_BINARY_PATH)
     throw Error('Use the pinned UI toolchain')
-  const esbuild = require(path.join(dependencies, 'esbuild'))
+  const esbuild: {version: string, buildSync(options: Record<string,unknown>): BundleResult} = require(path.join(dependencies, 'esbuild'))
   if (esbuild.version !== pin.tools.esbuild) throw Error('Wrong esbuild version')
   const ui = path.join(app, 'ui')
   // Resolve the optional dependency to a local refusal. Never ship or fetch the diagram engine.
-  const diagramGuard = path.join(__dirname, 'no-diagrams.js')
+  const diagramGuard = path.join(__dirname, 'no-diagrams.ts')
   const result = esbuild.buildSync({
     absWorkingDir: dir,
     stdin: { contents: entry, loader: 'tsx', resolveDir: dir, sourcefile: 'mew.tsx' },
@@ -119,3 +124,4 @@ function bundle(dir, stage, entry, app, revision) {
   }
 }
 module.exports = { bundle }
+export type Bundle = { bundle: typeof bundle }

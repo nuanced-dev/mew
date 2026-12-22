@@ -1,14 +1,44 @@
-const fs = require('node:fs')
-const path = require('node:path')
+const fs: typeof import('node:fs') = require('node:fs')
+const path: typeof import('node:path') = require('node:path')
 
+interface Review {
+  comments: {quote: string, messages: string[]}[]
+  annotations?: {id?: string, quote: string, messages: {text: string, edit?: {id: string}}[]}[]
+  noteDrafts?: ({fileId: string, text: string} & (
+    {kind: 'comment', source: string, passage: {from: number, to: number, quote: string}} |
+    {kind: 'reply', threadId: string, editId?: string}
+  ))[]
+}
+interface DocumentRecord {
+  key: string
+  target: string
+  original: string
+  draft: string
+  updated: number
+  versions: {text: string, time: string}[]
+  review?: Review
+}
+type Disk = ReturnType<typeof inspect>
+type Handle = {target: string, id: string, key: string} & ({detached: true} | ({detached: false} & Disk))
+type Records = Record<string, DocumentRecord>
+interface Storage {
+  read(): Records
+  write(records: Records, key: string): void
+}
 const filters = [{ name: 'Markdown', extensions: ['md', 'markdown'] }]
-const normalize = text => text.replaceAll('\r\n', '\n')
-function validate(text) {
+const normalize = (text: string) => text.replaceAll('\r\n', '\n')
+function validate(text: unknown): asserts text is string {
   if (typeof text !== 'string' || Buffer.byteLength(text) > 2000000) throw Error()
 }
 // Review drafts stay inside the existing private document record. A reply
 // keeps its original thread and edit even after that review has closed.
-function validateDrafts(review, fileId) {
+function validateDrafts(value: unknown, fileId: string): asserts value is Review {
+  if (!value || typeof value !== 'object') throw Error()
+  const review = value as Review
+  if (!Array.isArray(review.comments) || review.comments.some(c =>
+    typeof c.quote !== 'string' || !Array.isArray(c.messages) || c.messages.some(m => typeof m !== 'string'))) throw Error()
+  if (review.annotations !== undefined && (!Array.isArray(review.annotations) || review.annotations.some(t =>
+    (t.id !== undefined && typeof t.id !== 'string') || !Array.isArray(t.messages)))) throw Error()
   if (review.noteDrafts === undefined) return
   if (!Array.isArray(review.noteDrafts)) throw Error()
   for (const draft of review.noteDrafts) {
@@ -27,7 +57,7 @@ function validateDrafts(review, fileId) {
     } else throw Error()
   }
 }
-function inspect(target, writable = false) {
+function inspect(target: string, writable = false) {
   const stat = fs.lstatSync(target)
   if (!stat.isFile() || stat.size > 2000000) throw Error()
   const fd = fs.openSync(target, (writable ? fs.constants.O_RDWR : fs.constants.O_RDONLY) |
@@ -35,7 +65,7 @@ function inspect(target, writable = false) {
   try {
     const { dev, ino, size, nlink, mode, uid } = fs.fstatSync(fd)
     if (stat.dev !== dev || stat.ino !== ino || size > 2000000 ||
-        (writable && (nlink !== 1 || uid !== process.getuid() || !(mode & 0o200)))) throw Error()
+        (writable && (nlink !== 1 || uid !== process.getuid?.() || !(mode & 0o200)))) throw Error()
     const bytes = fs.readFileSync(fd)
     const original = bytes.toString()
     if (!bytes.equals(Buffer.from(original))) throw Error()
@@ -43,7 +73,7 @@ function inspect(target, writable = false) {
   } finally { fs.closeSync(fd) }
 }
 
-function replace(file, content) {
+function replace(file: Disk & {target:string}, content: string) {
   const verify = () => {
     const current = inspect(file.target, true)
     if (current.dev !== file.dev || current.ino !== file.ino || current.original !== file.original ||
@@ -66,24 +96,26 @@ function replace(file, content) {
   }
 }
 
-function writing(dialog, storage) {
-  let file, records, generation = 0
-  function put(record) {
+function writing(dialog: Electron.Dialog, storage?: Storage) {
+  let file: Handle | undefined, records: Records | undefined, generation = 0
+  function put(record: DocumentRecord) {
     const next = { ...records, [record.key]: record }
     storage?.write(next, record.key)
     records = next
   }
-  function open(record, disk) {
+  function open(record: DocumentRecord, disk?: Disk) {
     const id = crypto.randomUUID()
-    file = { ...disk, target: record.target, key: record.key, id, detached: !disk }
+    const handle = {target: record.target, key: record.key, id}
+    file = disk ? { ...handle, ...disk, detached: false } : { ...handle, detached: true }
     const { original, draft, versions, review } = record
     return { id, key: record.key, name: path.basename(record.target), original, draft, versions, review,
       detached: !disk, conflict: !!disk && disk.original !== original, disk: disk?.original }
   }
-  return async (action, args = {}) => {
+  return async (action: string, args: Record<string, unknown> = {}) => {
     if (action === 'clear') { generation++; file = records = undefined; return }
     records ??= storage?.read() ?? {}
     if (action === 'searchMarkdown') {
+      validate(args.query)
       const term = args.query.trim().toLowerCase()
       return Object.values(records).filter(r => [path.basename(r.target), r.draft,
         ...(r.review?.comments ?? []).flatMap(c => [c.quote, ...c.messages]),
@@ -106,7 +138,7 @@ function writing(dialog, storage) {
       const choice = create ? await dialog.showSaveDialog({ title: 'Create a new Markdown file',
         defaultPath: 'Untitled.md', filters }) : await dialog.showOpenDialog({ properties: ['openFile'], filters })
       if (choice.canceled || generation !== attempt) return
-      const target = create ? choice.filePath : choice.filePaths[0]
+      const target = 'filePath' in choice ? choice.filePath : choice.filePaths[0]
       if (!/\.(md|markdown)$/i.test(target)) throw Error()
       const cached = Object.values(records).find(r => r.target === target)
       if (create) {
@@ -117,7 +149,7 @@ function writing(dialog, storage) {
       }
       if (copy) return { name: path.basename(target) }
       const disk = inspect(target)
-      const record = cached ?? { key: crypto.randomUUID(), target, versions: [] }
+      const record = cached ?? { key: crypto.randomUUID(), target, original: disk.original, draft: normalize(disk.original), versions: [] }
       const clean = !cached || normalize(cached.original) === cached.draft || normalize(disk.original) === cached.draft
       const next = { ...record, updated: Date.now() }
       if (clean) {
@@ -131,8 +163,6 @@ function writing(dialog, storage) {
     const record = records[file.key]
     if (action === 'draftMarkdown') {
       validate(args.draft)
-      if (!Array.isArray(args.review?.comments) || args.review.comments.some(c =>
-        typeof c.quote !== 'string' || !Array.isArray(c.messages) || c.messages.some(m => typeof m !== 'string'))) throw Error()
       validateDrafts(args.review, file.key)
       put({ ...record, draft: args.draft, review: args.review, updated: Date.now() })
       return
@@ -169,3 +199,5 @@ function writing(dialog, storage) {
   }
 }
 module.exports = { writing }
+export type Writing = typeof writing
+export type { Records }

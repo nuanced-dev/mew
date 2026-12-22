@@ -1,19 +1,19 @@
-const path = require('node:path')
-const fs = require('original-fs')
-const crypto = require('node:crypto')
-const { protocol } = require('electron')
-const files = require('./runtime-files.json')
+const path: typeof import('node:path') = require('node:path')
+const fs: typeof import('node:fs') = require('original-fs')
+const crypto: typeof import('node:crypto') = require('node:crypto')
+const { protocol }: typeof import('electron') = require('electron')
+const files: Record<string, string> = require('./runtime-files.json')
 const localOnly = require('./package.json').localOnly
 const start = 'mew-ui://renderer/index.html'
-const types = {
+const types: Record<string, string> = {
   '.css': 'text/css',
   '.png': 'image/png',
   '.js': 'text/javascript',
   '.mjs': 'text/javascript',
   '.html': 'text/html'
 }
-const digest = data => crypto.createHash('sha256').update(data).digest('hex')
-function verified(name) {
+const digest = (data: Buffer) => crypto.createHash('sha256').update(data).digest('hex')
+function verified(name: string) {
   if (!Object.hasOwn(files, name)) throw Error('Unknown asset')
   const file = path.join(__dirname, name)
   if (!fs.lstatSync(file).isFile()) throw Error('Invalid asset')
@@ -56,7 +56,7 @@ function init() {
   }
   if (required.some(name => !listed.has(name))) throw Error('Missing runtime entry')
   if (!fs.lstatSync(path.join(__dirname, 'runtime-files.json')).isFile()) throw Error('Unexpected inventory')
-  function walk(relative) {
+  function walk(relative: string) {
     for (const entry of fs.readdirSync(path.join(__dirname, relative), { withFileTypes: true })) {
       const name = path.join(relative, entry.name)
       if (entry.isDirectory()) walk(name)
@@ -67,8 +67,8 @@ function init() {
   walk('')
   if (listed.size) throw Error('Missing runtime file')
   for (const name of Object.keys(files)) verified(name)
-  const pkg = JSON.parse(verified('package.json'))
-  const receipt = JSON.parse(verified('components.json'))
+  const pkg = JSON.parse(verified('package.json').toString())
+  const receipt = JSON.parse(verified('components.json').toString())
   if (
     pkg.renderer !== 'shared' ||
     pkg.main !== 'boot.cjs' ||
@@ -85,7 +85,7 @@ function init() {
   if (resources.some(name => /^(?:app|default_app)\.asar(?:$|\.)/i.test(name))) throw Error('Unexpected archive')
   protocol.registerSchemesAsPrivileged([{ scheme: 'mew-ui', privileges: { standard: true, secure: true } }])
 }
-function open(win) {
+function open(win: Electron.BrowserWindow) {
   const session = win.webContents.session
   session.protocol.handle('mew-ui', request => {
     const url = new URL(request.url)

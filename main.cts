@@ -123,15 +123,17 @@ else app.whenReady().then(async () => {
   }
   const documents = {
     read() {
-      const records: Record<string, Arguments> = {}
+      const records: import('./writing.cts').Records = {}
       for (const name of documentFiles()) {
         const record = encrypted(path.join(root, name)).read()
         if (!record || typeof record.key !== 'string' || name !== documentPrefix() + record.key + '.bin') throw Error()
-        records[record.key] = record
+        if (typeof record.target !== 'string' || typeof record.original !== 'string' ||
+            typeof record.draft !== 'string' || !Array.isArray(record.versions)) throw Error('Invalid document')
+        records[record.key] = record as unknown as import('./writing.cts').Records[string]
       }
       return records
     },
-    write(records: Record<string, Arguments>, key: string) {
+    write(records: import('./writing.cts').Records, key: string) {
       if (!/^[a-f0-9-]{36}$/.test(key)) throw Error()
       encrypted(path.join(root, documentPrefix() + key + '.bin')).write(records[key])
     }
@@ -173,7 +175,8 @@ else app.whenReady().then(async () => {
     }
   }
   const timer = setInterval(() => supervisor?.tick().catch(() => {}), 1500)
-  const edit = require('./writing.cjs').writing(dialog, documents)
+  const {writing}: {writing: import('./writing.cts').Writing} = require('./writing.cjs')
+  const edit = writing(dialog, documents)
   const agent = local(root, dialog)
   const win = new BrowserWindow({
     show: !checkingPackage,

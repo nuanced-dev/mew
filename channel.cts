@@ -1,19 +1,41 @@
 // A higher version alone cannot move an existing shared-renderer installation
 // onto the standalone channel. Squirrel must still validate the app signature.
-const { createHash } = require('node:crypto')
-const { execFile } = require('node:child_process')
-const { promisify } = require('node:util')
-const { validate, newer } = require(require('node:fs').existsSync(__dirname + '/release.cts') ? './release.cts' : './release.cjs')
+const { createHash }: typeof import('node:crypto') = require('node:crypto')
+const { execFile }: typeof import('node:child_process') = require('node:child_process')
+const { promisify }: typeof import('node:util') = require('node:util')
+const { validate, newer }: import('./release.cts').Release = require(__filename.endsWith('.cts') ? './release.cts' : './release.cjs')
+interface Identity {
+  renderer: string
+  rendererGeneration: number
+  componentRevision: string
+  componentVersion: string
+  version: string
+}
+interface Inventory extends Identity {
+  revision: string
+  runtimeSha256: string
+}
+interface Receipt {
+  package: Record<string, unknown> & {tools?: Record<string, string>}
+  modules: {name: string, license: string, version: string}[]
+  externalImports: unknown[]
+  diagrams: boolean
+  js: string
+  css: string
+  inputsSha256: string
+}
+type Sidecar = {name: string, size: number, type: string}
 const run = promisify(execFile)
-const digest = bytes => createHash('sha256').update(bytes).digest('hex')
-const gitId = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value)
-const sha256 = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
-const generation = number => Number.isSafeInteger(number) && number > 0
-function check(value, reason) {
+const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
+const gitId = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value)
+const sha256 = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+const generation = (number: unknown): number is number => typeof number === 'number' && Number.isSafeInteger(number) && number > 0
+function check(value: unknown, reason: string): asserts value {
   if (!value) throw Error('Incompatible Mew update — ' + reason)
 }
-function eligible(current, data, version) {
-  validate(data, version)
+function eligible(current: Identity, input: unknown, version: string) {
+  const data = validate(input, version)
+  check(typeof data.componentVersion === 'string', 'missing component version')
   check(newer(version, current.version), 'version must increase')
   check(current.renderer === 'shared' && data.renderer === 'shared', 'wrong renderer')
   check(
@@ -31,10 +53,12 @@ function eligible(current, data, version) {
     gitId(data.revision) && gitId(data.componentRevision) && sha256(data.runtimeSha256),
     'missing pinned source or runtime inventory'
   )
-  return data
+  return data as typeof data & Inventory
 }
 
-function componentSource(receipt, revision) {
+function componentSource(value: unknown, revision: string): value is Receipt {
+  if (!value || typeof value !== 'object') return false
+  const receipt = value as Receipt
   const ui = receipt?.package
   return (
     ui?.name === '@nuanced/ui' &&
@@ -71,7 +95,7 @@ function componentSource(receipt, revision) {
     ].every(sha256)
   )
 }
-async function command(program, args, maxBuffer) {
+async function command(program: string, args: string[], maxBuffer: number) {
   const { stdout } = await run('/usr/bin/' + program, args, {
     encoding: 'buffer',
     env: { LC_ALL: 'C', PATH: '/usr/bin:/bin' },
@@ -85,7 +109,7 @@ const resources = contents + 'Resources/'
 const application = resources + 'app/'
 // ditto --sequesterRsrc puts AppleDouble sidecars next to a mirrored directory
 // tree. Accept only metadata for entries actually present in the app.
-async function verifyMetadata(file, metadata, entries) {
+async function verifyMetadata(file: string, metadata: Sidecar[], entries: Map<string, string>) {
   const sizes = []
   const limit = 8 * 1024 * 1024
   let total = 0
@@ -123,9 +147,9 @@ async function verifyMetadata(file, metadata, entries) {
     offset += size
   }
 }
-async function directory(file) {
+async function directory(file: string) {
   const listing = (await command('zipinfo', ['-l', file], 2048 * 1024)).toString()
-  const entries = new Map(),
+  const entries = new Map<string,string>(),
     metadata = [],
     names = new Set()
   const lines = listing.trimEnd().split('\n')
@@ -161,9 +185,9 @@ async function directory(file) {
   await verifyMetadata(file, metadata, entries)
   return entries
 }
-async function verifyArchive(file, data) {
+async function verifyArchive(file: string, data: Inventory) {
   const entries = await directory(file)
-  async function read(name, max = 262144) {
+  async function read(name: string, max = 262144) {
     check(entries.get(name) === '-', 'missing package asset')
     return command('unzip', ['-p', file, name], max)
   }
@@ -171,15 +195,15 @@ async function verifyArchive(file, data) {
   const version = data.version
   const encoded = await read(contents + 'Info.plist')
   const plist = JSON.parse(
-    await new Promise((resolve, reject) => {
+    await new Promise<string>((resolve, reject) => {
       const child = execFile(
         '/usr/bin/plutil',
         ['-convert', 'json', '-o', '-', '--', '-'],
         { timeout: 5000, maxBuffer: 262144 },
         (error, data) => (error ? reject(error) : resolve(data))
       )
-      child.stdin.on('error', reject)
-      child.stdin.end(encoded)
+      child.stdin!.on('error', reject)
+      child.stdin!.end(encoded)
     })
   )
   check(
@@ -197,7 +221,7 @@ async function verifyArchive(file, data) {
   check((await read(resources + 'REVISION', 100)).toString() === data.revision + '\n', 'source mismatch')
   const inventory = await read(application + 'runtime-files.json', 1024 * 1024)
   check(digest(inventory) === data.runtimeSha256, 'inventory mismatch')
-  const files = JSON.parse(inventory)
+  const files = JSON.parse(inventory.toString()) as Record<string, unknown>
   for (const file of ['loopback.cjs', 'ui/review-project.js', 'ui/review.js', 'ui/review.css'])
     check(!Object.hasOwn(files, file), 'development asset in release')
   for (const [name, type] of entries)
@@ -210,12 +234,12 @@ async function verifyArchive(file, data) {
       /^[\w./@+-]+$/.test(name) && entries.get(application + name) === '-' && sha256(hash),
       'incomplete runtime'
     )
-  async function asset(name, max) {
+  async function asset(name: string, max?: number) {
     const bytes = await read(application + name, max)
     check(digest(bytes) === files[name], 'changed runtime asset')
     return bytes
   }
-  const pkg = JSON.parse(await asset('package.json'))
+  const pkg = JSON.parse((await asset('package.json')).toString()) as Record<string,unknown>
   check(
     pkg.name === 'mew' &&
       pkg.verificationOnly === false &&
@@ -229,7 +253,7 @@ async function verifyArchive(file, data) {
       pkg.rendererGeneration === data.rendererGeneration,
     'wrong package'
   )
-  const ui = JSON.parse(await asset('components.json'))
+  const ui = JSON.parse((await asset('components.json')).toString()) as Record<string,unknown>
   check(
     componentSource(ui, data.componentRevision) &&
       ui.package.version === pkg.componentVersion &&
@@ -297,3 +321,4 @@ async function verifyArchive(file, data) {
   }
 }
 module.exports = { eligible, componentSource, verifyArchive }
+export type Channel = {eligible: typeof eligible, componentSource: typeof componentSource, verifyArchive: typeof verifyArchive}

@@ -4,7 +4,7 @@ const { execFileSync }: typeof import('node:child_process') = require('node:chil
 const fs: typeof import('node:fs') = require('node:fs')
 const os: typeof import('node:os') = require('node:os')
 const path: typeof import('node:path') = require('node:path')
-const { standalone }: { standalone(resources:string, revision:string, version:string, renderer:string, write?:boolean): unknown } = require('../../../tools/standalone.cjs')
+const { standalone }: import('../tools/standalone.cts').Standalone = require('../../../tools/standalone.cts')
 
 test('standalone payload is reproducible and rejects renderer substitution', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mew-package-'))
