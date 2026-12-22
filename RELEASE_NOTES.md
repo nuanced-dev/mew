@@ -4,7 +4,8 @@
 
 - Open Shared sessions in Projects to talk with teammates on a compatible server. Messages go to people by default. Choose Ask agent to share an instruction and recent discussion with a cloud worker.
 - Return to a project’s goal, decisions and checkpoints. Review worker results and check delivery before retrying an unconfirmed message.
-- Keep your pairing, personal conversations and drafts when upgrading from 0.1.2. Shared drafts stay on this Mac. If your server doesn’t support sessions yet, Home, Writing and individual cloud runs remain available.
+- Check the recipient before sending. If an agent destination changes, Mew keeps your text for review. A server that cannot confirm the destination can still support messages to people.
+- Keep your pairing, personal conversations and drafts when upgrading from 0.1.2. Recover unfinished comments and replies when you reopen a document. If your server doesn’t support sessions yet, Home, Writing and individual cloud runs remain available.
 
 ## v0.1.2 - 2026-12-22
 

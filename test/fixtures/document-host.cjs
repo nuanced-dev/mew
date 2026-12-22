@@ -30,9 +30,9 @@ async function boot({ app, profile, key, seed }) {
   }
   if (seed) {
     fs.mkdirSync(root, { recursive:true, mode:0o700 })
-    fs.writeFileSync(path.join(root, 'session.bin'), storage.encryptString(JSON.stringify({
-      token:crypto.randomUUID(), history:[]
-    })), { flag:'wx', mode:0o600 })
+    const session = seed === true ? { token:crypto.randomUUID(), history:[] } : seed
+    fs.writeFileSync(path.join(root, 'session.bin'), storage.encryptString(JSON.stringify(session)),
+      { flag:'wx', mode:0o600 })
   }
   const electron = {
     app: {

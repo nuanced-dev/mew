@@ -78,7 +78,7 @@ Mew uses the `dev.nuanced.mew` bundle identifier. The glossy lowercase `n` is Nu
 
 ## Mac release builds
 
-Use [the release staging commands](../tools/shared.md#stage-the-release) on Apple silicon. `npm run package:mac` produces an unsigned shared app in `out/Mew-darwin-arm64/Mew.app`. The hosted release operator verifies the exact public revision and CI run before signing and notarizing it. See [RELEASE_NOTES.md](../RELEASE_NOTES.md) and the [release skill](../.agents/skills/mew-release/SKILL.md).
+Use [the release staging commands](../tools/shared.md#stage-the-release) on Apple silicon. `npm run package:mac` produces an unsigned shared app in `out/Mew-darwin-arm64/Mew.app`. The [public Mac release workflow](mac-release.md) verifies the exact public revision and source checks before a separately authorized signed draft. See [RELEASE_NOTES.md](../RELEASE_NOTES.md) and the [release skill](../.agents/skills/mew-release/SKILL.md).
 
 Developer ID builds check [Mew releases](https://github.com/nuanced-dev/mew/releases) after startup and every six hours, or manually via **Mew → Check for Updates…**. Downloading requires confirmation; finish active runs and save work before restarting or quitting to install. Development and ad hoc copies require a manual first installation of a signed release while preserving the existing profile. If macOS denies Keychain access after the signer changes, resolve access before attempting to pair again.
 

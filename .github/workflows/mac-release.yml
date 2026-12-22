@@ -1,0 +1,227 @@
+name: Mac release
+run-name: Mac ${{ inputs.operation }} • ${{ inputs.revision }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Reviewed full public main SHA
+        required: true
+        type: string
+      source_run:
+        description: Successful Mac source checks push run ID
+        required: true
+        type: string
+      source_attempt:
+        description: Successful attempt with both Mac jobs
+        default: '1'
+        required: true
+        type: string
+      operation:
+        description: Verify only, or explicitly request a protected signed draft
+        required: true
+        type: choice
+        default: verify
+        options:
+          - verify
+          - signed-draft
+
+concurrency:
+  group: mew-mac-release
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  MEW_REVISION: ${{ inputs.revision }}
+  MEW_SOURCE_RUN: ${{ inputs.source_run }}
+  MEW_SOURCE_ATTEMPT: ${{ inputs.source_attempt }}
+  MEW_OPERATION: ${{ inputs.operation }}
+  MEW_RELEASE_VERSION: 0.1.3
+  MEW_RENDERER: shared
+
+jobs:
+  source:
+    if: github.repository == 'nuanced-dev/mew' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Match current main, push jobs, attempt, version and release history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/policy.py
+
+  build:
+    needs: source
+    permissions:
+      actions: read
+      contents: read
+    runs-on: macos-15
+    timeout-minutes: 35
+    outputs:
+      bundle: ${{ steps.proof.outputs.bundle }}
+      transfer: ${{ steps.proof.outputs.transfer }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26.12.1
+          package-manager-cache: false
+      - name: Fetch the receipt only from the selected push
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run }}
+          name: mac-source-${{ github.sha }}-${{ inputs.source_attempt }}
+          path: out/source
+          digest-mismatch: error
+      - name: Build the pinned public renderer and production app
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          node tools/ui.cjs fetch
+          npm ci --prefix out/ui-source --ignore-scripts --no-audit --no-fund
+          node tools/ui.cjs build
+          npm run package:mac
+          node test/package.cjs | tee out/packaged.json
+      - name: Compare clean builds and write the public receipt
+        id: proof
+        run: python3 -B tools/mac-release/package.py verify
+      - name: Upload the verification record only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mew-verification-${{ github.sha }}-${{ github.run_attempt }}
+          path: out/proof/verification.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Pass only inventoried public resources to the isolated signer
+        if: inputs.operation == 'signed-draft' && github.ref_protected
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mew-resources-${{ github.sha }}-${{ github.run_attempt }}
+          path: out/transfer/resources.json
+          if-no-files-found: error
+          retention-days: 1
+
+  compatibility:
+    needs: build
+    if: inputs.operation == 'signed-draft' && github.ref_protected
+    permissions:
+      contents: read
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      EXPECTED_BUNDLE: ${{ needs.build.outputs.bundle }}
+      EXPECTED_TRANSFER: ${{ needs.build.outputs.transfer }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26.12.1
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mew-resources-${{ github.sha }}-${{ github.run_attempt }}
+          path: out/transfer
+          digest-mismatch: error
+      - name: Match the candidate and prepare the pinned type checker
+        run: |
+          python3 -B tools/mac-release/package.py restore
+          node tools/ui.cjs fetch
+          npm ci --prefix out/ui-source --ignore-scripts --no-audit --no-fund
+      - name: Verify personal Cloud, storage recovery and the upgrade from 0.1.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test
+          node out/ui-source/node_modules/typescript/bin/tsc -p tools/mac-release/tsconfig.json
+          node test/mac-release.cts out/Mew-darwin-arm64
+      - name: Exercise destination changes and document recovery with disposable profiles
+        shell: bash
+        env:
+          MOBILE_RESOURCES: out/Mew-darwin-arm64/Mew.app/Contents/Resources/app/ui
+          CAPTURES: ${{ runner.temp }}/mew-checks
+        run: |
+          set -euo pipefail
+          mkdir -p "$CAPTURES"
+          ./node_modules/.bin/playwright install chromium --only-shell
+          ./node_modules/.bin/playwright install webkit
+          node test/sessions.cjs out/Mew-darwin-arm64 | tee out/sessions.log
+          node test/document-restart.cjs out/Mew-darwin-arm64 | tee out/documents.log
+      - name: Verify the release qualification results
+        run: python3 -B tools/mac-release/package.py qualify
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mew-compatibility-${{ github.sha }}-${{ github.run_attempt }}
+          path: out/proof/compatibility.json
+          if-no-files-found: error
+          retention-days: 14
+
+  candidate:
+    needs: build
+    if: >-
+      inputs.operation == 'signed-draft' && github.ref_protected &&
+      github.ref == 'refs/heads/main' && github.sha == inputs.revision &&
+      github.event_name == 'workflow_dispatch' && github.repository == 'nuanced-dev/mew'
+    environment: desktop-release
+    permissions:
+      actions: read
+      contents: write
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      EXPECTED_BUNDLE: ${{ needs.build.outputs.bundle }}
+      EXPECTED_TRANSFER: ${{ needs.build.outputs.transfer }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Recheck the release after environment approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/policy.py
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mew-resources-${{ github.sha }}-${{ github.run_attempt }}
+          path: out/transfer
+          digest-mismatch: error
+      - name: Reconstruct the exact unsigned app without executing it
+        run: python3 -B tools/mac-release/package.py restore
+      - name: Sign, notarize and staple on the disposable signing runner
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: python3 -B tools/mac-release/sign.py
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26.12.1
+          package-manager-cache: false
+      - name: Check the final ZIP with the production updater after keychain removal
+        run: node test/mac-release.cts out/Mew-darwin-arm64 --signed-archive
+      - name: Verify the finished assets and keep the release in draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/draft.py
