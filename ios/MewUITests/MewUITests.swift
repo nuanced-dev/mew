@@ -248,6 +248,36 @@ final class MewUITests: XCTestCase {
     app.buttons["Dismiss keyboard"].tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
     XCTAssertEqual(field.value as? String, "Check the project introduction")
+
+    // A long URL used to push the project action underneath the keyboard.
+    let picker = app.buttons["projectPicker"]
+    picker.tap()
+    let address = app.textFields["Repository URL"]
+    XCTAssertTrue(address.waitForExistence(timeout: 5))
+    address.tap()
+    let keyboard = app.keyboards.firstMatch
+    XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+    let project = "octocat/weather-trends-between-the-coast-and-the-mountain-stations"
+    address.typeText("https://github.com/" + project)
+    let use = app.buttons["Use project"]
+    XCTAssertTrue(use.waitForExistence(timeout: 5))
+    XCTAssertTrue(use.isHittable)
+    XCTAssertLessThanOrEqual(use.frame.maxY, keyboard.frame.minY)
+    XCTAssertLessThanOrEqual(address.frame.maxY, keyboard.frame.minY)
+    capture("landscapeProject")
+    app.buttons["Dismiss keyboard"].firstMatch.tap()
+    XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+    let edit = app.buttons["Edit repository URL"]
+    XCTAssertTrue(edit.waitForExistence(timeout: 5))
+    XCTAssertEqual(edit.value as? String, "https://github.com/" + project)
+    capture("landscapeAddress")
+    edit.tap()
+    XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+    XCTAssertEqual(address.value as? String, "https://github.com/" + project)
+    address.typeText("\n")
+    XCTAssertTrue(use.waitForNonExistence(timeout: 5))
+    XCTAssertEqual(picker.label, project)
+    XCTAssertNotEqual(field.value as? String, "Check the project introduction")
   }
 
   @MainActor func testSharedSessionsOpensWithoutMovingTheHomeDraft() {

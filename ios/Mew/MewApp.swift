@@ -296,7 +296,7 @@ struct Workspace: View {
         projectPicker.presentationSizing(.page)
       } else {
         projectPicker.presentationDetents(
-          expandProjects ? [.large] : [twoColumns ? .height(480) : .medium, .large])
+          twoColumns && !expandProjects ? [.height(480), .large] : [.large])
       }
     }
     .sensoryFeedback(.selection, trigger: home.timeline.project)
@@ -304,16 +304,24 @@ struct Workspace: View {
   }
 
   private var projectPicker: some View {
-    NavigationStack {
+    let url = repo.trimmingCharacters(in: .whitespacesAndNewlines)
+    let valid = Home.validProject(url)
+    let compact = height == .compact
+    let useProject = Button("Use project") { select(url) }
+    return NavigationStack {
       List {
         Section {
-          RepositoryField(repo: $repo)
-          let url = repo.trimmingCharacters(in: .whitespacesAndNewlines)
-          Button("Use project") { select(url) }
-            .buttonStyle(ProjectActionStyle()).disabled(!Home.validProject(url))
-            .listRowInsets(EdgeInsets(top: 3, leading: 16, bottom: 3, trailing: 16))
+          RepositoryField(repo: $repo, compact: compact) {
+            if valid { select(url) }
+          }
+          if !compact {
+            useProject.buttonStyle(ProjectActionStyle()).disabled(!valid)
+              .listRowInsets(EdgeInsets(top: 3, leading: 16, bottom: 3, trailing: 16))
+          }
         } header: {
-          Text("Public GitHub repository").foregroundStyle(Color.primary.opacity(0.72))
+          if !compact {
+            Text("Public GitHub repository").foregroundStyle(Color.primary.opacity(0.72))
+          }
         }
         if !home.projects.isEmpty {
           Section {
@@ -332,14 +340,19 @@ struct Workspace: View {
       }
       .scrollContentBackground(.hidden)
       .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+      .scrollDismissesKeyboard(.interactively)
       .navigationTitle("Choose project").navigationBarTitleDisplayMode(.inline)
       .toolbarBackground(Color(uiColor: .systemGroupedBackground), for: .navigationBar)
       .toolbarBackground(.visible, for: .navigationBar)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { project = false } }
+        if compact && valid {
+          ToolbarItem(placement: .primaryAction) { useProject }
+        }
       }
     }
     .tint(.primary)
+    .interactiveDismissDisabled(!repo.isEmpty)
     .presentationBackground(Color(uiColor: .systemGroupedBackground))
   }
 
@@ -856,29 +869,59 @@ struct Workspace: View {
 
 private struct RepositoryField: View {
   @Binding var repo: String
+  let compact: Bool
+  let submit: () -> Void
   @Environment(\.dynamicTypeSize) private var size
   @FocusState private var active: Bool
+  @State private var editing = false
+
+  private var prompt: String {
+    if compact { return "Public GitHub URL" }
+    return size >= .xxLarge ? "URL" : "https://github.com/owner/repo"
+  }
 
   var body: some View {
-    // Reserve two lines at smaller sizes so the editor itself has a usable
-    // hit area, including when the system scales a medium sheet down.
-    let minimumLines = size >= .xxxLarge ? 1 : 2
-    VStack {
-      TextField(
-        "Repository URL", text: $repo,
-        prompt: Text(
-          verbatim: size.isAccessibilitySize ? "URL" : "https://github.com/owner/repo"
-        ).foregroundStyle(
-          Color.primary.opacity(0.72)), axis: .vertical
-      )
-      .focused($active)
-      .lineLimit(minimumLines...(repo.isEmpty ? minimumLines : 4))
-      .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-      .accessibilityLabel("Repository URL")
+    // Go submits a single line. Show the entire address after closing
+    // the keyboard and make the address itself the edit button.
+    if !repo.isEmpty && !editing {
+      Button { editing = true } label: {
+        Text(verbatim: repo).multilineTextAlignment(.leading)
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel("Edit repository URL").accessibilityValue(repo)
+    } else {
+      HStack(spacing: 4) {
+        VStack {
+          TextField(
+            "Repository URL", text: $repo,
+            prompt: Text(verbatim: prompt).foregroundStyle(Color.primary.opacity(0.72))
+          )
+          .focused($active)
+          .onAppear { if editing { active = true } }
+          .onChange(of: active) { _, value in editing = value }
+          .submitLabel(.go).onSubmit(submit)
+          .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+          .accessibilityLabel("Repository URL")
+          .accessibilityHint("Enter the URL of a public GitHub repository")
+        }
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
+        .onTapGesture { active = true }
+        if active {
+          Button {
+            active = false
+          } label: {
+            Label("Dismiss keyboard", systemImage: "keyboard.chevron.compact.down")
+              .labelStyle(.iconOnly).font(.system(size: 19))
+              .frame(width: 44, height: 44).contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+        }
+      }
     }
-    .frame(minHeight: 48)
-    .contentShape(Rectangle())
-    .onTapGesture { active = true }
   }
 }
 

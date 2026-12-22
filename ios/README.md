@@ -8,7 +8,11 @@ Sign in, open Nuanced in the browser and approve only the matching code. Return 
 
 Switching projects changes the destination and restores that project’s draft. A message typed before choosing a first project stays in the composer. Home combines the local transcript and account-visible runs. Use Active Work to jump to a running task, cancel in the transcript, or pull down to refresh. Foreground polling resumes when you return. If submission is uncertain, check Home and retry with the saved request ID. Dismiss and Return to draft preserve the prompt and forget the request ID. Check for an existing run before sending the draft as a new request.
 
-Tap the destination in the composer to see the full owner and repository. For similar names, the compact labels emphasize the part that differs. VoiceOver reads the full destination. In iPhone landscape, the keyboard controls move into the composer while you type. The compact count opens Active Work. While space is tight, tap the cloud warning to retry a refresh. History always has the full progress log.
+Tap the destination in the composer to see the full owner and repository. For similar names, the compact labels emphasize the part that differs. VoiceOver reads the full destination.
+
+To add a project, enter its public GitHub URL and tap Use project or press Go. Dismiss the keyboard to read the entire address, then tap it to edit again. When the address contains text, swiping down keeps the picker open. Tap Cancel to leave without switching projects.
+
+In iPhone landscape, Use project appears in the toolbar for a valid address. When you type in Home, the keyboard controls move into the composer. The compact count opens Active Work. While space is tight, tap the cloud warning to retry a refresh. History always has the full progress log.
 
 Open History for a run’s project, status, identifier and progress. Completed replies start with the answer. On failure, Review request opens the details and lets you prepare the prompt as a draft. If you already have a draft for that project, the action explicitly appends to it. Sending is always a separate action.
 
