@@ -73,7 +73,7 @@ async function open(seed:boolean, colorScheme:'light'|'dark') {
       output:'Review the checklist in `Release.md`.',status:'completed',at:Date.now()}]
   }
   await page.exposeFunction('mew', async (action: string, args: Record<string,unknown>) => {
-    if (action === 'list') return {value:[]}
+    if (action === 'list' || action === 'homeSkills') return {value:[]}
     if (action === 'localCheck' || action === 'localState')
       return {value:{accountLabel:'Connected',status:'Connected',models:[{id:'gpt-5.5',name:'GPT-5.5',efforts:['high']}]}}
     if (action === 'homeStart') {
