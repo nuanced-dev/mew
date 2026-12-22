@@ -330,7 +330,19 @@ aside:has(#Writing:not([hidden])) {background:var(--surface-app)}
    approval must not look like the primary action in either review surface. */
 #fileEditor :is(button.sg-edit-accept,.sg-edit button.is-primary):disabled{display:none}
 #fileEditor>.document-scroll{height:100%;overflow:auto}
-#fileEditor .document{padding-inline:26px}
+/* Leave separate space for the selected passage action and the thread marker.
+   Both can be on the same line, even with overlay scrollbars. */
+#fileEditor .document{padding-inline:20px 36px}
+#fileEditor .selection-comment{left:calc(100% + 2px);width:24px;height:24px;margin-top:2px}
+#fileEditor .selection-comment::before{inset-inline:0}
+#fileEditor .sg-dot-row{left:21px}
+/* A thread's enlarged hit area must stay behind the neighboring markers. */
+#fileEditor .sg-layer.is-quiet:has(.sg-dot-row + .sg-dot-row){
+  isolation:isolate;
+  & .sg-dot-row>.sg-dot{opacity:1;transform:none;animation:none}
+  & .sg-dot-row>.sg-dot::before{z-index:-1}
+  & .sg-dot-row>.sg-dot:is(:hover,.is-open){background:color-mix(in srgb,var(--accent) 65%,var(--strong))}
+}
 #workspace .document-status{display:flex;align-items:center;gap:4px;padding:0 12px;background:var(--sidebar);border-top:1px solid var(--line)}
 #workspace .document-status button svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 #workspace .document-status button{border-radius:6px;padding:0;color:var(--muted);width:30px;height:30px;display:grid;place-items:center}

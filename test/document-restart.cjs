@@ -139,6 +139,28 @@ async function openNotes() {
   await notes.waitFor()
   if (!await notes.evaluate(n => n.open)) await notes.locator('summary').click()
 }
+async function checkCommentTargets() {
+  // The original selection is still active when the suggestion arrives.
+  // Click both gutter controls, then open each thread on this same line.
+  const add = page.getByRole('button',{name:'Add comment',exact:true})
+  const marker = name => page.getByRole('button',{name:'Comment: '+name,exact:true})
+  const suggestion = 'Suggested revision'
+  const extra = 'Check the wording too.'
+  await add.waitFor()
+  await marker(suggestion).click()
+  await replyInput().waitFor()
+  await marker(suggestion).click()
+  await add.click()
+  await commentInput().fill(extra)
+  await commentInput().press('Enter')
+  await saved(0)
+  await marker(extra).waitFor()
+  for (const name of [suggestion,extra]) {
+    await marker(name).click()
+    await editor().getByRole('dialog',{name,exact:true}).waitFor()
+  }
+  await marker(extra).click()
+}
 async function checkStale() {
   // Keep the original quote at the same apparent position, but change which
   // occurrence it belongs to. Neither inline nor popover may offer Accept.
@@ -275,6 +297,7 @@ async function run() {
   await page.waitForSelector('#homeView .composer-send:enabled')
   await page.locator('#homeView .composer-textarea').press('Enter')
   await accept().waitFor()
+  await checkCommentTargets()
   await page.locator('.cm-content').press('Meta+Home')
   await page.keyboard.insertText(phrase+'\n\n')
   const reject = editor().locator('button.sg-edit-reject')
@@ -294,7 +317,7 @@ async function run() {
   console.log(JSON.stringify({ revision:require(path.join(app,'package.json')).revision,
     hosts:hosts.size, browsers:browsers.size, isolatedStorage:true, restored:['comment','suggestion reply'],
     storageFailureRecovered:true, explicitRetries:['pointer','keyboard'],
-    staleAcceptBlocked:true, keyboardReject:true, crlfPreserved:true,
+    staleAcceptBlocked:true, keyboardReject:true, distinctCommentTargets:true, crlfPreserved:true,
     reducedMotion:true, readingSizes:[12,13,17],
     exactOccurrence:6, total:11, signOutCleared:true, errors }))
 }
