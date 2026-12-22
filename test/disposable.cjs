@@ -5,7 +5,7 @@ const os = require('node:os')
 const { home } = require('../home.cjs')
 
 function disposable() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mew-home-'))
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mew-home-')))
   const repo = path.join(root, 'Orchard')
   fs.mkdirSync(repo)
   function git(...args) {

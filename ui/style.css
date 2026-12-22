@@ -150,3 +150,29 @@ nav [aria-pressed=true] {background:var(--surface-interactive-hover);color:var(-
 [data-tone=error]:not(:empty) {color:var(--error)}
 [data-tone=warn]:not(:empty) {color:var(--warn)}
 [data-tone=success]:not(:empty) {color:var(--success)}
+#work {font-size:13px}
+#work button {padding:5px 7px}
+#workToggle,#workList button {display:flex;align-items:center;width:100%;gap:10px}
+#workToggle::after {content:"⌄";font-size:16px}
+#workToggle[aria-expanded=true]::after {transform:rotate(180deg)}
+#workNeeds {color:var(--warn)}
+#todayCount {margin-left:auto}
+#workPanel {max-height:32dvh;overflow:auto;padding:4px 7px;overscroll-behavior:contain}
+#workList {padding:4px 0 10px;border-bottom:1px solid var(--stroke-subtle);margin-bottom:6px}
+#workList strong {display:block;margin:4px 0}
+#workList button {justify-content:space-between;text-align:left}
+#workList :is(b,span) {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}
+#workList b {color:var(--text-primary)}
+#workList button span {max-width:52%;flex-shrink:0}
+#priorities input {margin:2px 0}
+#priorities input[type=checkbox] {width:auto}
+#priorities input[type=text] {min-width:0;background:transparent;border:0;padding:5px}
+#priorities :checked + input {text-decoration:line-through;color:var(--text-secondary)}
+#priorities button {white-space:nowrap}
+#todayDraft {height:72px;background:var(--surface-elevated)}
+@media(max-width:540px) {
+  nav {flex-wrap:wrap;padding-inline:4px;gap:0}
+  nav button {padding-inline:6px;font-size:12px}
+  #workToggle {gap:5px;font-size:12px}
+  aside {position:absolute;inset:44px 0 0;width:100%;z-index:2}
+}

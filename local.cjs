@@ -17,6 +17,7 @@ function local(root, dialog, launch = spawn, context = {}) {
   let sequence = 0
   const requests = new Map()
   const threads = new Map()
+  let question, approvals = 0
   const changes = new Map()
 
   function stop() {
@@ -27,6 +28,7 @@ function local(root, dialog, launch = spawn, context = {}) {
     for (const request of requests.values()) request.reject(Error())
     requests.clear()
     threads.clear()
+    question = undefined
     changes.clear()
     folder = context.folder || scratch
     output = progress = ''
@@ -62,6 +64,11 @@ function local(root, dialog, launch = spawn, context = {}) {
         if (child === proc) send({ id, result: { success, contentItems: [{ type: 'inputText', text }] } })
         return
       }
+      if (method === 'item/tool/requestUserInput' && active && !question && !context.unattended &&
+          p.questions?.length && p.questions.every(q => !q.isSecret)) {
+        question = { id, token: crypto.randomUUID(), questions: p.questions }
+        return
+      }
       const command = method === 'item/commandExecution/requestApproval'
       if (!command && method !== 'item/fileChange/requestApproval') {
         send({ id, error: { code: -32601, message: 'Unsupported request' } })
@@ -72,10 +79,12 @@ function local(root, dialog, launch = spawn, context = {}) {
         [p.reason, p.grantRoot, changes.get(p.itemId)].filter(Boolean).join('\n')
       let decision = 'decline'
       if (!context.unattended && detail && active && !p.grantRoot && (!command || p.command)) {
+        approvals++
         const response = await dialog.showMessageBox({
           type: 'question', message: command ? 'Allow this command?' : 'Allow this file change?',
           detail, buttons: ['Decline', 'Allow once'], defaultId: 0, cancelId: 0
         })
+        approvals--
         if (response.response === 1 && active) decision = 'accept'
       }
       if (proc === child) send({ id, result: { decision } })
@@ -87,6 +96,7 @@ function local(root, dialog, launch = spawn, context = {}) {
     if (method === 'item/agentMessage/delta') output += p.delta
     if (method === 'item/completed' && p.item.type === 'agentMessage') output = p.item.text
     if (method === 'turn/completed') {
+      question = undefined
       status = p.turn.status
       active = false
       progress = ''
@@ -113,8 +123,17 @@ function local(root, dialog, launch = spawn, context = {}) {
     return ready
   }
 
-  async function invoke(action, { prompt, model, writable, approval } = {}) {
-    if (action === 'localCancel') {
+  async function invoke(action, { prompt, model, writable, approval, token, responses } = {}) {
+    if (action === 'localAnswer') {
+      if (!active || !question || token !== question.token) throw Error()
+      const answers = Object.fromEntries(question.questions.map((q, index) => {
+        const answer = responses[index]?.trim()
+        if (!answer) throw Error()
+        return [q.id, { answers: [answer] }]
+      }))
+      send({ id: question.id, result: { answers } })
+      question = undefined
+    } else if (action === 'localCancel') {
       if (turn) await rpc('turn/interrupt', turn)
       else if (active) stop()
     } else if (action === 'localFolder' && !active) {
@@ -193,7 +212,7 @@ function local(root, dialog, launch = spawn, context = {}) {
         status = 'Could not start Codex. Check login and model.'
       }
     }
-    return { project: path.basename(folder), output, progress, status, active, usage, models, accountLabel, steering: !!turn }
+    return { project: path.basename(folder), output, progress, question, status: approvals && active ? 'Approval' : question ? 'Question' : status, active, usage, models, accountLabel, steering: !!turn }
   }
   return { invoke, stop }
 }

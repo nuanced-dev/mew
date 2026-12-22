@@ -35,12 +35,13 @@ test('Codex transport routes explicit one-time approval, steer and interrupt', a
     messages.push(message)
     if (message.method && message.id) reply({ id: message.id, result: { thread: { id: 'a' }, turn: { id: 'b' } } })
   })
+  const permission = Promise.withResolvers()
   const agent = local(root, {
     showOpenDialog: async () => ({ filePaths: [root] }),
     showMessageBox: async options => {
       assert.equal(options.defaultId, 0)
       assert.match(options.detail, /example/)
-      return { response: 1 }
+      return permission.promise
     }
   }, () => proc)
   await agent.invoke('localFolder')
@@ -50,8 +51,16 @@ test('Codex transport routes explicit one-time approval, steer and interrupt', a
   assert.equal(thread.params.sandbox, 'workspace-write')
   const answer = once(proc.stdin, 'data')
   reply({ id: 99, method: 'item/commandExecution/requestApproval', params: { command: 'echo example' } })
+  assert.equal((await agent.invoke('localState')).status, 'Approval')
+  permission.resolve({ response: 1 })
   await answer
   assert.equal(messages.at(-1).result.decision, 'accept')
+  reply({ id: 100, method: 'item/tool/requestUserInput', params: { questions:[{ id:'fruit', question:'Which fruit?' }] } })
+  const state = await agent.invoke('localState')
+  assert.equal(state.status, 'Question')
+  await assert.rejects(agent.invoke('localAnswer', { token:'old', responses:['apple'] }))
+  await agent.invoke('localAnswer', { token:state.question.token, responses:['pear'] })
+  assert.deepEqual(messages.at(-1).result.answers.fruit.answers, ['pear'])
   await agent.invoke('localSteer', { prompt: 'Next' })
   assert.equal(messages.at(-1).params.expectedTurnId, 'b')
   await agent.invoke('localCancel')

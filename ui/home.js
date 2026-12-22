@@ -57,10 +57,16 @@ async function syncHome(action = 'homeState', args) {
     view.label.textContent = run.name + ' · Local · ' + run.status
     view.result.textContent = run.output || run.progress || ''
     view.cancel.hidden = !run.active
+    showQuestion(view, run, state.questions?.[run.id])
     reviewReply(run)
   }
   filterRuns()
+  renderWork()
+  renderToday(state.today)
 }
+window.onTodayChanged?.(() => {
+  if (localHome) syncHome().catch(report)
+})
 async function sendLocal(prompt) {
   if (!localHome) await syncHome()
   const id = localHome.selected

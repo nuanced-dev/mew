@@ -36,6 +36,18 @@
     <footer>
       <div id="notice" role="status"></div>
       <div id="retry" hidden>Unconfirmed request <button id="again">Retry same request</button><button id="forget">Dismiss</button></div>
+      <button id="backHome" hidden>‹ Back to Home</button>
+      <div id="work">
+        <button id="workToggle" aria-expanded="false" aria-controls="workPanel" aria-live="polite">
+          <strong id="workCount">Active work · 0</strong><span id="workNeeds"></span><strong id="todayCount">Today 0/0</strong>
+        </button>
+        <div id="workPanel" hidden>
+          <div id="workList"></div>
+          <div class="line"><strong>Today</strong><button id="addToday">+ Add or paste</button></div>
+          <div id="addList" hidden><textarea id="todayDraft" placeholder="One priority per line" aria-label="New priorities"></textarea><button id="saveToday">Add</button></div>
+          <div id="priorities"></div>
+        </div>
+      </div>
       <form id="composer">
         <textarea id="prompt" required placeholder="Message Home…" aria-label="Message Home"></textarea>
         <div class="line">
@@ -123,6 +135,7 @@
 </div>
 <script src="usage.js"></script>
 <script src="app.js"></script>
+<script src="work.js"></script>
 <script src="home.js"></script>
 <script src="passages.js"></script>
 <script src="writing.js"></script>

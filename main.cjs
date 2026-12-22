@@ -33,14 +33,15 @@ else app.whenReady().then(() => {
   function saveHome(value) {
     const session = store.read()
     if (!session) throw Error()
-    history = value
-    store.write({ ...session, home: history })
+    store.write({ ...session, home: value })
+    if (history?.days !== value.days && !win.isDestroyed()) win.webContents.send('todayChanged')
+    history = { ...value }
   }
   const sessionStore = {
     read() {
       const session = store.read()
       if (session) {
-        history = session.home
+        history = session.home && { ...session.home }
         delete session.home
       }
       return session
@@ -72,7 +73,7 @@ else app.whenReady().then(() => {
         await edit('clear')
       }
       if (action.startsWith('home') && (await api('state')).connected) {
-        supervisor ??= require('./home.cjs').home(root, dialog, history, saveHome)
+        supervisor ??= require('./home.cjs').home(root, dialog, history && { ...history }, saveHome)
         return { value: await supervisor.invoke(action, args) }
       }
       if (action.endsWith('Markdown') && (await api('state')).connected)

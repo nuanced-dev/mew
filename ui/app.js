@@ -128,6 +128,9 @@ function show(run) {
   view.project = run.project
   cards.set(run.id, view)
   filterRuns()
+  view.status = run.status
+  view.cancel.hidden = view.done = terminal.test(run.status)
+  renderWork()
   return view
 }
 async function refresh(id) {
@@ -146,6 +149,8 @@ async function refresh(id) {
     view.label.dataset.tone = statusTone(run.status)
     view.label.textContent = view.project + ' · ' + run.status
     view.cancel.hidden = view.done = done
+    view.status = run.status
+    renderWork()
   } catch (e) {
     view.label.dataset.tone = 'warn'
     view.label.textContent = view.project + ' · Reconnecting… ' + e.message
