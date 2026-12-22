@@ -272,7 +272,9 @@ else app.whenReady().then(async () => {
       }
       if (action.startsWith('home') && (await api('state')).connected) {
         const { home }: {home: import('./home.cts').HomeFactory} = require('./home.cjs')
-        supervisor ??= home(root, dialog, history && { ...history }, saveHome)
+        supervisor ??= home(root, dialog, history && { ...history }, saveHome, local, Date.now, shared)
+        if (action === 'homeSkills' && typeof args?.id === 'string')
+          return { value: await supervisor.skills(args.id, args.current) }
         return { value: await supervisor.invoke(action, args, shared) }
       }
       if (action.endsWith('Markdown') && (await api('state')).connected && !signingOut)

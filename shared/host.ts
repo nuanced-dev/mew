@@ -44,6 +44,8 @@ const workspaceHost: SharedHost = (() => {
       cloud,
       waiting: thread.ui.pendingPrompt?.kind === 'user_input',
       models: thread.modelState.models.length > 0,
+      speed: !thread.ui.isStreaming && thread.modelState.selectedServiceTier !== undefined &&
+        models().some(m => m.id === thread.modelState.selectedModel && m.supportsFast),
       reasoning: thread.modelState.reasoningOptions.length > 0,
       needsConnection: !cloud && serverStatus.authState === 'unauthenticated'
     })
@@ -84,6 +86,8 @@ const workspaceHost: SharedHost = (() => {
       displayName: m.name || m.id,
       description: '',
       reasoningEfforts: m.efforts || [],
+      supportsFast: m.supportsFast,
+      supportsUltrafast: m.supportsUltrafast,
       defaultEffort: m.defaultEffort,
       isDefault: !!m.isDefault || (!provider?.models?.some(x => x.isDefault) && i === 0)
     }))
@@ -179,7 +183,7 @@ const workspaceHost: SharedHost = (() => {
     const rows = turns(t)
     const active = rows.find(r => r.active)
     const clock = stamp(Date.now())
-    const catalog: (NonNullable<HomeStateView['thread']>['modelState']['models'][number] & {defaultEffort?:string})[] = repository
+    const catalog: (NonNullable<HomeStateView['thread']>['modelState']['models'][number] & {defaultEffort?:string, supportsFast?:boolean})[] = repository
       ? [
           {
             id: 'managed',
@@ -193,6 +197,9 @@ const workspaceHost: SharedHost = (() => {
         ]
       : models()
     const model = catalog.find(m => m.id === $('model').value) || catalog.find(m => m.isDefault) || catalog[0]
+    const speed = settings['speed.' + t.threadId]
+    const selectedServiceTier = repository ? undefined : speed === 'ultrafast' && model?.supportsUltrafast
+      ? 'ultrafast' as const : speed === 'fast' && model?.supportsFast ? 'fast' as const : 'flex' as const
     const stored = settings['reasoning.' + model?.id]
     const effort = model?.reasoningEfforts.includes(stored)
       ? stored
@@ -202,7 +209,8 @@ const workspaceHost: SharedHost = (() => {
       ? repository.replace('https://github.com/', '') + ' · Cloud'
       : localHome.threadBooks?.[item!.id]?.entries.find(x => x.id === t.threadId && x.id !== item!.id)?.name ||
         item!.name
-    const chatMessages = rows.flatMap(r => {
+    type Message = NonNullable<HomeStateView['thread']>['ui']['chatMessages'][number]
+    const chatMessages = rows.flatMap<Message>(r => {
       const common = { kind: 'text' as const, requestId: r.id, timestamp: stamp(r.at) }
       const message = r.output || r.progress || ''
       const failed =
@@ -211,13 +219,42 @@ const workspaceHost: SharedHost = (() => {
         failed && message
           ? message + '\n\n' + r.status
           : message || (!/^(complete|completed|done|success|succeeded)$/i.test(r.status) ? r.status : '')
+      const prompt = r.attachments?.length ? r.prompt + '\n' + r.attachments.join(' · ') : r.prompt
+      if (!repository && r.timeline?.length) {
+        const events = r.timeline
+        const history: Message[] = [{ ...common, role: 'user', id: r.id + '-prompt', content: prompt }]
+        const last = events.findLast(event => !event.phase && event.role === 'assistant')
+        for (const event of events) {
+          const base = { requestId: r.id, timestamp: stamp(event.at), role: event.role,
+            id: event === last ? r.id + '-output' : r.id + '-item-' + event.id, content: event.content }
+          const state = event.state === 'running' && !r.active ? 'canceled' : event.state || 'completed'
+          if (event.phase) history.push({ ...base, kind: 'activity', isStreaming: false,
+            activityLabel: event.content, activityPhase: event.phase, activityState: state,
+            activityItemId: event.id, activityCommandDisplay: event.command, activityCommandCwd: event.cwd,
+            activityToolOutput: event.output, activityFilePaths: event.paths, activityToolName: event.tool,
+            activityStartedAtMs: event.at, activityEndedAtMs: event.ended })
+          else if (event.content) history.push({ ...base, kind: 'text', isStreaming: state === 'running' })
+        }
+        if (failed || (!last && r.output)) history.push({ ...common, role: 'assistant', id: r.id + '-status',
+          content: last ? r.status : response })
+        return history
+      }
       return [
-        { role: 'user' as const, id: r.id + '-prompt', content: r.prompt, ...common },
+        { role: 'user' as const, id: r.id + '-prompt', content: prompt, ...common },
         { role: 'assistant' as const, id: r.id + '-output', content: response, ...common }
       ].filter(m => m.content)
     })
     const pending = active && !repository && localHome.questions?.[active.id]
-    const pendingPrompt = pending
+    const decision = active && !repository && localHome.decisions?.[active.id]
+    const actions = [
+      { id: 'decline', label: 'Decline', tone: 'deny' as const, response: { decision: 'decline' as const } },
+      { id: 'accept', label: 'Allow once', tone: 'allow' as const, response: { decision: 'accept' as const } }
+    ]
+    const pendingPrompt: NonNullable<HomeStateView['thread']>['ui']['pendingPrompt'] = decision ? {
+      kind: 'approval', request: { id: decision.token, summary: decision.detail, actions,
+        ...(decision.command ? { kind: 'command_execution', method: 'item/commandExecution/requestApproval', command: decision.detail } as const
+          : { kind: 'file_change', method: 'item/fileChange/requestApproval' } as const) }
+    } : pending
       ? {
           kind: 'user_input' as const,
           request: {
@@ -253,6 +290,7 @@ const workspaceHost: SharedHost = (() => {
           models: catalog,
           selectedModel: repository ? 'managed' : model?.id,
           reasoningOptions: model?.reasoningEfforts || [],
+          selectedServiceTier,
           selectedReasoningEffort: effort,
           selectedApprovalMode: 'ask',
           isRefreshing: checking && !repository,
@@ -264,6 +302,18 @@ const workspaceHost: SharedHost = (() => {
 
   async function act(a: Parameters<HomeMount['host']['act']>[0]) {
     if (!a || typeof a.action !== 'string') throw Error('Unknown action.')
+    if (a.action === 'approval') {
+      const run = turns(a.target).find(r => r.active)
+      if (!run || busy || mutations || !equals(a.target, target()) || !equals(view.current(), a.target) ||
+          repos.has(a.target.workspaceId) || localHome.decisions?.[run.id]?.token !== a.requestId ||
+          !('decision' in a.response) || !['accept','decline'].includes(String(a.response.decision)))
+        throw Error('Review the current approval in its local thread.')
+      busy = true
+      try {
+        await syncHome('homeDecision', { id: run.id, token: a.requestId, decision: a.response.decision })
+      } finally { busy = false }
+      return {}
+    }
     if (a.action === 'input') {
       const run = turns(a.target).find(r => r.active)
       const pending = run && localHome.questions?.[run.id]
@@ -299,19 +349,28 @@ const workspaceHost: SharedHost = (() => {
     if (!('target' in a) || !equals(a.target, t) || mutations || !equals(view.current(), t))
       throw Error('The destination changed. Select the intended project and retry.')
     if (a.action === 'seen') return {}
-    if ('message' in a && (a.files?.length || a.images?.length || a.skills?.length))
+    if (destination().repository && 'message' in a && (a.files?.length || a.images?.length || a.skills?.length))
       throw Error('This destination only supports text.')
     if (busy) throw Error('Wait for the previous action to finish.')
     const { repository, item } = destination()
     const running = turns(t).find(r => r.active)
     if (a.action === 'settings') {
-      if (repository || a.approvalMode || a.serviceTier || running)
+      if (repository || a.approvalMode || running)
         throw Error('Change execution settings in Settings before starting work.')
       const m = models().find(m => m.id === (a.model || snapshot().thread.modelState.selectedModel))
       if (!m || (a.reasoningEffort && !m.reasoningEfforts.includes(a.reasoningEffort)))
         throw Error('Refresh models in Settings.')
-      if (a.model) await setPreference('model', m.id)
-      if (a.reasoningEffort) await setPreference('reasoning.' + m.id, a.reasoningEffort)
+      if (a.serviceTier !== undefined && !(a.serviceTier === 'flex' ||
+          (a.serviceTier === 'fast' && m.supportsFast) || (a.serviceTier === 'ultrafast' && m.supportsUltrafast)))
+        throw Error('This speed is unavailable for the selected model.')
+      busy = true
+      try {
+        if (a.model) await setPreference('model', m.id)
+        if (a.reasoningEffort) await setPreference('reasoning.' + m.id, a.reasoningEffort)
+        if (a.serviceTier) await setPreference('speed.' + t.threadId, a.serviceTier)
+      } finally {
+        busy = false
+      }
       return {}
     }
     busy = true
@@ -347,7 +406,12 @@ const workspaceHost: SharedHost = (() => {
         if (!provider?.accountLabel) throw Error('Connect ChatGPT in Settings before sending local work.')
         if (a.action === 'send' && running) throw Error('Wait for the active task or send a follow-up.')
         const selection = snapshot().thread.modelState
-        await sendLocal(prompt, selection)
+        const key = 'speed.' + t.threadId
+        if (!running && settings[key] && settings[key] !== selection.selectedServiceTier) {
+          if (provider.models?.length) await setPreference(key, 'flex')
+          throw Error('Saved speed unavailable. Review the model and speed before sending again.')
+        }
+        await sendLocal(prompt, selection, { files:a.files, images:a.images, skills:a.skills })
         writingDraft = false
       }
       return {}
@@ -362,6 +426,13 @@ const workspaceHost: SharedHost = (() => {
       return snapshot(requested)
     },
     act,
+    async listSkills(scope) {
+      const current = target()
+      if (destination().repository || (scope.target && !equals(current, scope.target)) ||
+          (scope.workspaceId && scope.workspaceId !== current.workspaceId)) return []
+      const list = await call('homeSkills', { id:localHome.selected, current:equals(current, home) ? undefined : current.threadId })
+      return equals(current, target()) ? list : []
+    },
     async changePriorities(change) {
       try {
         await syncHome('homePriorities', change)

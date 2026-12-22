@@ -122,6 +122,7 @@ dialog#sessions #back[hidden] ~ #leave{min-height:44px}
 
 /* The session rail owns the gutters, including when the Docs host is split. */
 #workspace #sessions .composer-wrap{padding:0;background:transparent}
+#docsComposer > .nuanced-thread-ui{background:transparent}
 #workspace #sessions .composer-shell{width:100%;max-width:none;margin:0;border-radius:17px;border-color:var(--rule)}
 /* A hover at the composer edge should not draw a full-width accent rule. */
 #workspace #sessions .composer-height-resizer::before{

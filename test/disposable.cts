@@ -25,15 +25,24 @@ function disposable() {
   type Start = import('../agent-types').Start
   type Tool = NonNullable<Context['tool']>
   let snapshot:Home | undefined, supervisor:ReturnType<import('../home.cts').HomeFactory>, tool: Tool
-  const fake: {time:number,approval:number,complete:boolean,folder?:string,disconnected?:boolean,started?:Start,worker?:Context,demoReport?:boolean} = { time: Date.now(), approval: 1, complete: false }
+  const fake: {time:number,approval:number,onApproval?:()=>Promise<unknown>,complete:boolean,folder?:string,disconnected?:boolean,started?:Start,worker?:Context,demoReport?:boolean} = { time: Date.now(), approval: 1, complete: false }
+  const approvals: Electron.MessageBoxOptions[] = []
+  let instructions = ''
   function restart() {
     supervisor?.stop()
     supervisor = home(root, {
       showOpenDialog: async () => ({ filePaths: [fake.folder || repo] }),
-      showMessageBox: async () => ({ response: fake.approval })
+      showMessageBox: async (options: Electron.MessageBoxOptions) => {
+        approvals.push(options)
+        await fake.onApproval?.()
+        return { response: fake.approval }
+      }
     }, structuredClone(snapshot), (data:Home) => { snapshot = structuredClone(data) }, (_:string, __:unknown, ___:undefined, context:Context) => {
       if (context.unattended) fake.worker = context
-      else if (context.tool) tool = context.tool
+      else if (context.tool) {
+        tool = context.tool
+        instructions = context.instructions ?? ''
+      }
       return {
         stop() {},
         async invoke(action:string, options:Start) {
@@ -55,6 +64,7 @@ function disposable() {
   type Results = {
     read_priorities:Awaited<ReturnType<typeof supervisor.invoke>>['today']
     update_priorities:Awaited<ReturnType<typeof supervisor.invoke>>['today']
+    list_projects:{id:string,canDispatchLocal:boolean}[]
     list_tasks:Run[]
     dispatch_local:Run
     create_automation:{id:string,next:number}
@@ -62,7 +72,7 @@ function disposable() {
   async function invokeTool<K extends string>(name:K,args:Record<string,unknown> = {}) {
     return await tool(name,args) as K extends keyof Results ? Results[K] : unknown
   }
-  return Object.assign(fake, { root, git, edit, restart, invoke: (...args:Parameters<typeof supervisor.invoke>) => supervisor.invoke(...args),
+  return Object.assign(fake, { root, approvals, instructions: () => instructions, git, edit, restart, invoke: (...args:Parameters<typeof supervisor.invoke>) => supervisor.invoke(...args),
     tool: invokeTool, close() { supervisor.stop(); fs.rmSync(root, { recursive: true }) } })
 }
 module.exports = { disposable }

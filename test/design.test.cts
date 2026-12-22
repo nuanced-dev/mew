@@ -237,3 +237,58 @@ test('process restart, refused saves and sign-out never redirect or disclose pri
   assert.equal((await host!.call('openMarkdown')).value.review, undefined)
   assert.equal(fs.readFileSync(disk, 'utf8'), source)
 })
+
+test('pairing clears failed codes and ignores late polls and copies during restart', async () => {
+  const controls = new Map<string, HTMLElement>()
+  function control(id:string) {
+    if (!controls.has(id)) controls.set(id, {
+      hidden:true, dataset:{}, classList:{add(){},remove(){}}, focus(){}
+    } as unknown as HTMLElement)
+    return controls.get(id)!
+  }
+  const click = (id:string) => control(id).onclick!.call(control(id), {} as PointerEvent)
+  let poll: () => Promise<void>
+  const late = Promise.withResolvers<object>()
+  const copy = Promise.withResolvers<void>()
+  const replacement = Promise.withResolvers<object>()
+  const pairs = [{code:' '}, {code:'first'}, {code:'second'}, replacement.promise]
+  const polls = [{error:true}, late.promise, {value:{connected:true}}]
+  const context = {
+    document:{getElementById:control, querySelector:()=>null, querySelectorAll:()=>[]},
+    window:{mew:async (action:string) => action === 'poll' ? polls.shift() :
+      {value:action === 'pair' ? await pairs.shift() : {connected:false}}},
+    navigator:{clipboard:{writeText:() => copy.promise}},
+    setInterval(){}, clearTimeout(){}, setTimeout(fn:typeof poll){ poll = fn; return 1 }
+  }
+  vm.runInNewContext(fs.readFileSync(require.resolve('../ui/app.js'),'utf8'), context)
+  await click('sign')
+  assert.equal(control('pairing').hidden,true)
+  assert.match(control('hint').textContent!, /No device code/)
+  await click('sign')
+  assert.equal(control('deviceCode').textContent,'first')
+  assert.equal(control('account').textContent,'Waiting for approval')
+  await click('openPairing')
+  await poll!()
+  assert.equal(control('deviceCode').textContent,'')
+  assert.equal(control('pairing').hidden,true)
+  await click('sign')
+  await click('openPairing')
+  const oldPoll = poll!()
+  const oldCopy = click('copyCode')
+  const restarting = click('sign')
+  assert.equal(control('deviceCode').textContent,'')
+  late.resolve({value:{connected:true}})
+  await oldPoll
+  assert.equal(control('connectStep').hidden,true)
+  replacement.resolve({code:'third'})
+  await restarting
+  copy.resolve()
+  await oldCopy
+  assert.equal(control('hint').textContent,'')
+  assert.equal(control('deviceCode').textContent,'third')
+  await click('openPairing')
+  await poll!()
+  assert.equal(control('deviceCode').textContent,'')
+  assert.equal(control('pairing').hidden,true)
+  assert.equal(control('connectStep').hidden,false)
+})

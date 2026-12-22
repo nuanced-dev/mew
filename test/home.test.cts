@@ -4,7 +4,7 @@ const fs: typeof import('node:fs') = require('node:fs')
 const { disposable }: import('./disposable.cts').Disposable = require('./disposable.cjs')
 
 test('project selection persists without polling workers and the next tick still updates them', async t => {
-  const saved = { projects: [{ id: 'orchard', name: 'Orchard' }], selected: 'home', runs: [], sessions: {} }
+  const saved = { projects: [{ id: 'orchard', name: 'Orchard', path: '/orchard' }], selected: 'home', runs: [], sessions: {} }
   let polls = 0, finished = false
   const writes: string[] = []
   const supervisor = require('../home.cjs').home('', {}, saved, (state: import('../home-types').Home) => writes.push(state.selected), () => ({
@@ -41,6 +41,7 @@ test('failed or invalid project selection leaves the previous destination intact
   await assert.rejects(supervisor.invoke('homeSelect', { id: 'orchard' }), /storage unavailable/)
   fail = false
   await assert.rejects(supervisor.invoke('homeSelect', { id: 'missing' }))
+  await assert.rejects(supervisor.invoke('homeStart', { id:'orchard', prompt:'No folder' }))
   const before = await supervisor.invoke('homeState')
   assert.equal(before.selected, 'home')
   assert.equal(before.repository, repository)
@@ -49,16 +50,68 @@ test('failed or invalid project selection leaves the previous destination intact
   assert.equal(after.repository, undefined)
 })
 
+test('Home offers only local Git roots and rechecks the destination after approval', async t => {
+  const app = disposable()
+  t.after(app.close)
+  const { selected } = await app.invoke('homeAdd')
+  await app.invoke('homeStart', { id: 'home', prompt: 'Review the orchard' })
+  app.folder = app.root + '/notes'
+  fs.mkdirSync(app.folder)
+  const notes = (await app.invoke('homeAdd')).selected
+  const eligible = async () => (await app.tool('list_projects')).filter(p => p.canDispatchLocal).map(p => p.id)
+  assert.deepEqual(await eligible(), [selected])
+  const task = { project: selected, prompt: 'Review Cloud settings locally' }
+  for (const project of ['home', notes, 'missing', undefined]) {
+    await assert.rejects(app.tool('dispatch_local', { ...task, project }), /list_projects/)
+  }
+  await assert.rejects(app.tool('dispatch_local', { ...task, prompt: '  ' }), /prompt/)
+  assert.equal(app.approvals.length, 0)
+  const repository = 'https://github.com/example/orchard'
+  app.onApproval = () => app.invoke('homeExecution', { id: selected, repository })
+  await assert.rejects(app.tool('dispatch_local', task), /list_projects/)
+  assert.equal(app.approvals.length, 1)
+  assert.deepEqual(await eligible(), [])
+  await assert.rejects(app.tool('dispatch_local', task), /list_projects/)
+  assert.equal(app.approvals.length, 1)
+  assert.equal(fs.existsSync(app.root + '/worktrees'), false)
+  assert.equal((await app.tool('list_tasks')).length, 1)
+})
+
+test('Home stops after declined or failed delegation and directs Cloud work to Projects', async t => {
+  const app = disposable()
+  t.after(app.close)
+  const { selected } = await app.invoke('homeAdd')
+  await app.invoke('homeStart', { id: 'home', prompt: 'Review the orchard' })
+  assert.match(app.instructions(), /Cloud.*Projects.*Use for cloud runs/)
+  assert.match(app.instructions(), /failed or declined.*stop.*mkdir.*app storage/i)
+  const task = { project: selected, prompt: 'Review the orchard' }
+  app.approval = 0
+  await assert.rejects(app.tool('dispatch_local', task), /stop.*app storage/i)
+  assert.equal(app.approvals[0].defaultId, 0)
+  assert.equal(app.approvals[0].cancelId, 0)
+  assert.equal(fs.existsSync(app.root + '/worktrees'), false)
+  fs.writeFileSync(app.root + '/worktrees', 'Block creation')
+  app.approval = 1
+  await assert.rejects(app.tool('dispatch_local', task), /stop.*app storage/i)
+  assert.equal(app.approvals.length, 2)
+  assert.equal((await app.tool('list_tasks')).length, 1)
+  assert.equal(fs.existsSync(app.root + '/Home'), false)
+})
+
 test('Home approves managed work, tracks concurrent projects and recovers interrupted runs', async t => {
   const app = disposable()
   t.after(app.close)
   const { selected } = await app.invoke('homeAdd')
   await app.invoke('homeStart', { id: 'home', prompt: 'Inspect the orchard' })
   app.approval = 0
-  const task = { project: selected, prompt: 'Read README' }
+  const task = { project: selected, prompt: 'Read README for Cloud settings locally' }
   await assert.rejects(app.tool('dispatch_local', task))
   app.approval = 1
   const run = await app.tool('dispatch_local', task)
+  assert.equal(run.prompt, task.prompt)
+  assert.equal(app.started?.writable, true)
+  await assert.rejects(app.tool('dispatch_local', { ...task, project: run.project }), /list_projects/)
+  assert.equal(app.approvals.length, 2)
   assert.equal((await app.tool('list_tasks')).length, 2)
   await app.tool('steer_task', { id: run.id, prompt: 'Count trees' })
   await app.tool('cancel_task', { id: run.id })

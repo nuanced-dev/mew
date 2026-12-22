@@ -205,3 +205,19 @@ test('session cleanup requires confirmed scope and fences stale saves across gra
   assert.equal(profile.preferences.size,'Large')
   assert.deepEqual(profile.composerDrafts,[['local','personal']])
 })
+
+test('local speed belongs to the thread and incompatible choices stay cleared after model changes', () => {
+  let session = {token:randomUUID(), history:[]}
+  const store = {read:() => session, write:(next:typeof session) => { session = structuredClone(next) }}
+  const project = 'speed.' + randomUUID()
+  const save = (key:string, value:string, supportsUltrafast = false) =>
+    composer(store, 'preference', {key, value, supportsFast:true, supportsUltrafast})
+  assert.throws(() => save('speed.home','priority'))
+  assert.throws(() => save('speed.cloud','fast'))
+  save('speed.home','ultrafast')
+  save(project,'fast')
+  save('reasoning.a','high')
+  save('model','b')
+  assert.deepEqual(save('model','a',true), {model:'a', [project]:'fast', 'reasoning.a':'high'})
+  assert.deepEqual(save(project,'flex'), {model:'a', 'reasoning.a':'high'})
+})

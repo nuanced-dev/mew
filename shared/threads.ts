@@ -11,6 +11,7 @@ function renderConversation(state: HomeSnapshot) {
     state.threadBooks,
     state.runs,
     state.questions,
+    state.decisions,
     state.today
   ])
   if (fingerprint === lastRender) return
@@ -213,7 +214,9 @@ function applyPreferences(value: Record<string,string>) {
 }
 async function setPreference(key:string, value:string) {
   try {
-    applyPreferences(await call('preference', { key, value }))
+    const model = key === 'model' && modelList.find(m => m.id === value)
+    applyPreferences(await call('preference', { key, value,
+      ...(model && { supportsFast: model.supportsFast, supportsUltrafast: model.supportsUltrafast }) }))
   } catch (error) {
     applyPreferences(settings)
     throw error

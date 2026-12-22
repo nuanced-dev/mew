@@ -13,10 +13,15 @@ async function git(cwd: string, ...args: string[]) {
   return stdout.trim()
 }
 
+async function repositoryBase(folder: string) {
+  const source = await fs.realpath(folder)
+  if (source !== folder || source !== await git(source, 'rev-parse', '--show-toplevel')) throw Error()
+  return git(source, 'rev-parse', '--verify', 'HEAD^{commit}')
+}
+
 async function createTree(root: string, project: {path: string, name: string}) {
-  const source = await fs.realpath(project.path)
-  if (source !== await git(source, 'rev-parse', '--show-toplevel')) throw Error()
-  const base = await git(source, 'rev-parse', '--verify', 'HEAD^{commit}')
+  const source = project.path
+  const base = await repositoryBase(source)
   const id = crypto.randomUUID()
   const branch = 'mew/' + id
   const directory = path.join(root, 'worktrees')
@@ -33,5 +38,5 @@ async function removeTree(root: string, project: import('./home-types').Project)
       await git(project.path, 'status', '--porcelain', '--ignored')) throw Error()
   await git(project.source, 'worktree', 'remove', project.path)
 }
-module.exports = { createTree, removeTree }
-export type Worktrees = {createTree:typeof createTree,removeTree:typeof removeTree}
+module.exports = { createTree, removeTree, repositoryBase }
+export type Worktrees = {repositoryBase:typeof repositoryBase,createTree:typeof createTree,removeTree:typeof removeTree}

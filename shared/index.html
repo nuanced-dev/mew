@@ -25,9 +25,21 @@
       <button id="connectNow">Connect ChatGPT</button>
       <button id="ready" class="primary">Open Home</button>
     </div>
-    <footer><button id="tryAgain" class="primary" hidden>Try again</button><button hidden id="sign" class="primary">Sign in to Nuanced</button>
-    <p id="hint" role="status">Opening Mew…</p>
-  </footer></section>
+    <footer>
+      <div id="pairing" hidden>
+        <label for="deviceCode">Device code</label>
+        <div class="codeRow">
+          <output id="deviceCode" tabindex="0"></output>
+          <button id="copyCode" aria-describedby="deviceCode">Copy code</button>
+        </div>
+        <p>Enter this code in your browser and approve this Mac. Return to Mew with ⌘Tab.</p>
+        <button id="openPairing" class="primary">Open browser</button>
+      </div>
+      <button id="tryAgain" class="primary" hidden>Try again</button>
+      <button hidden id="sign" class="primary">Sign in to Nuanced</button>
+      <p id="hint" role="status">Opening Mew…</p>
+    </footer>
+  </section>
 </section>
 <div id="workspace" class="workspace" hidden>
   <main class="home-slot">

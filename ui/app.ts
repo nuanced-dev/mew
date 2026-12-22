@@ -14,7 +14,10 @@ function call(action: string, args?: object): Promise<unknown>
 async function call(action: string, args?: object) {
   const generation = epoch
   if (signingOut && action !== 'logout') throw Error('Session changed')
-  const reply = await window.mew(action, args)
+  const reply = await window.mew(action, args).catch(error => {
+    if (action === 'pair' || action === 'poll') throw Error('Couldn’t complete sign-in. Try signing in again.')
+    throw error
+  })
   const { value, error, status } = reply
   if (generation !== epoch) throw Error('Session changed')
   if ('signOutPending' in reply && reply.signOutPending) throw Error(pendingCleanup)
@@ -26,8 +29,8 @@ async function call(action: string, args?: object) {
   if (action.startsWith('home') && (!value || typeof value !== 'object' || !('projects' in value) ||
       !Array.isArray(value.projects) || !('runs' in value) || !Array.isArray(value.runs))) throw Error('Invalid Home state')
   if (action === 'list' && !Array.isArray(value)) throw Error('Invalid run list')
-  if (action === 'pair' && (!value || typeof value !== 'object' || !('code' in value) || typeof value.code !== 'string'))
-    throw Error('Invalid sign-in response')
+  if (action === 'pair' && (!value || typeof value !== 'object' || !('code' in value) || typeof value.code !== 'string' || !value.code.trim()))
+    throw Error('No device code received. Try signing in again.')
   return value
 }
 function report(error: unknown) {
@@ -185,31 +188,99 @@ click('out', async () => {
   }
 })
 let polling: number | undefined
-click('sign', async () => {
+function clearPairing() {
   clearTimeout(polling)
-  const { code } = await call('pair')
+  polling = undefined
+  $('pairing').hidden = true
+  $('deviceCode').textContent = ''
+  $('sign').classList.add('primary')
+  $('sign').textContent = 'Sign in to Nuanced'
   $('hint').dataset.tone = ''
-  $('account').textContent = code
-  $('hint').textContent = 'Confirm this code in your browser. Waiting for approval…'
-  $('sign').textContent = 'Restart sign-in'
+  $('hint').textContent = ''
+}
+
+function signedIn() {
+  ++epoch
+  clearPairing()
+  $('account').dataset.tone = 'success'
+  $('account').textContent = 'Signed in'
+  $('sign').hidden = true
+  $('connectStep').hidden = false
+  $('hint').textContent = 'Connect ChatGPT for local tasks or set it up later in Settings.'
+}
+
+click('sign', async () => {
+  // Invalidate an outstanding poll before requesting a replacement code.
   const attempt = ++epoch
-  async function poll() {
+  clearPairing()
+  $('account').textContent = 'Getting code…'
+  try {
+    const { code } = await call('pair')
     if (attempt !== epoch) return
-    try {
-      const state = await call('poll')
-      if (state.connected) {
-        $('account').dataset.tone = 'success'
-        $('account').textContent = 'Signed in'
-        $('sign').hidden = true
-        $('connectStep').hidden = false
-        $('hint').textContent = 'Connect ChatGPT for local tasks or set it up later in Settings.'
-        return
-      }
-      polling = setTimeout(poll, 2000)
-    } catch (e) { report(e) }
+    $('deviceCode').textContent = code
+    $('pairing').hidden = false
+    $('account').textContent = 'Waiting for approval'
+    $('sign').classList.remove('primary')
+    $('sign').textContent = 'Restart sign-in'
+    $('copyCode').focus()
+    // A restarted code can be approved in the browser tab that is already open.
+    polling = setTimeout(() => pollPairing(attempt), 1500)
+  } catch (error) {
+    if (attempt !== epoch) return
+    $('account').textContent = 'Signed out'
+    // Approval may have committed in the host just before restart arrived.
+    const state = await call('state').catch(() => undefined)
+    if (attempt !== epoch) return
+    if (state?.connected === true) return signedIn()
+    report(error)
   }
-  polling = setTimeout(poll, 1500)
 })
+
+$('copyCode').onclick = async () => {
+  const code = $('deviceCode').textContent
+  if (!code || $('pairing').hidden) return
+  const attempt = epoch
+  $('hint').dataset.tone = ''
+  try {
+    await navigator.clipboard.writeText(code)
+    if (attempt === epoch) $('hint').textContent = 'Code copied.'
+  } catch {
+    if (attempt !== epoch) return
+    window.getSelection()?.selectAllChildren($('deviceCode'))
+    $('hint').textContent = 'Press ⌘C to copy the selected code.'
+  }
+}
+
+click('openPairing', async () => {
+  if ($('pairing').hidden) return
+  const attempt = epoch
+  try {
+    await call('openPairing')
+  } catch {
+    if (attempt === epoch) report(Error('Couldn’t open your browser. Try opening it again.'))
+    return
+  }
+  if (attempt !== epoch) return
+  $('hint').dataset.tone = ''
+  $('hint').textContent = 'Browser opened. You can return here to copy the code.'
+})
+
+async function pollPairing(attempt: number) {
+  if (attempt !== epoch) return
+  try {
+    const state = await call('poll')
+    if (attempt !== epoch) return
+    if (state.connected === true) return signedIn()
+    if (state.connected !== false) throw Error('Couldn’t check approval. Try signing in again.')
+    polling = setTimeout(() => pollPairing(attempt), 2000)
+  } catch (error) {
+    if (attempt !== epoch) return
+    ++epoch
+    clearPairing()
+    $('account').textContent = 'Signed out'
+    report(error)
+  }
+}
 setInterval(() => {
   if (active) local('localState').catch(report)
   for (const [id, view] of cards) if (!view.done) refresh(id)

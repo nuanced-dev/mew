@@ -1,5 +1,12 @@
 export interface Project {id:string, name:string, path?:string, source?:string, branch?:string, base?:string, repository?:string}
+export interface Skill {name:string, path:string}
+export interface Inputs {
+  skills?:Skill[]
+  images?:{name:string, mediaType:string, dataUrl:string}[]
+  files?:{name:string, mediaType:string, data:Uint8Array}[]
+}
 export interface Run {
+  attachments?:string[]
   id:string
   project:string
   group?:string
@@ -13,6 +20,7 @@ export interface Run {
   at:number
   output:string
   progress?:string
+  timeline?:ThreadEvent[]
   report?:{outcome:string, summary:string}
 }
 export interface Job {
@@ -43,3 +51,23 @@ export interface Home {
 }
 export type Spec = (name:string, description:string, properties?:Record<string,unknown>, required?:string[]) => unknown
 export type Args = Record<string,unknown>
+
+export interface ThreadEvent {
+  id:string
+  at:number
+  content:string
+  role:'assistant'|'user'
+  phase?:string
+  state?:'running'|'completed'|'failed'|'canceled'
+  command?:string
+  cwd?:string
+  output?:string
+  paths?:string[]
+  tool?:string
+  ended?:number
+}
+export interface Decision {
+  token:string
+  command:boolean
+  detail:string
+}

@@ -20,6 +20,7 @@ type JobView = Omit<import('./home-types').Job, 'history' | 'schedule'> & {
 type QuestionSet = {token:string, questions:{id:string, question:string, options?:{label:string, description:string}[]}[]}
 type Today = {day:string, revision:string, items:{id:string,title:string,done:boolean,run?:string}[]}
 type HomeSnapshot = Omit<import('./home-types').Home, 'sessions'|'automations'> & {
+  decisions?: Record<string, import('./home-types').Decision>
   automations: JobView[], today: Today, questions: Record<string, QuestionSet>
 }
 interface Window {onTodayChanged?(fn: () => void): void}
@@ -27,7 +28,7 @@ interface ProviderState {
   active: boolean
   status: string
   accountLabel?: string
-  models?: {id:string, name:string, isDefault:boolean, efforts:string[], defaultEffort:string}[]
+  models?: {id:string, name:string, isDefault:boolean, efforts:string[], defaultEffort?:string, supportsFast:boolean, supportsUltrafast:boolean}[]
   usage?: {observed:number, allowed?:boolean, limits:{
     limitName?:string, normalModelSlug?:string, limitId?:string, primary?:UsageWindow, secondary?:UsageWindow,
     credits?: {balance?:number, unlimited?:boolean}
@@ -103,6 +104,7 @@ interface Host {
 }
 type DraftRow = [string,string,string|null,string]
 interface Responses {
+  homeSkills: (import('./home-types').Skill & {cwd:string,description:string,enabled:boolean})[]
   pair:{code:string}
   state:Connection
   poll:Connection

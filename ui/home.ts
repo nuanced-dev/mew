@@ -110,16 +110,17 @@ async function syncHome(action = 'homeState', args?: object) {
 window.onTodayChanged?.(() => {
   if (localHome) syncHome().catch(report)
 })
-async function sendLocal(prompt: string, selection?: {selectedModel?:string,selectedReasoningEffort?:string}) {
+async function sendLocal(prompt: string, selection?: {selectedModel?:string,selectedReasoningEffort?:string,selectedServiceTier?:string}, inputs:import('../home-types').Inputs = {}) {
   const { item, running } = destination()
   if (!item) throw Error('Select a local project')
   const { id } = item
   const revisionId = passage?.prompt === prompt && !passage.sent ? passage.id : undefined
   if (revisionId && running) throw Error('Finish this task before requesting a revision.')
-  if (running) return syncHome('homeSteer', { id: running.id, prompt })
-  const state = await syncHome('homeStart', { id, current: id === 'home' ? undefined : localHome.threadBooks?.[id]?.current ?? id, prompt, revisionId, approval: $('approval').value, writable: !revisionId && $('write').checked, model: selection?.selectedModel || $('model').value.trim(),
-    effort: selection?.selectedReasoningEffort })
+  if (running) return syncHome('homeSteer', { ...inputs, id: running.id, prompt })
+  const state = await syncHome('homeStart', { ...inputs, id, current: id === 'home' ? undefined : localHome.threadBooks?.[id]?.current ?? id, prompt, revisionId, approval: $('approval').value, writable: !revisionId && $('write').checked, model: selection?.selectedModel || $('model').value.trim(),
+    serviceTier: selection?.selectedServiceTier, effort: selection?.selectedReasoningEffort })
   const run = state?.runs.findLast(r => r.project === id)
+  if (run?.status.startsWith('Could not confirm speed')) throw Error(run.status)
   if (/^(Start failed|Could not|Codex disconnected)/.test(run?.status ?? '')) {
     throw Error('Local task could not start. Check Codex and connect ChatGPT in Settings.')
   }

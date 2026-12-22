@@ -86,6 +86,8 @@ function composer(store: Store, action: string, args: Record<string, unknown> = 
       if (value && !/^[a-f0-9-]{36}:[a-f0-9-]{36}$/.test(value)) throw Error()
     } else if (key === 'size') {
       if (!['Default', 'Compact', 'Large'].includes(value)) throw Error()
+    } else if (/^speed\.(home|[a-f0-9-]{36})$/.test(key)) {
+      if (!['flex', 'fast', 'ultrafast'].includes(value)) throw Error()
     } else if (key === 'model') {
       if (!/^[\w.-]{0,200}$/.test(value)) throw Error()
     } else if (
@@ -94,6 +96,15 @@ function composer(store: Store, action: string, args: Record<string, unknown> = 
     )
       throw Error()
     const preferences = { ...session.preferences, [key]: value }
+    // The local model is global. Changing it must retire incompatible choices
+    // even in inactive threads, so switching back cannot revive a paid tier.
+    if (key === 'model') {
+      for (const [name, tier] of Object.entries(preferences)) {
+        if (name.startsWith('speed.') && (args.supportsFast !== true ||
+            (tier === 'ultrafast' && args.supportsUltrafast !== true))) delete preferences[name]
+      }
+    }
+    if (key.startsWith('speed.') && value === 'flex') delete preferences[key]
     if (Object.keys(preferences).length > 250) throw Error('Preference storage full')
     store.write({ ...session, preferences })
     return preferences

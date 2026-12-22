@@ -45,7 +45,8 @@ function runFields(value: Fields) {
 function cloud(store: Store, open: ((url: string) => void) | null,
     transport: (url: string, options: RequestInit) => Promise<Response> = fetch) {
   let session = store.read()
-  let pairing: { pollToken?: string } | undefined
+  type Pairing = { pollToken?: string, url?: string }
+  let pairing: Pairing | undefined
   let posting = false
   function save(value: Account | null) {
     store.write(value)
@@ -109,14 +110,23 @@ function cloud(store: Store, open: ((url: string) => void) | null,
         return state()
       case 'pair': {
         if (owner) throw Error()
-        const attempt: { pollToken?: string } = pairing = {}
+        const attempt: Pairing = pairing = {}
         const { code, verificationUrl, pollToken } = await request('/pair/start', {})
         const url = new URL(label(verificationUrl))
+        const path = decodeURIComponent(url.pathname)
+        const deviceCode = label(code)
+        const token = label(pollToken)
         if (attempt !== pairing || url.origin !== origin || url.username || url.password ||
-            !open || !label(code) || !label(pollToken)) throw Error()
-        attempt.pollToken = label(pollToken)
-        await open(url.href)
+            url.search || url.hash || !open || !deviceCode.trim() || !token.trim() ||
+            path.includes(deviceCode) || path.includes(token)) throw Error()
+        attempt.pollToken = token
+        attempt.url = url.href
         return { code }
+      }
+      case 'openPairing': {
+        if (!pairing?.url || !open || owner) throw Error()
+        await open(pairing.url)
+        return
       }
       case 'poll': {
         const attempt = pairing

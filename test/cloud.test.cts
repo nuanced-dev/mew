@@ -71,3 +71,30 @@ test('malformed credentials and run payloads never become trusted renderer state
   await assert.rejects(api('list'))
   await assert.rejects(api('get', { id:'one' }))
 })
+
+test('only open the current verification page on request and discard late approval', async () => {
+  const opened: string[] = []
+  const approval = Promise.withResolvers<Response>()
+  const verificationUrl = 'https://app.nuanced.dev/verify'
+  const start = { verificationUrl, code:'DEMO-123', pollToken:'fixture' }
+  let next = start
+  const api = cloud({read:() => null, write:() => assert.fail('stale approval')},
+    url => opened.push(url), async url => url.endsWith('/poll') ? approval.promise : Response.json(next))
+  for (const invalid of [{code:'  '}, {pollToken:''}, ...['?token=fixture','#DEMO-123','/fixture']
+    .map(suffix => ({verificationUrl:verificationUrl + suffix}))]) {
+    next = {...start, ...invalid}
+    await assert.rejects(api('pair'))
+    await assert.rejects(api('openPairing'))
+  }
+  next = start
+  await api('pair')
+  assert.deepEqual(opened, [])
+  await api('openPairing')
+  assert.deepEqual(opened, [verificationUrl])
+  const poll = api('poll')
+  next = {...start, code:'DEMO-456', pollToken:'replacement'}
+  await api('pair')
+  approval.resolve(Response.json({status:'ready', token:'old'}))
+  await assert.rejects(poll)
+  assert.equal((await api('state')).connected, false)
+})

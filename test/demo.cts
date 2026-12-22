@@ -16,6 +16,8 @@ async function main() {
     await page.exposeFunction('demoHome', async (action: string, args: Record<string,unknown>) => ({ value: await app.invoke(action, args) }))
     await page.goto('http://127.0.0.1:4178')
     await page.click('#sign')
+    page.once('dialog', dialog => dialog.accept())
+    await page.click('#openPairing')
     if (process.argv[2] === 'settings') await page.click('#connectNow')
     await page.click('#ready')
     if (process.argv[2] === 'settings') {

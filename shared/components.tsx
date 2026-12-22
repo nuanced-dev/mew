@@ -37,7 +37,7 @@ interface HomeAdapter {
   navigate: HomeThreadsProps['openThread']
   artifact(message: Parameters<NonNullable<Composer['renderArtifact']>>[0]): {hint: string, name: string, open(): void} | undefined
 }
-type HomeDisplay = { title: string, cloud: boolean, models: boolean, reasoning: boolean, needsConnection: boolean, waiting: boolean }
+type HomeDisplay = { title: string, cloud: boolean, models: boolean, speed: boolean, reasoning: boolean, needsConnection: boolean, waiting: boolean }
 type Suggestions = NonNullable<React.ComponentProps<typeof FileEditor>['suggestions']>
 declare global { type Annotation = Suggestions['list'][number] }
 type Span = {from: number, to: number}
@@ -92,7 +92,10 @@ function Header({ adapter }: {adapter: HomeAdapter}) {
         title="Projects and Recent"
         onClick={() => adapter.toggle('Projects')}
       >
-        <Icon name="sidebar" />
+        <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" aria-hidden="true">
+          <path strokeWidth="2.6" d="M4 6h0M4 12h0M4 18h0" />
+          <path strokeWidth="1.6" d="M9 6h11M9 12h11M9 18h11" />
+        </svg>
       </CommandButton>
       <CommandButton
         variant="icon"
@@ -178,7 +181,7 @@ function mountHome(container: HTMLElement, adapter: HomeAdapter) {
       if (requested && (document.activeElement === document.body || container.contains(document.activeElement))) focus()
     }
   }
-  const paint = ({ title, cloud, models, reasoning, needsConnection, waiting }: HomeDisplay) => {
+  const paint = ({ title, cloud, models, speed, reasoning, needsConnection, waiting }: HomeDisplay) => {
     const selected = adapter.target()
     container.toggleAttribute('data-home', selected.workspaceId === home.workspaceId)
     const current = selection.current()
@@ -193,8 +196,8 @@ function mountHome(container: HTMLElement, adapter: HomeAdapter) {
       selection.select(selected)
     }
     const composer: Composer = {
-      attachments: false,
-      skills: false,
+      attachments: !cloud,
+      skills: !cloud,
       diagrams: false,
       allowFollowUp: !cloud,
       renderArtifact(message) {
@@ -209,19 +212,20 @@ function mountHome(container: HTMLElement, adapter: HomeAdapter) {
         : cloud
           ? 'Message cloud worker…'
           : waiting ? 'Draft a follow-up…' : 'Message…',
-      settings: cloud || !models ? [] : reasoning ? ['model', 'reasoning'] : ['model'],
-      destination:
-        selected.workspaceId !== home.workspaceId || needsConnection || waiting ? (
+      settings: cloud || !models ? [] : [
+        'model', ...(reasoning ? ['reasoning' as const] : []), ...(speed ? ['speed' as const] : [])
+      ],
+      destination: (
           <>
             {waiting && <label className="mew-draft-label" htmlFor="chat-composer-input">Follow-up draft</label>}
-            {selected.workspaceId !== home.workspaceId && <span title={title}>{title}</span>}
+            <span title={title}>{cloud ? title : title + ' · Local'}</span>
             {needsConnection && (
               <CommandButton className="connect-local" variant="quiet" onClick={() => adapter.open('Settings')}>
                 Connect ChatGPT
               </CommandButton>
             )}
           </>
-        ) : undefined
+        )
     }
     const header = <Header adapter={adapter} />
     root.render(

@@ -5,7 +5,7 @@ const os: typeof import('node:os') = require('node:os')
 const path: typeof import('node:path') = require('node:path')
 const { EventEmitter, once }: typeof import('node:events') = require('node:events')
 const { PassThrough }: typeof import('node:stream') = require('node:stream')
-const { local } = require('../local.cjs')
+const { local, ToolError } = require('../local.cjs')
 const { writing } = require('../writing.cjs')
 
 interface Sent {
@@ -87,7 +87,11 @@ test('Codex Home tools round trip and resume the saved thread across processes',
     })
     const client = local(root, {}, () => proc, { sessions, persist() {},
       tools: [{ name: 'list_projects', type: 'function' }],
-      tool: async (name:string) => { assert.equal(name, 'list_projects'); return ['Orchard'] }
+      tool: async (name:string) => {
+        if (name === 'dispatch_local') throw new ToolError('Choose a repository from list_projects')
+        if (name !== 'list_projects') throw Error('private path')
+        return ['Orchard']
+      }
     })
     return { client, proc, reply }
   }
@@ -99,6 +103,13 @@ test('Codex Home tools round trip and resume the saved thread across processes',
   await response
   assert.equal(messages.at(-1)!.result.success, true)
   assert.match(messages.at(-1)!.result.contentItems[0].text, /Orchard/)
+  for (const [tool, text] of [['dispatch_local', 'Choose a repository from list_projects'], ['unknown', 'Request declined or unavailable.']]) {
+    const sent = once(first.proc.stdin, 'data')
+    first.reply({ id: 102, method: 'item/tool/call', params: { tool, arguments: {} } })
+    await sent
+    assert.equal(messages.at(-1)!.result.success, false)
+    assert.equal(messages.at(-1)!.result.contentItems[0].text, text)
+  }
   first.client.stop()
   const second = open()
   await second.client.invoke('localStart', { prompt: 'Continue' })
@@ -159,4 +170,98 @@ test('malformed provider errors settle the outstanding request without sending a
   assert.match(result.status, /Could not start/)
   assert.deepEqual(sent, ['initialize'])
   assert.equal((await agent.invoke('localState')).active, false)
+})
+
+test('speed is explicit on start, resume and turns, and fails closed before submitting', async t => {
+  const root = fixture(t)
+  const sessions = {}
+  const sent: {method:string, params:Record<string,unknown>}[] = []
+  let dropped = false
+  async function start(serviceTier:string) {
+    const proc = Object.assign(new EventEmitter(), { stdin:new PassThrough(), stdout:new PassThrough(), kill() {} })
+    proc.stdin.on('data', data => {
+      const { id, method, params } = JSON.parse(data)
+      if (!id) return
+      sent.push({ method, params })
+      const result = method === 'model/list' ? (params.cursor ? {
+        data:[{model:'a', displayName:'A', serviceTiers:[{id:'priority'}], additionalSpeedTiers:['ultrafast']}]
+      } : { data:[{model:'b', displayName:'B', defaultServiceTier:'fast'}], nextCursor:'more' }) :
+        { model:'a', thread:{id:'one'}, turn:{id:'two'},
+          serviceTier:dropped ? null : params.serviceTier === 'fast' ? 'priority' : params.serviceTier }
+      proc.stdout.write(JSON.stringify({id, result}) + '\n')
+    })
+    const agent = local(root, {}, () => proc, { sessions, persist() {} })
+    try {
+      return await agent.invoke('localStart', { prompt:'Hello', model:serviceTier === 'unsupported' ? 'b' : 'a',
+        effort:'high', serviceTier:serviceTier === 'unsupported' ? 'fast' : serviceTier })
+    } finally { agent.stop() }
+  }
+  for (const speed of ['ultrafast','fast','flex']) {
+    sent.length = 0
+    assert.equal((await start(speed)).active, true)
+    const tier = speed === 'flex' ? 'default' : speed
+    const calls = sent.filter(r => /^(thread|turn)\//.test(r.method))
+    assert.deepEqual(calls.map(r => [r.method,r.params.serviceTier]),
+      [[speed === 'ultrafast' ? 'thread/start' : 'thread/resume', tier], ['turn/start',tier]])
+    assert.deepEqual(calls[1].params, {threadId:'one', input:[{type:'text',text:'Hello'}], effort:'high', serviceTier:tier})
+  }
+  sent.length = 0
+  assert.match((await start('unsupported')).status, /Nothing sent/)
+  dropped = true
+  assert.match((await start('fast')).status, /Nothing sent/)
+  assert(!sent.some(r => r.method === 'turn/start'))
+})
+
+test('inline approvals stay with the active turn and completed items retain start order', async t => {
+  const root = fixture(t)
+  const proc = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), kill() {} })
+  const messages: Sent[] = []
+  const reply = (data:unknown) => proc.stdout.write(JSON.stringify(data) + '\n')
+  proc.stdin.on('data', data => {
+    const message = JSON.parse(data)
+    messages.push(message)
+    if (message.method && message.id) reply({ id: message.id, result: { thread: { id: 'a' }, turn: { id: 'b' } } })
+  })
+  const agent = local(root, {}, () => proc, { inline:true, folder:root })
+  t.after(agent.stop)
+  await agent.invoke('localStart', { prompt:'Check files' })
+  const item = { id:'one', type:'commandExecution', command:'ls' }
+  reply({ method:'item/started', params:{ item } })
+  reply({ id:99, method:'item/commandExecution/requestApproval', params:{ threadId:'a', turnId:'b', command:'ls' } })
+  const { pending } = await agent.invoke('localState')
+  await assert.rejects(agent.invoke('localDecision', { token:'old', decision:'accept' }))
+  await agent.invoke('localDecision', { token:pending.token, decision:'decline' })
+  assert.equal(messages.at(-1)!.result.decision, 'decline')
+  await assert.rejects(agent.invoke('localDecision', { token:pending.token, decision:'accept' }))
+  reply({ method:'item/completed', params:{ item:{ id:'two', type:'agentMessage', text:'Stopped' } } })
+  reply({ method:'item/completed', params:{ item:{ ...item, status:'declined' } } })
+  reply({ method:'turn/completed', params:{ turn:{ id:'b', status:'completed' } } })
+  const state = await agent.invoke('localState')
+  assert.deepEqual(state.timeline.map((e:import('../home-types').ThreadEvent) => [e.id,e.state]),
+    [['one','failed'],['two','completed']])
+})
+
+test('local inputs resolve skills against the destination and send attachment content without file access', async t => {
+  const root = fixture(t)
+  const proc = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), kill() {} })
+  const skill = { name:'notes', path:path.join(root,'SKILL.md') }
+  const turns: {type:string,text?:string}[][] = []
+  proc.stdin.on('data', data => {
+    const {id,method,params} = JSON.parse(data)
+    if (!id) return
+    if (method === 'turn/start' || method === 'turn/steer') turns.push(params.input)
+    const result = method === 'skills/list'
+      ? {data:[{cwd:root, skills:[{...skill, description:'Read notes', enabled:true}]}]}
+      : {thread:{id:'a'},turn:{id:'b'}}
+    proc.stdout.write(JSON.stringify({id,result}) + '\n')
+  })
+  const agent = local(root, {}, () => proc, {folder:root})
+  t.after(agent.stop)
+  const files = [{name:'notes.txt', mediaType:'text/plain', data:new TextEncoder().encode('Three trees')}]
+  await agent.invoke('localStart', {prompt:'Read', files, skills:[skill,skill]})
+  assert.deepEqual(turns[0].map(i => i.type), ['text','skill','text'])
+  assert.match(turns[0][2].text!, /Three trees/)
+  await assert.rejects(agent.invoke('localSteer',{prompt:'Read',skills:[{...skill,path:'/other'}]}))
+  await assert.rejects(agent.invoke('localSteer',{prompt:'Read',images:[{dataUrl:'file:///other'}]}))
+  assert.equal(turns.length,1)
 })

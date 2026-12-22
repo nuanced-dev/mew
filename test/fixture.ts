@@ -12,6 +12,7 @@ declare global {
 }
 document.title = 'Mew · Simulated'
 document.getElementById('hint')!.textContent = 'Browser preview · simulated services only'
+let approved = false
 window.mew = async (action, args) => {
   if (window.demoFile && action.endsWith('Markdown')) return window.demoFile(action, args)
   if (window.demoHome && action.startsWith('home')) return window.demoHome(action, args)
@@ -19,7 +20,7 @@ window.mew = async (action, args) => {
   const run = state.history.find(item => item.id === args?.id)!
   let value
   switch (action) {
-    case 'pair': value = { code: 'DEMO' }; break
+    case 'pair': approved = false; value = { code: 'DEMO' }; break
     case 'openMarkdown': value = { name: 'Example.md', original: 'Example document' }; break
     case 'localLogin': value = { status: 'Connected' }; break
     case 'localCheck':
@@ -33,7 +34,8 @@ window.mew = async (action, args) => {
     case 'homeSelect': delete state.repository; break
     case 'homeState': value = { repository: state.repository, projects: [{ id: 'home', name: 'Home' }], selected: 'home', runs: [] }; break
     case 'state': break;
-    case 'poll': state.connected = true; break
+    case 'openPairing': approved = confirm('Simulated browser · Approve this Mac for the preview?'); break
+    case 'poll': state.connected = approved; break
     case 'logout': sessionStorage.clear(); location.reload(); return {}
     case 'start':
       value = { id: 'sample-' + (state.history.length + 1) }
