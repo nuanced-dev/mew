@@ -20,9 +20,23 @@ def driver(name, *arguments):
                "GITHUB_REPOSITORY", "MEW_REVISION")
     env = {key: os.environ[key] for key in allowed if key in os.environ}
     script = "test/mac-release.cts" if name == "archive" else "tools/mac-release/" + name + ".cts"
-    result = subprocess.run(["node", script, *arguments], env=env,
-                            stdin=subprocess.DEVNULL, capture_output=True, timeout=300)
-    require(result.returncode == 0, f"Failed {name} " + (arguments[0] if arguments else "verification"))
+    label = name + (" " + arguments[0] if name == "native" else "")
+    print("Checking " + label, flush=True)
+    try:
+        result = subprocess.run(["node", script, *arguments], env=env, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=120 if name == "native" else 300)
+    except subprocess.TimeoutExpired as error:
+        raise SystemExit(f"Timed out during {label}: {checkpoint(error.stdout)}") from None
+    require(result.returncode == 0, f"Failed {label}: {checkpoint(result.stdout)}")
+
+
+def checkpoint(output):
+    # Never print arbitrary output from Electron, Playwright or the OS.
+    stages = ("launch", "window", "identity", "profile", "preload", "fixture", "encryption",
+              "read", "drafts", "settings", "welcome")
+    allowed = {("native-check:" + stage).encode(): stage for stage in stages}
+    return next((allowed[line] for line in reversed((output or b"").splitlines()) if line in allowed), "driver")
+
 
 
 @contextmanager

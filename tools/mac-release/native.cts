@@ -25,23 +25,40 @@ function fixture() {
   }
 }
 type Seed = ReturnType<typeof fixture>
+// Emit only fixed checkpoints. Never relay exception text or profile data.
+function checkpoint(step:string) {
+  console.log('native-check:'+step)
+}
 async function launch(version:string) {
+  checkpoint('launch')
   // Supplying the executable explicitly avoids the test browser's keychain switches.
   const app = await _electron.launch({executablePath,timeout:30000,cwd:home,
     env:{HOME:home,CFFIXED_USER_HOME:home,TMPDIR:folder+'/',PATH:'/usr/bin:/bin',
       NODE_USE_ENV_PROXY:'1',HTTPS_PROXY:'http://127.0.0.1:1',NO_PROXY:'127.0.0.1,localhost'},
     args:['--noerrdialogs','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']})
-  const info = await app.evaluate(({app}) => ({
-    root:app.getPath('userData'), version:app.getVersion(), packaged:app.isPackaged,
-    mock:app.commandLine.hasSwitch('use-mock-keychain')
-  }))
-  assert.equal(info.version,version)
-  assert(info.packaged && !info.mock)
-  const root = fs.realpathSync(info.root)
-  assert(root.startsWith(home + '/') && root.endsWith('/dev.nuanced.mew'))
-  const page = await app.firstWindow()
-  await page.waitForFunction(() => typeof (window as unknown as {mew?:unknown}).mew === 'function')
-  return {app,root,page}
+  try {
+    // Explicit executables can expose the debugger before Mew selects its
+    // profile. Wait for the real window before inspecting Electron paths.
+    checkpoint('window')
+    const page = await app.firstWindow({timeout:30000})
+    page.setDefaultTimeout(20000)
+    checkpoint('identity')
+    const info = await app.evaluate(({app}) => ({
+      root:app.getPath('userData'), version:app.getVersion(), packaged:app.isPackaged,
+      mock:app.commandLine.hasSwitch('use-mock-keychain')
+    }))
+    assert.equal(info.version,version)
+    assert(info.packaged && !info.mock)
+    checkpoint('profile')
+    const root = fs.realpathSync(info.root)
+    assert(root.startsWith(home + '/') && root.endsWith('/dev.nuanced.mew'))
+    checkpoint('preload')
+    await page.waitForFunction(() => typeof (window as unknown as {mew?:unknown}).mew === 'function')
+    return {app,root,page}
+  } catch (error) {
+    app.process().kill('SIGKILL')
+    throw error
+  }
 }
 async function ipc(page:Page, action:string, args?:object) {
   return page.evaluate(({action,args}) => (window as unknown as {
@@ -68,12 +85,14 @@ async function initialize() {
   const {app,root,page} = await launch(manifest.version)
   try {
     assert.deepEqual(JSON.parse(JSON.stringify(await call(page,'state'))),{connected:false,history:[]})
+    checkpoint('fixture')
     fs.writeFileSync(seedFile,JSON.stringify(seed),{mode:0o600,flag:'wx'})
     fs.writeFileSync(seed.document.target,seed.document.original,{flag:'wx'})
     // Seed in a separate directory. The first real profile read must claim
     // the renderer generation only after decryption succeeds.
     const profile = join(home,'Library','Application Support','dev.nuanced.mew')
     assert.equal(root,profile)
+    checkpoint('encryption')
     await encrypt(app,join(folder,'session.bin'),seed.session)
     await encrypt(app,join(folder,'writing-'+seed.session.library+'-'+seed.document.key+'.bin'),seed.document)
   } finally { await app.close() }
@@ -94,6 +113,7 @@ async function checkState(page:Page, seed:Seed) {
 async function recover(seed:Seed) {
   const {app,root,page} = await launch(manifest.version)
   try {
+    checkpoint('read')
     const session = join(root,'session.bin')
     if (phase === 'denied') {
       assert((await ipc(page,'state')).error)
@@ -114,6 +134,7 @@ async function recover(seed:Seed) {
       await call(page,'saveSessionCache',{...seed.scope,value:seed.cache})
       fs.writeFileSync(session+'.'+randomUUID()+'.tmp','interrupted',{flag:'wx'})
     }
+    checkpoint('drafts')
     assert.deepEqual(await call(page,'composerDrafts'),seed.drafts)
     assert.deepEqual(await call(page,'sessionCache',seed.scope),seed.cache)
     const bytes = fs.readFileSync(session)
@@ -123,6 +144,7 @@ async function recover(seed:Seed) {
       {payload:[...bytes],token:seed.session.token})
     assert(paired)
     if (phase === 'restart') {
+      checkpoint('settings')
       await page.locator('#workspace').waitFor({state:'visible'})
       await page.keyboard.press('Meta+,')
       for (const confirm of [false,true]) {
@@ -137,6 +159,7 @@ async function recover(seed:Seed) {
           assert.deepEqual(await call(page,'composerDrafts'),seed.drafts)
         }
       }
+      checkpoint('welcome')
       await page.locator('#sign').waitFor({state:'visible'})
       assert.deepEqual(JSON.parse(JSON.stringify(await call(page,'state'))),{connected:false,history:[]})
       assert(!fs.readdirSync(root).some(file => file.startsWith('session.bin') || file.startsWith('writing-')))
@@ -153,4 +176,4 @@ async function run() {
   assert(['denied','restore','restart','signed-out'].includes(phase))
   await recover(seed)
 }
-run().catch(() => { console.error('Native verification failed',phase); process.exitCode = 1 })
+run().catch(() => { console.error('Native verification failed',phase); process.exit(1) })

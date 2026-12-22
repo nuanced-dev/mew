@@ -192,6 +192,14 @@ class Handoff(unittest.TestCase):
             self.assertIn("PATCH",post.call_args.args[0])
             self.assertEqual(json.loads(post.call_args.kwargs["input"])["make_latest"],"true")
 
+    def test_native_timeout_reports_only_fixed_checkpoints(self):
+        diagnostic = b"private data\nnative-check:launch\nnative-check:profile\nnative-check:private data"
+        timeout = verify.subprocess.TimeoutExpired(["node"], 120, output=diagnostic)
+        with patch.object(verify.subprocess, "run", side_effect=timeout):
+            with self.assertRaisesRegex(SystemExit, "^Timed out during native seed: profile$"):
+                verify.driver("native", "seed", "/private/profile")
+        self.assertEqual(verify.checkpoint(None), "driver")
+
     def test_delivery_is_independent_of_external_fixtures(self):
         delivery = Path(".github/workflows/mac-delivery.yml").read_text()
         optional = Path(".github/workflows/cloud-integration.yml").read_text()
