@@ -14,7 +14,7 @@ interface Sent {
   result:{decision:string,answers:Record<string,{answers:string[]}>,success:boolean,contentItems:{text:string}[]}
 }
 function fixture(t: import('node:test').TestContext) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mew-'))
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mew-')))
   t.after(() => fs.rmSync(root, { recursive: true }))
   return root
 }
