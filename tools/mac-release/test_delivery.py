@@ -244,6 +244,26 @@ class Handoff(unittest.TestCase):
                 verify.select_profile_keychain(home, key)
             self.assertEqual(command.call_args.kwargs["env"]["CFFIXED_USER_HOME"], str(home))
 
+    def test_post_seed_checks_profile_without_reselecting_or_reading_secrets(self):
+        home = Path("fixture/home").resolve()
+        key = home.parent / "original.keychain-db"
+        with patch.object(verify.subprocess, "run") as command:
+            command.return_value.returncode = 0
+            def response(args, **kwargs):
+                value = f'keychain: "{key}"' if args[1] == "find-generic-password" else f'"{key}"'
+                return verify.subprocess.CompletedProcess(args, 0, stdout=value.encode())
+            command.side_effect = response
+            verify.select_profile_keychain(home, key, inspect_only=True)
+            self.assertEqual([call.args[0][1:] for call in command.call_args_list], [
+                ["list-keychains", "-d", "user"], ["default-keychain", "-d", "user"],
+                ["find-generic-password", "-s", "Mew Safe Storage", "-a", "Mew"]])
+            for call in command.call_args_list:
+                self.assertEqual(call.kwargs["env"]["CFFIXED_USER_HOME"], str(home))
+            command.side_effect = None
+            command.return_value.stdout = b'"other.keychain-db"'
+            with self.assertRaisesRegex(SystemExit, "Profile Keychain isolation failed"):
+                verify.select_profile_keychain(home, key, inspect_only=True)
+
     def test_native_timeout_reports_only_fixed_checkpoints(self):
         diagnostic = b"private data\nnative-check:launch\nnative-check:profile\nnative-check:private data"
         timeout = verify.subprocess.TimeoutExpired(["node"], 120, output=diagnostic)

@@ -71,22 +71,25 @@ def seed_storage(keychain, executable, unlock):
              "-S", "teamid:" + team[1].decode("ascii"), "-k", unlock, keychain)
 
 
-def select_profile_keychain(home, current):
+def select_profile_keychain(home, current, *, inspect_only=False):
     # Electron uses a disposable preferences domain. Check the search list
     # and default there as well as in the runner's security session.
     env = dict(HOME=str(home), CFFIXED_USER_HOME=str(home), PATH="/usr/bin:/bin", TMPDIR=str(home.parent) + "/")
     def profile_security(*args):
         result = subprocess.run(["/usr/bin/security", *args], env=env, capture_output=True,
                                 stdin=subprocess.DEVNULL, timeout=20)
-        require(result.returncode == 0, "Could not select disposable profile Keychain")
+        require(result.returncode == 0, "Disposable profile Keychain operation failed: " + args[0])
         return result.stdout.decode()
     for setting in ("list-keychains", "default-keychain"):
-        profile_security(setting, "-d", "user", "-s", current)
+        if not inspect_only:
+            profile_security(setting, "-d", "user", "-s", current)
         selected = shlex.split(profile_security(setting, "-d", "user"))
         reason = "empty" if not selected else "multiple" if len(selected) > 1 else "mismatch"
         require([Path(p).resolve() for p in selected] == [current.resolve()],
                 f"Profile Keychain isolation failed ({setting}, {reason})")
-    profile_security("find-generic-password", "-s", "Mew Safe Storage", "-a", "Mew")
+    metadata = profile_security("find-generic-password", "-s", "Mew Safe Storage", "-a", "Mew")
+    source = re.search(r'(?m)^keychain: "([^"]+)"$', metadata)
+    require(source and Path(source[1]).resolve() == current.resolve(), "Unexpected Safe Storage Keychain")
 
 
 @contextmanager
@@ -153,7 +156,8 @@ def native(receipt):
             use(original)
             driver("native", "seed", root)
             print("Checking seeded item metadata", flush=True)
-            security("find-generic-password", "-s", "Mew Safe Storage", "-a", "Mew", original)
+            # Observe the same domain Electron used without repairing drift.
+            select_profile_keychain(folder / "home", original, inspect_only=True)
             before = records(folder)
             use(unavailable)
             driver("native", "denied", root)
