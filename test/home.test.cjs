@@ -3,6 +3,52 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const { disposable } = require('./disposable.cjs')
 
+test('project selection persists without polling workers and the next tick still updates them', async t => {
+  const saved = { projects: [{ id: 'orchard', name: 'Orchard' }], selected: 'home', runs: [], sessions: {} }
+  let polls = 0, finished = false
+  const writes = []
+  const supervisor = require('../home.cjs').home('', {}, saved, state => writes.push(state.selected), () => ({
+    stop() {},
+    async invoke(action) {
+      if (action === 'localState') polls++
+      return finished ? { active: false, status: 'completed', output: 'Done' } : { active: true, status: 'Running' }
+    }
+  }))
+  t.after(supervisor.stop)
+  await supervisor.invoke('homeStart', { id: 'home', prompt: 'Read the notes' })
+  await supervisor.invoke('homeStart', { id: 'orchard', prompt: 'Check the list' })
+  const before = polls
+  writes.length = 0
+  const state = await supervisor.invoke('homeSelect', { id: 'orchard' })
+  assert.equal(state.selected, 'orchard')
+  assert.deepEqual(writes, ['orchard'])
+  assert.equal(polls, before)
+  assert.equal(state.runs.filter(run => run.active).length, 2)
+  finished = true
+  await supervisor.tick()
+  assert.equal(polls, before + 2)
+  assert.deepEqual((await supervisor.invoke('homeState')).runs.map(run => run.output), ['Done', 'Done'])
+})
+
+test('failed or invalid project selection leaves the previous destination intact', async t => {
+  const repository = 'https://github.com/example/orchard'
+  const saved = { projects: [{ id: 'orchard', name: 'Orchard' }], selected: 'home', repository, runs: [], sessions: {} }
+  let fail = true
+  const supervisor = require('../home.cjs').home('', {}, saved, () => {
+    if (fail) throw Error('storage unavailable')
+  })
+  t.after(supervisor.stop)
+  await assert.rejects(supervisor.invoke('homeSelect', { id: 'orchard' }), /storage unavailable/)
+  fail = false
+  await assert.rejects(supervisor.invoke('homeSelect', { id: 'missing' }))
+  const before = await supervisor.invoke('homeState')
+  assert.equal(before.selected, 'home')
+  assert.equal(before.repository, repository)
+  const after = await supervisor.invoke('homeSelect', { id: 'orchard' })
+  assert.equal(after.selected, 'orchard')
+  assert.equal(after.repository, undefined)
+})
+
 test('Home approves managed work, tracks concurrent projects and recovers interrupted runs', async t => {
   const app = disposable()
   t.after(app.close)

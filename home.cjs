@@ -201,8 +201,16 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
         data.repository = undefined
         data.selected = project.id
       }
-    } else if (action === 'homeSelect' || action === 'homeTree') {
-      data.selected = action === 'homeSelect' ? find(id).id : (await tree(id)).id
+    } else if (action === 'homeSelect') {
+      // Persist the destination before exposing it. The normal supervisor timer
+      // and homeState poll workers independently of project navigation.
+      const selected = find(id).id
+      write({ ...data, selected, repository: undefined })
+      data.selected = selected
+      data.repository = undefined
+      return snapshot()
+    } else if (action === 'homeTree') {
+      data.selected = (await tree(id)).id
       data.repository = undefined
     } else if (action === 'homeRemove') {
       const project = find(id)
@@ -237,6 +245,9 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
     } else if (action !== 'homeState') throw Error()
     if (action !== 'homeState' && action !== 'homePriorities') persist()
     await tick()
+    return snapshot()
+  }
+  function snapshot() {
     return { questions: Object.fromEntries(questions), today: today.read(), automationModel: data.automationModel, childModel: data.childModel, approval: data.approval, automations: jobs.list(), projects: projects(), repository: data.repository, threadBooks: books, selected: data.selected, runs: data.runs }
   }
   function stop() {
