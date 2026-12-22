@@ -261,7 +261,72 @@ function fileUpdated() {
   }
 }
 
+// FileEditor provides the rows in passage order, with same-line dots just
+// 9px apart. Leave 2px between the 26px buttons. Subtracting the required
+// spacing turns collisions into descending offsets. Pool each such group
+// around its mean so a dense stack stays centered on the affected lines.
+function markerPositions(tops) {
+  const pitch = 28
+  const groups = []
+  for (const [index, top] of tops.entries()) {
+    let offset = top - index * pitch
+    let count = 1
+    while (groups.length && groups.at(-1).offset > offset) {
+      const previous = groups.pop()
+      offset = (previous.offset * previous.count + offset * count) / (previous.count + count)
+      count += previous.count
+    }
+    groups.push({ offset, count })
+  }
+  const positions = []
+  for (const { offset, count } of groups)
+    for (let i = 0; i < count; i++) positions.push(Math.max(0, offset) + positions.length * pitch)
+  return positions
+}
+
+function watchCommentMarkers(editor) {
+  // Fit an open review without scrolling the marker out from under the
+  // pointer. A growing reply can change which side has enough room.
+  let popup
+  function fitReview() {
+    if (!popup?.offsetParent) return
+    const bounds = editor.getBoundingClientRect()
+    const row = popup.offsetParent.getBoundingClientRect()
+    const start = row.top + popup.offsetTop
+    const end = bounds.bottom - popup.offsetHeight - 8
+    const above = row.top - popup.offsetHeight - 8
+    const top = start > end && above >= bounds.top + 8 ? above : Math.min(start, end)
+    popup.style.translate = '0 ' + Math.round(Math.max(bounds.top + 8, top) - start) + 'px'
+  }
+  const resize = new ResizeObserver(fitReview)
+  // Read the component's inline offsets, never the adjusted screen position.
+  new MutationObserver(changes => {
+    if (!changes.some(({ target }) => target === editor || target.matches('.editor,.sg-layer.is-quiet,.sg-dot-row'))) return
+    const rows = [...editor.querySelectorAll('.sg-layer.is-quiet > .sg-dot-row:not(.is-detached)')]
+    const tops = rows.map(row => parseFloat(row.style.top))
+    const positions = markerPositions(tops)
+    rows.forEach((row, i) => {
+      const delta = Math.round(positions[i] - tops[i])
+      const margin = delta ? delta + 'px' : ''
+      if (row.style.marginTop !== margin) row.style.marginTop = margin
+    })
+    const next = editor.querySelector('.sg-layer.is-quiet .sg-thread.is-popover')
+    if (next !== popup) {
+      resize.disconnect()
+      popup = next
+      if (popup) {
+        resize.observe(popup)
+        resize.observe(editor)
+      }
+    }
+    // The editor can finish measuring wrapped lines after the review opens,
+    // moving its anchor without resizing either the popup or the viewport.
+    if (popup) fitReview()
+  }).observe(editor, { childList: true, subtree: true, attributeFilter: ['style'] })
+}
+
 function configurePanels() {
+  watchCommentMarkers($('fileEditor'))
   for (const summary of document.querySelectorAll('#Settings summary,#conflict summary,#fileMenu summary'))
     disclosure(summary)
   // Retrying storage belongs to the open editor. Let the button's click

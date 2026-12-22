@@ -190,8 +190,12 @@ async function checkCommentTargets() {
     await editor().getByRole('dialog',{name,exact:true}).waitFor()
   }
   await marker(extra).click()
+  // A center click alone can succeed even if the other thread owns most
+  // of the target. Verify the actual dialog at the edges of both buttons.
+  await page.setViewportSize({width:544,height:448})
   for (const colorScheme of ['light','dark']) {
     await page.emulateMedia({colorScheme,forcedColors:'active'})
+    await marker(suggestion).evaluate(node => node.scrollIntoView({block:'center'}))
     for (const name of [suggestion,extra]) {
       const visible = await marker(name).evaluate(button => {
         const mark = getComputedStyle(button,'::after')
@@ -199,15 +203,33 @@ async function checkCommentTargets() {
           mark.borderTopColor !== getComputedStyle(button).backgroundColor
       })
       assert(visible, name+' needs a visible marker in forced colors')
+      const button = marker(name)
+      for (const [dx,dy] of [[-6,0],[6,0],[-12,-12],[12,12],[0,-12],[0,12]]) {
+        const box = await button.boundingBox()
+        assert(box.width >= 26 && box.height >= 26)
+        await page.mouse.click(box.x + box.width/2 + dx,box.y + box.height/2 + dy)
+        const dialog = editor().getByRole('dialog',{name,exact:true})
+        await dialog.waitFor()
+        assert(await dialog.evaluate(node => {
+          const bounds = node.closest('.document-scroll').getBoundingClientRect()
+          const r = node.getBoundingClientRect()
+          return r.left >= bounds.left && r.right <= bounds.right && r.top >= bounds.top && r.bottom <= bounds.bottom
+        }))
+        await button.press('Escape')
+        await dialog.waitFor({state:'hidden'})
+      }
     }
   }
-  await marker(suggestion).press('Enter')
+  await page.keyboard.press('Shift+Tab')
+  assert(await marker(suggestion).evaluate(node => node === document.activeElement && node.matches(':focus-visible')))
+  await page.keyboard.press('Enter')
   await replyInput().focus()
   assert(await replyInput().evaluate(input => {
     const field = getComputedStyle(input)
     return field.borderTopWidth === '0px' && getComputedStyle(input.parentElement).outlineStyle === 'solid'
   }))
   await marker(suggestion).click()
+  await page.setViewportSize({width:1080,height:760})
   await page.emulateMedia({colorScheme:'dark',forcedColors:'none'})
 }
 async function checkStale() {

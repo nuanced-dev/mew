@@ -87,6 +87,19 @@ test('draft retries stay with the original recipient and respect a later focus c
   assert.equal(writes.length,2)
 })
 
+test('review markers separate crowded rows without moving isolated passages', () => {
+  const panels = {}
+  vm.runInNewContext(fs.readFileSync(require.resolve('../shared/panels.js'),'utf8'),panels)
+  const layout = tops => Array.from(panels.markerPositions(tops))
+  assert.deepEqual(layout([]),[])
+  assert.deepEqual(layout([40,95.5,104.5,160]),[40,86,114,160])
+  assert.deepEqual(layout([-9,0,9,35,200]),[0,28,56,84,200])
+  const dense = layout([100,109,118,139,148,157,300])
+  assert(dense.every((top,i) => !i || top - dense[i-1] >= 28))
+  assert.equal(dense.at(-1),300)
+  assert.equal(dense[0] + dense[5],257)
+})
+
 test('review availability and final validation require the original occurrence, replacement and live file', () => {
   const source = '🍎\nReview\nReview'
   const from = source.lastIndexOf('Review')
