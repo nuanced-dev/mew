@@ -1,0 +1,17 @@
+const http = require('node:http')
+const fs = require('node:fs')
+const path = require('node:path')
+const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8')
+const files = new Map([
+  ['/', ['text/html', read('ui/index.html').replace('<script', '<script src="fixture.js"></script><script')]],
+  ['/app.js', ['text/javascript', read('ui/app.js')]],
+  ['/welcome.css', ['text/css', read('ui/welcome.css')]],
+  ['/style.css', ['text/css', read('ui/style.css')]],
+  ['/fixture.js', ['text/javascript', read('test/fixture.js')]]
+])
+module.exports = http.createServer((req, res) => {
+  const file = files.get(req.url)
+  if (!file) return res.writeHead(404).end()
+  res.writeHead(200, { 'Content-Type': file[0] + '; charset=utf-8' }).end(file[1])
+})
+if (require.main === module) module.exports.listen(4178, '127.0.0.1')

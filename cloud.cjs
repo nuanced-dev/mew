@@ -1,0 +1,100 @@
+const origin = 'https://app.nuanced.dev'
+const base = origin + '/api/mew/v1'
+const repository = /^https:\/\/github\.com\/[\w-]+\/[\w.-]+$/
+function pathFor(id) {
+  if (typeof id !== 'string' || !/^[\w:-][\w.:-]*$/.test(id)) throw Error()
+  return '/runs/' + encodeURIComponent(id)
+}
+
+function cloud(store, open, transport = fetch) {
+  let session = store.read()
+  let pairing
+  let posting = false
+  function save(value) {
+    store.write(value)
+    session = value
+  }
+  async function request(path, body, owner = null) {
+    const response = await transport(base + path, {
+      method: body ? 'POST' : 'GET', redirect: 'error',
+      signal: AbortSignal.timeout(20000),
+      headers: {
+        ...(body && { 'Content-Type': 'application/json' }),
+        ...(owner && { Authorization: 'Bearer ' + owner.token })
+      },
+      body: body && JSON.stringify(body)
+    })
+    if (owner && session?.token !== owner.token) throw Error()
+    if (!response.ok) {
+      const error = Error()
+      error.status = response.status
+      throw error
+    }
+    const data = response.status === 204 ? {} : await response.json()
+    if (owner && session?.token !== owner.token) throw Error()
+    return data
+  }
+  function state() {
+    return { connected: !!session, pending: session?.pending, history: session?.history ?? [] }
+  }
+  return async function invoke(action, args = {}) {
+    const owner = session
+    switch (action) {
+      case 'state': return state()
+      case 'logout':
+        pairing = undefined
+        save(null)
+        return state()
+      case 'pair': {
+        if (owner) throw Error()
+        const attempt = pairing = {}
+        const { code, verificationUrl, pollToken } = await request('/pair/start', {})
+        const url = new URL(verificationUrl)
+        if (attempt !== pairing || url.origin !== origin || url.username || url.password ||
+            !code || !pollToken) throw Error()
+        attempt.pollToken = pollToken
+        await open(url.href)
+        return { code }
+      }
+      case 'poll': {
+        const attempt = pairing
+        if (!attempt?.pollToken || owner) throw Error()
+        const data = await request('/pair/poll', { pollToken: attempt.pollToken })
+        if (attempt !== pairing) throw Error()
+        if (data.status === 'pending') return state()
+        if (data.status !== 'ready' || typeof data.token !== 'string' || !data.token) throw Error()
+        save({ token: data.token, history: [] })
+        pairing = undefined
+        return state()
+      }
+    }
+    if (!owner) throw Error()
+    switch (action) {
+      case 'list': return (await request('/runs', undefined, owner)).runs
+      case 'get': return request(pathFor(args.id), undefined, owner)
+      case 'cancel': return request(pathFor(args.id) + '/cancel', {}, owner)
+      case 'discard':
+        if (posting) throw Error()
+        save({ ...owner, pending: undefined })
+        return state()
+      case 'start': {
+        if (posting) throw Error()
+        const { project, prompt } = args
+        if (!repository.test(project) || /\/\.{1,2}$/.test(project) ||
+            typeof prompt !== 'string' || !prompt.trim()) throw Error()
+        const pending = owner.pending ?? { project, prompt, requestId: crypto.randomUUID() }
+        if (pending.project !== project || pending.prompt !== prompt) throw Error()
+        posting = true
+        try {
+          save({ ...owner, pending })
+          const { id } = await request('/runs', pending, owner)
+          pathFor(id)
+          save({ ...owner, pending: undefined, history: [...owner.history, { id, project, prompt }] })
+          return { id }
+        } finally { posting = false }
+      }
+      default: throw Error()
+    }
+  }
+}
+module.exports = { cloud }

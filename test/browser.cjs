@@ -1,0 +1,33 @@
+const server = require('./preview.cjs')
+const { chromium } = require('playwright')
+async function run() {
+  server.listen(4178, '127.0.0.1')
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage({ viewport: { width: 1080, height: 760 },
+      recordVideo: { dir: 'evidence', size: { width: 1080, height: 760 } } })
+    page.on('pageerror', e => console.error(e.message))
+    page.setDefaultTimeout(8000)
+    await page.goto('http://127.0.0.1:4178')
+    await page.click('#sign')
+    await page.click('#project')
+    await page.fill('#url', 'https://github.com/octocat/Hello-World')
+    await page.click('#add')
+    await page.fill('#prompt', 'Read the sample README')
+    await page.click('#send')
+    await page.getByText('Reading the example README…').waitFor()
+    await page.reload()
+    await page.click('[data-pane=Recent]')
+    await page.getByText(/Hello World!/).waitFor()
+    await page.keyboard.press('Escape')
+    await page.fill('#prompt', 'Check again')
+    await page.click('#send')
+    await page.getByText('Cancel run').last().click()
+    await page.getByText(/· cancelled/).waitFor()
+    await page.click('[data-pane=Settings]')
+    await page.screenshot({ path: 'evidence/home.png' })
+    await page.close()
+    console.log('Passed simulated onboarding, start, progress, reload, reconnect, result and cancellation')
+  } finally { await browser.close(); server.close() }
+}
+run().catch(error => { console.error(error); process.exitCode = 1 })

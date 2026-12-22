@@ -1,0 +1,31 @@
+// Browser demonstration only. No network or filesystem access.
+document.title = 'Mew · Simulated'
+document.getElementById('hint').textContent = 'Browser preview · simulated services only'
+window.mew = async (action, args) => {
+  const state = JSON.parse(sessionStorage.demo || '{"connected":false,"history":[]}')
+  const run = state.history.find(item => item.id === args?.id)
+  let value
+  switch (action) {
+    case 'pair': value = { code: 'DEMO' }; break
+    case 'state': break;
+    case 'poll': state.connected = true; break
+    case 'logout': sessionStorage.clear(); return {}
+    case 'start':
+      value = { id: 'sample-' + (state.history.length + 1) }
+      state.history.push({ ...args, ...value, start: Date.now(), status: 'running' })
+      break
+    case 'get':
+      run.events = [{ seq: 1, text: 'Reading the example README…' }]
+      if (run.status === 'running' && Date.now() - run.start > 4200) {
+        run.status = 'completed'
+        run.result = 'The example README says “Hello World!”'
+      }
+      value = run
+      break
+    case 'list': value = state.history.slice().reverse(); break
+    case 'cancel': run.status = 'cancelled'; break
+    default: value = { status: 'Preview only', project: 'Home' }
+  }
+  sessionStorage.demo = JSON.stringify(state)
+  return { value: value ?? state }
+}

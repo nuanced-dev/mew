@@ -1,0 +1,18 @@
+{
+  "name": "mew",
+  "productName": "Mew",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "mew": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "preview": "node test/preview.cjs"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "playwright": "1.66.1"
+  }
+}

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="welcome.css">
+<title>Mew</title>
+<link rel="stylesheet" href="style.css">
+<body>
+<div id="drag"></div>
+<section id="welcome" class="mew-welcome">
+  <section>
+    <h1>Welcome to Mew</h1>
+    <p>Start a conversation in Home. Add a project when you want to work with its files.</p>
+    <div class="line">Nuanced account <span id="account">Signed out</span></div>
+    <div class="line">ChatGPT <span>Optional for local work</span></div>
+    <footer><button id="sign" class="primary">Sign in to Nuanced</button>
+    <p id="hint" role="status">Continue in your browser to approve this device.</p>
+  </footer></section>
+</section>
+<div id="workspace" hidden>
+  <main>
+    <nav><button data-pane="Projects">Projects</button><button data-pane="Recent">Recent</button>
+      <button data-pane="Settings" aria-label="Settings">⚙</button></nav>
+    <div id="feed">
+      <section id="empty"><div class="mark">✳</div><h1>What shall we work on?</h1></section>
+      <section id="messages"></section>
+    </div>
+    <footer>
+      <div id="notice" role="status"></div>
+      <div id="retry" hidden>Unconfirmed request <button id="again">Retry same request</button><button id="forget">Dismiss</button></div>
+      <form>
+        <textarea id="prompt" required placeholder="Message Home…" aria-label="Message Home"></textarea>
+        <div class="line">
+          <select id="mode" aria-label="Execution"><option>Cloud</option><option>Local</option></select>
+          <button type="button" id="project" data-pane="Projects">Choose project</button>
+          <button class="primary" id="send">Send ↑</button>
+        </div>
+      </form>
+    </footer>
+  </main>
+  <aside hidden>
+    <div class="line"><strong id="title"></strong><button id="close" aria-label="Close">×</button></div>
+    <section id="Projects">
+      <p>Public GitHub repository</p>
+      <input id="url" type="url" placeholder="https://github.com/owner/repo" aria-label="Repository URL">
+      <button id="add">Use for cloud runs</button>
+      <div id="repos"></div>
+      <hr>
+      <button id="folder">Choose local folder…</button>
+      <p>Use a trusted folder. Codex runs read-only.</p>
+    </section>
+    <section id="Recent"><button id="refresh">Reconnect</button><div id="runs"></div></section>
+    <section id="Settings">
+      <p>Local subscription</p>
+      <button id="login">Connect ChatGPT</button><button id="check">Check connection</button>
+      <p id="connection"></p>
+      <label>Local model<input id="model" placeholder="Codex default"></label>
+      <p>Usage data unavailable</p>
+      <hr><button id="out">Sign out of Nuanced</button>
+    </section>
+  </aside>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

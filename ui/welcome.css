@@ -1,0 +1,62 @@
+.mew-welcome {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 52px var(--space-4);
+  overflow: auto;
+  color: var(--text-primary);
+}
+
+.mew-welcome::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: 44px;
+  -webkit-app-region: drag;
+}
+
+.mew-welcome section {
+  width: min(100%, 360px);
+}
+
+.mew-welcome h1 {
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  margin: 0;
+}
+
+.mew-welcome p {
+  line-height: 1.55;
+  margin: var(--space-2) 0 var(--space-4);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.mew-welcome section > div,
+.mew-welcome span {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.mew-welcome section > div {
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--sidebar-divider);
+  font-weight: 500;
+}
+
+.mew-welcome span {
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.mew-welcome footer {
+  margin-top: var(--space-4);
+}
+
+.mew-welcome footer p {
+  min-height: 3.1em;
+  font-size: 13px;
+}
