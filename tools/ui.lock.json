@@ -16,7 +16,7 @@
     "react-dom": "19.2.4",
     "esbuild": "0.28.2"
   },
-  "packSha256": "28ba8a632edfb760176853174aa334ea2fd286141f6c1f20f53c4bddaee4d675",
+  "packSha256": "afd4cd411edeead93490db8a2dc08ea9a9106f60f2e50a9cb4220aaa33b08aef",
   "packageSha256": "555b58d34b23ce5bb73b7d64e3bc3ce25f960bb4fd00dd2a20cd1266620cd53a",
   "inputsSha256": "09facc3b8a4d655f289ae2ab60f9dc394f62a67e669718a19e38a61bbaf6b64c"
 }

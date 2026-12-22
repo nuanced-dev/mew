@@ -1,6 +1,7 @@
 // Pin the browser library independently of Mew's standalone dependencies.
 const fs = require('node:fs')
 const path = require('node:path')
+const { gunzipSync } = require('node:zlib')
 const { createHash } = require('node:crypto')
 const { execFileSync } = require('node:child_process')
 const pin = require('./ui.lock.json')
@@ -124,6 +125,9 @@ function unpack(dir, stage) {
     }
   )
   const archive = path.join(stage, 'nuanced-ui-' + pin.version + '.tgz')
+  // Node builds can use different zlib implementations. Pin every tar byte,
+  // including file modes and headers, and extract exactly the verified bytes.
+  const tar = gunzipSync(fs.readFileSync(archive), { maxOutputLength: 16 * 1024 * 1024 })
   const [entry] = JSON.parse(packed)
   if (
     entry.name !== pin.name ||
@@ -131,10 +135,10 @@ function unpack(dir, stage) {
     entry.bundled?.length ||
     entry.files.length !== names.length ||
     entry.files.some(file => file.mode !== 0o644 || !names.includes(file.path)) ||
-    sha(fs.readFileSync(archive)) !== pin.packSha256
+    sha(tar) !== pin.packSha256
   )
     throw Error('Unexpected UI tarball')
-  execFileSync('tar', ['-xzf', archive, '-C', stage])
+  execFileSync('tar', ['-xf', '-', '-C', stage], { input: tar })
   if (sha(JSON.stringify(inventory(pkg))) !== pin.packageSha256) throw Error('UI package inventory changed')
   return pkg
 }
