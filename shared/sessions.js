@@ -103,6 +103,8 @@
       }, submit, chooseRecipient)
     })
   } else {
+    // Keep restoration errors in view above the introduction at large iOS text sizes.
+    el('lobby').prepend(el('lobbyStatus'))
     const targets = el('docsComposer')
     targets.className = 'recipients'
     targets.setAttribute('role','group')

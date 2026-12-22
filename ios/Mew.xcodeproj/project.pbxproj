@@ -14,19 +14,24 @@
 		400A5EE2F06075C11258F8D7 /* sessions.css in Resources */ = {isa = PBXBuildFile; fileRef = 0F0145E2A44711432A89F1B6 /* sessions.css */; };
 		401F75895ED01A92F217B664 /* Home.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C07358CF4C1B1BE0BBB6BE5 /* Home.swift */; };
 		4C737E6F7E3DAA887DD3D2DB /* MarkdownEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C8EFD1EAA979397D7F811C1 /* MarkdownEditor.swift */; };
+		5F9DA0FA94CF110928BAB583 /* Home.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C07358CF4C1B1BE0BBB6BE5 /* Home.swift */; };
 		62398C54063BB3BA5D8E2889 /* TimelineStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D93210E91D56C5FEA78DC36 /* TimelineStore.swift */; };
 		673F49589945801C41C3DC98 /* MewUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0723B2587CE2889D3CC6425C /* MewUITests.swift */; };
 		707DB8B9CE94BF0706733F58 /* Writing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78148DF2D4FB81CA63F6F8B6 /* Writing.swift */; };
+		868324F3368B4BF3557D0B83 /* Fixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C8886D87BCE44BC49D5A16F /* Fixture.swift */; };
 		8C0D493B180232F4043237C7 /* SharedSessions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39DAD94951EF9CAC97293932 /* SharedSessions.swift */; };
 		95768AAB744039BAAFB1CE26 /* TimelineStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77EDC118EB671A71CE44D307 /* TimelineStoreTests.swift */; };
 		9FAB5FA2F7BC84B7CBBDE2D9 /* Timeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBAF2719F559EFB57C70A5B6 /* Timeline.swift */; };
+		A7285B6C378253BB165D53AF /* SharedSessions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39DAD94951EF9CAC97293932 /* SharedSessions.swift */; };
 		B3A14A552057E7550C4689C3 /* MewApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B27F5BCC5E249DED496F6BAD /* MewApp.swift */; };
 		BB58DF905C28C845720ED5B7 /* MarkdownTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 283FE04B15AE0BA5E601FAE4 /* MarkdownTests.swift */; };
 		C3A0EA2C2C0FA03F8B0E4BC2 /* Timeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBAF2719F559EFB57C70A5B6 /* Timeline.swift */; };
+		C43E2FB9E4B3D36DA58591D3 /* SharedSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A4250F88EABC82E285E4A2E /* SharedSessionTests.swift */; };
 		C5B843C09B2B3F875062F1C2 /* Markdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA204BAF658EB2EFBC32E7F7 /* Markdown.swift */; };
 		CC72143CBB3E302B4FDE8754 /* run-review.css in Resources */ = {isa = PBXBuildFile; fileRef = 4375DEC09AA3CCA06D819B05 /* run-review.css */; };
 		E60AE612800D7ED20A5A1899 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97E079BF156203E946450385 /* Assets.xcassets */; };
 		F5B4A32220F6F2C4BAE360A4 /* Cloud.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B13FAD516FDD616121F8DC1 /* Cloud.swift */; };
+		F7B2615B7F883917FFF193A1 /* Cloud.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B13FAD516FDD616121F8DC1 /* Cloud.swift */; };
 		FF820927940161D4AD0D480A /* TimelineStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D93210E91D56C5FEA78DC36 /* TimelineStore.swift */; };
 /* End PBXBuildFile section */
 
@@ -44,6 +49,7 @@
 		0723B2587CE2889D3CC6425C /* MewUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MewUITests.swift; sourceTree = "<group>"; };
 		0F0145E2A44711432A89F1B6 /* sessions.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = sessions.css; sourceTree = "<group>"; };
 		0FEA520AB44363143580013C /* MewTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MewTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		1A4250F88EABC82E285E4A2E /* SharedSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedSessionTests.swift; sourceTree = "<group>"; };
 		1C8EFD1EAA979397D7F811C1 /* MarkdownEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownEditor.swift; sourceTree = "<group>"; };
 		283FE04B15AE0BA5E601FAE4 /* MarkdownTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownTests.swift; sourceTree = "<group>"; };
 		2C8886D87BCE44BC49D5A16F /* Fixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Fixture.swift; sourceTree = "<group>"; };
@@ -69,6 +75,7 @@
 			isa = PBXGroup;
 			children = (
 				283FE04B15AE0BA5E601FAE4 /* MarkdownTests.swift */,
+				1A4250F88EABC82E285E4A2E /* SharedSessionTests.swift */,
 				77EDC118EB671A71CE44D307 /* TimelineStoreTests.swift */,
 			);
 			path = MewTests;
@@ -252,8 +259,13 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F7B2615B7F883917FFF193A1 /* Cloud.swift in Sources */,
+				868324F3368B4BF3557D0B83 /* Fixture.swift in Sources */,
+				5F9DA0FA94CF110928BAB583 /* Home.swift in Sources */,
 				C5B843C09B2B3F875062F1C2 /* Markdown.swift in Sources */,
 				BB58DF905C28C845720ED5B7 /* MarkdownTests.swift in Sources */,
+				C43E2FB9E4B3D36DA58591D3 /* SharedSessionTests.swift in Sources */,
+				A7285B6C378253BB165D53AF /* SharedSessions.swift in Sources */,
 				9FAB5FA2F7BC84B7CBBDE2D9 /* Timeline.swift in Sources */,
 				FF820927940161D4AD0D480A /* TimelineStore.swift in Sources */,
 				95768AAB744039BAAFB1CE26 /* TimelineStoreTests.swift in Sources */,
@@ -380,6 +392,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.nuanced.mew.ios.tests;
 				SDKROOT = iphoneos;
+				SWIFT_ENABLE_BARE_SLASH_REGEX = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
@@ -500,6 +513,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.nuanced.mew.ios.tests;
 				SDKROOT = iphoneos;
+				SWIFT_ENABLE_BARE_SLASH_REGEX = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;

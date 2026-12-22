@@ -36,7 +36,7 @@ struct MewApp: App {
         )
         .transformEnvironment(\.dynamicTypeSize) { size in
           if home.cloud.fixture && CommandLine.arguments.contains("-largeDark") {
-            size = .accessibility1
+            size = CommandLine.arguments.contains("-maximumType") ? .accessibility5 : .accessibility1
           }
         }
       #endif
@@ -47,9 +47,15 @@ struct MewApp: App {
       .task {
         home.restore()
         #if DEBUG
-          if home.cloud.fixture && CommandLine.arguments.contains("-firstUse") { home.logout() }
-          if home.cloud.fixture { home.cloud.mock.requestID = home.timeline.pending?.requestId }
-          if CommandLine.arguments.contains("-exercise") { await home.exercise() }
+          if home.cloud.fixture {
+            if CommandLine.arguments.contains("-firstUse") { home.logout() }
+            if CommandLine.arguments.contains("-exercise") {
+              // Start an independent fixture even after an interrupted send.
+              await home.exercise()
+            } else {
+              home.cloud.mock.requestID = home.timeline.pending?.requestId
+            }
+          }
         #endif
       }
       .task(id: phase == .active ? home.session?.file : nil) {
@@ -96,12 +102,32 @@ struct Welcome: View {
   }
 }
 
+extension DynamicTypeSize {
+  // At the two largest sizes, reserve the full width for reading and
+  // writing. Keep the controls and prompts in scalable, secondary styles.
+  fileprivate var needsCompactControls: Bool { self >= .accessibility4 }
+  fileprivate var controlFont: Font { needsCompactControls ? .caption : .subheadline }
+  fileprivate var requestFont: Font { needsCompactControls ? .subheadline : .body }
+  fileprivate var editorSpacing: CGFloat { self >= .xxxLarge && !needsCompactControls ? 10 : 0 }
+}
+
 struct Workspace: View {
+  private enum Transcript { case end }
+  private struct ReadingPosition: Equatable {
+    let size: CGSize
+    let contentHeight: CGFloat
+    let nearEnd: Bool
+    let pastEnd: Bool
+    let aligned: Bool
+  }
+
   let home: Home
   @Environment(\.horizontalSizeClass) var width
+  @Environment(\.verticalSizeClass) private var height
   @Environment(\.colorScheme) private var scheme
   @Environment(\.accessibilityReduceMotion) var reduceMotion
   @Environment(\.dynamicTypeSize) var size
+  @ScaledMetric(relativeTo: .body) private var turnSpacing: CGFloat = 16
   @State private var columns: NavigationSplitViewVisibility = .all
   @State private var menu = false
   @State private var afterMenu: (() -> Void)?
@@ -114,11 +140,24 @@ struct Workspace: View {
   @State private var failure: Run?
   @State private var repo = ""
   @State private var jump: String?
+  @State private var readingPosition: ReadingPosition?
   @State private var sent = false
   @State private var dismissPending = false
+  @State private var shortWindow = false
   @FocusState private var focused: Bool
 
   var active: [Run] { home.timeline.runs.filter(\.active) }
+  // A wide phone can become regular-width in landscape. Keep its navigation
+  // stack and first responder intact when the available height is compact.
+  private var twoColumns: Bool { width == .regular && height != .compact }
+  private var inlineComposer: Bool { height == .compact && focused }
+  private var compactWork: Bool {
+    !twoColumns && size.isAccessibilitySize && (focused || height == .compact)
+  }
+  private var largeText: Bool { size >= .xxxLarge }
+  private var expandProjects: Bool {
+    largeText || home.projects.contains(where: { $0.shortName.count > 40 })
+  }
   var motion: Animation? {
     #if DEBUG
       if home.cloud.fixture && CommandLine.arguments.contains("-reduceMotion") { return nil }
@@ -140,14 +179,14 @@ struct Workspace: View {
     Group {
       if writing {
         HStack(spacing: 0) {
-          if width == .regular {
+          if twoColumns {
             NavigationStack { feed }.frame(maxWidth: .infinity)
             Divider()
           }
           Writing(home: home) { writing = false }.frame(maxWidth: .infinity)
         }
         .transition(reduceMotion ? .identity : .opacity)
-      } else if width == .regular {
+      } else if twoColumns {
         NavigationSplitView(columnVisibility: $columns) {
           sidebar
         } detail: {
@@ -156,6 +195,9 @@ struct Workspace: View {
         .navigationSplitViewStyle(.balanced)
       } else {
         NavigationStack { feed }
+          .sheet(isPresented: $work) {
+            workPanel.presentationDetents(size.isAccessibilitySize ? [.large] : [.medium, .large])
+          }
           .sheet(
             isPresented: $menu,
             onDismiss: {
@@ -164,7 +206,7 @@ struct Workspace: View {
             }
           ) {
             NavigationStack { sidebar }
-              .presentationDetents(size.isAccessibilitySize ? [.large] : [.medium, .large])
+              .presentationDetents(expandProjects ? [.large] : [.medium, .large])
               .presentationDragIndicator(.visible)
               .presentationBackground(Color(uiColor: .systemGroupedBackground))
           }
@@ -227,54 +269,64 @@ struct Workspace: View {
       }
     }
     .sheet(isPresented: $project) {
-      NavigationStack {
-        List {
-          Section {
-            TextField(
-              "Repository URL", text: $repo,
-              prompt: Text(verbatim: "https://github.com/owner/repo").foregroundStyle(
-                Color.primary.opacity(0.62))
-            )
-            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-            .accessibilityLabel("Repository URL")
-            let url = repo.trimmingCharacters(in: .whitespacesAndNewlines)
-            Button("Use project") { select(url) }
-              .buttonStyle(ProjectActionStyle()).disabled(!Home.validProject(url))
-              .listRowInsets(EdgeInsets(top: 3, leading: 16, bottom: 3, trailing: 16))
-          } header: {
-            Text("Public GitHub repository").foregroundStyle(Color.primary.opacity(0.72))
-          }
-          if !home.projects.isEmpty {
-            Section {
-              projectRows
-            } header: {
-              projectsTitle
-            }
-            if home.valid {
-              DisclosureGroup {
-                Text(verbatim: home.timeline.project).textSelection(.enabled).font(.footnote)
-              } label: {
-                Text("Selected project URL").foregroundStyle(Color.primary)
-              }
-            }
-          }
-        }
-        .scrollContentBackground(.hidden)
-        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
-        .navigationTitle("Choose project").navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Color(uiColor: .systemGroupedBackground), for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbar {
-          ToolbarItem(placement: .cancellationAction) { Button("Cancel") { project = false } }
-        }
+      if #available(iOS 18, *), twoColumns, largeText {
+        projectPicker.presentationSizing(.page)
+      } else {
+        projectPicker.presentationDetents(
+          expandProjects ? [.large] : [twoColumns ? .height(480) : .medium, .large])
       }
-      .presentationDetents(
-        size.isAccessibilitySize ? [.large] : [width == .regular ? .height(480) : .medium, .large]
-      )
-      .presentationBackground(Color(uiColor: .systemGroupedBackground))
     }
     .sensoryFeedback(.selection, trigger: home.timeline.project)
     .sensoryFeedback(.impact(weight: .light), trigger: sent)
+  }
+
+  private var projectPicker: some View {
+    NavigationStack {
+      List {
+        Section {
+          TextField(
+            "Repository URL", text: $repo,
+            prompt: Text(
+              verbatim: size.isAccessibilitySize ? "URL" : "https://github.com/owner/repo"
+            ).foregroundStyle(
+              Color.primary.opacity(0.72)), axis: .vertical
+          )
+          // The example URL takes one line. A pasted address can wrap.
+          .lineLimit(1...(repo.isEmpty ? 1 : 4)).frame(minHeight: 44)
+          .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+          .accessibilityLabel("Repository URL")
+          let url = repo.trimmingCharacters(in: .whitespacesAndNewlines)
+          Button("Use project") { select(url) }
+            .buttonStyle(ProjectActionStyle()).disabled(!Home.validProject(url))
+            .listRowInsets(EdgeInsets(top: 3, leading: 16, bottom: 3, trailing: 16))
+        } header: {
+          Text("Public GitHub repository").foregroundStyle(Color.primary.opacity(0.72))
+        }
+        if !home.projects.isEmpty {
+          Section {
+            projectRows(expanded: true)
+          } header: {
+            projectsTitle
+          }
+          if home.valid {
+            DisclosureGroup {
+              Text(verbatim: home.timeline.project).textSelection(.enabled).font(.footnote)
+            } label: {
+              Text("Selected project URL").foregroundStyle(Color.primary)
+            }
+          }
+        }
+      }
+      .scrollContentBackground(.hidden)
+      .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+      .navigationTitle("Choose project").navigationBarTitleDisplayMode(.inline)
+      .toolbarBackground(Color(uiColor: .systemGroupedBackground), for: .navigationBar)
+      .toolbarBackground(.visible, for: .navigationBar)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { project = false } }
+      }
+    }
+    .presentationBackground(Color(uiColor: .systemGroupedBackground))
   }
 
   func select(_ url: String) {
@@ -285,27 +337,38 @@ struct Workspace: View {
   }
 
   var projectsTitle: some View {
-    Text("Projects").foregroundStyle(Color.primary.opacity(0.72))
+    Text("Projects").foregroundStyle(Color.primary.opacity(0.84))
   }
 
-  var projectRows: some View {
-    ForEach(home.projects, id: \.self) { item in
+  func projectRows(expanded: Bool) -> some View {
+    let projects = home.projects
+    let names = projects.map(ProjectName.init)
+    return ForEach(projects, id: \.self) { item in
       Button {
         select(item)
       } label: {
         HStack {
           VStack(alignment: .leading, spacing: 2) {
-            let parts = item.shortName.split(separator: "/", maxSplits: 1)
-            if parts.count == 2 {
-              Text(parts[0]).font(.caption).foregroundStyle(Color.primary.opacity(0.72))
-                .lineLimit(1).truncationMode(.middle)
+            let name = ProjectName(item)
+            let compact = name.compact(among: names)
+            if !name.owner.isEmpty {
+              Text(verbatim: expanded ? name.owner : compact.owner)
+                .font(.caption).foregroundStyle(Color.primary.opacity(0.72))
+                .lineLimit(expanded ? nil : 1)
+                .truncationMode(compact.owner.hasPrefix("…") ? .tail : .middle)
             }
-            Text(parts.last.map(String.init) ?? item.shortName)
-              .lineLimit(2).truncationMode(.middle).foregroundStyle(Color.primary)
+            let shortened = compact.repository.hasPrefix("…")
+            Text(verbatim: expanded ? name.repository : compact.repository)
+              .foregroundStyle(Color.primary)
+              .lineLimit(expanded ? nil : shortened && size.isAccessibilitySize ? 1 : 2)
+              .truncationMode(shortened ? .tail : .middle)
           }
+          .multilineTextAlignment(.leading)
+          .fixedSize(horizontal: false, vertical: true)
           Spacer(minLength: 4)
           if item == home.timeline.project {
-            Image(systemName: "checkmark").accessibilityHidden(true)
+            Image(systemName: "checkmark").font(.system(size: 18, weight: .semibold))
+              .accessibilityHidden(true)
           }
         }
       }.accessibilityLabel(item.shortName)
@@ -314,8 +377,9 @@ struct Workspace: View {
   }
 
   @ViewBuilder var workRows: some View {
-    if active.isEmpty { Text("No active runs").foregroundStyle(.secondary) }
-    ForEach(active) { run in
+    let runs = active
+    if runs.isEmpty { Text("No active runs").foregroundStyle(.secondary) }
+    ForEach(runs) { run in
       Button {
         work = false
         menu = false
@@ -338,7 +402,7 @@ struct Workspace: View {
       Section {
         Button("Shared sessions", systemImage: "person.2") { navigate { sessions = true } }
           .labelStyle(AdaptiveSidebarLabelStyle(compact: size.isAccessibilitySize, lines: 2))
-        projectRows
+        projectRows(expanded: false)
         Button("Add project", systemImage: "plus") {
           navigate {
             repo = ""
@@ -349,6 +413,8 @@ struct Workspace: View {
         projectsTitle
       }
     }.tint(.primary)
+      .scrollContentBackground(.hidden)
+      .background(Color(uiColor: .systemBackground).ignoresSafeArea())
       .navigationSplitViewColumnWidth(
         min: 230, ideal: size.isAccessibilitySize ? 318 : 270, max: 380
       )
@@ -356,17 +422,21 @@ struct Workspace: View {
   }
 
   private var topFade: CGFloat {
+    if inlineComposer || shortRecovery || size.needsCompactControls { return 12 }
     if size.isAccessibilitySize { return 28 }
-    return width == .compact ? 18 : 14
+    return twoColumns ? 14 : 18
   }
 
-  var feed: some View {
+  private var transcript: some View {
     ScrollViewReader { reader in
       ScrollView {
-        LazyVStack(spacing: 32 - topFade) {
+        let spacing = shortRecovery && !size.needsCompactControls ? 16 : max(32, turnSpacing)
+        LazyVStack(spacing: spacing - topFade) {
           ForEach(home.timeline.runs) { run in
             Entry(
               run: run,
+              compactProgress: compactWork && run.active,
+              compactPrompt: run.active && narrowRecovery && shortWindow && !shortRecovery,
               review: {
                 focused = false
                 failure = run
@@ -380,9 +450,35 @@ struct Workspace: View {
             .equatable()
             .padding(.top, topFade)  // Keep a History jump below the fade.
           }
-        }.frame(maxWidth: 720).padding(.horizontal, 20).padding(.top, 10)
-          .padding(.bottom)
-          .frame(maxWidth: .infinity)
+        }
+        .frame(maxWidth: 720).padding(.horizontal, size.needsCompactControls ? 14 : 20).padding(
+          .top, 10
+        )
+        .padding(.bottom, compactWork || shortRecovery || narrowRecovery ? 4 : 14)
+        .frame(maxWidth: .infinity)
+        .id(Transcript.end)
+        .onGeometryChange(for: ReadingPosition.self) { content in
+          let viewport = content.bounds(of: .scrollView) ?? .zero
+          let lastOffset = max(0, content.size.height - viewport.height)
+          return ReadingPosition(
+            size: viewport.size, contentHeight: content.size.height,
+            nearEnd: viewport.minY >= lastOffset - 24, pastEnd: viewport.minY > lastOffset + 1,
+            aligned: abs(viewport.minY - lastOffset) <= 1)
+        } action: { next in
+          // Rotation can briefly report a zero-height viewport. Its offset
+          // doesn't describe where the reader was before the keyboard moved.
+          guard next.size.height > 0, next.size.width > 0 else { return }
+          let previous = readingPosition
+          readingPosition = next
+          // A keyboard or toolbar transition can leave a stale offset past
+          // the last row. Correct it, or recover a lost bottom anchor after
+          // reflow. Leave ordinary scrolling and an aligned bottom alone.
+          guard let previous,
+            previous.size != next.size || previous.contentHeight != next.contentHeight,
+            next.pastEnd || (previous.nearEnd && !next.aligned)
+          else { return }
+          reader.scrollTo(Transcript.end, anchor: .bottom)
+        }
       }
       .overlay {
         if home.timeline.runs.isEmpty && !focused {
@@ -415,22 +511,68 @@ struct Workspace: View {
         }
       }
       .onChange(of: home.timeline.runs.last?.id) { _, id in
-        if let id { reader.scrollTo(id, anchor: .bottom) }
+        // Align the full transcript so the last row keeps its bottom padding.
+        if id != nil { reader.scrollTo(Transcript.end, anchor: .bottom) }
       }
     }
-    .safeAreaInset(edge: .bottom, spacing: 0) { composer }
-    .navigationBarTitleDisplayMode(.inline)
-    .toolbarBackground(.hidden, for: .navigationBar)
-    .toolbar {
-      if width != .regular {
-        ToolbarItem(placement: .topBarLeading) {
-          Button("Navigation", systemImage: "line.3.horizontal") {
-            focused = false
-            menu = true
+  }
+
+  // A landscape recovery card leaves too little height for both the
+  // navigation bar and live progress. Keep the menu beside the transcript.
+  private var shortRecovery: Bool {
+    height == .compact && home.timeline.pending != nil
+  }
+
+  private var narrowRecovery: Bool {
+    !twoColumns && size.isAccessibilitySize && home.timeline.pending != nil
+      && home.timeline.runs.contains(where: \.active)
+  }
+
+  private var inlineRecovery: Bool {
+    shortRecovery || (narrowRecovery && shortWindow)
+  }
+
+  private func showMenu() {
+    focused = false
+    menu = true
+  }
+
+  var feed: some View {
+    VStack(spacing: 0) {
+      transcript
+        // Leave room for the active request and its progress above the retry card.
+        .frame(minHeight: narrowRecovery && !shortRecovery ? 184 : nil)
+        .padding(.leading, shortRecovery ? 48 : 0)
+        .overlay(alignment: .topLeading) {
+          if shortRecovery {
+            Button(action: showMenu) {
+              Label("Navigation", systemImage: "line.3.horizontal")
+                .labelStyle(.iconOnly).font(.system(size: 18, weight: .medium))
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+                .background(.thinMaterial, in: .circle)
+            }.padding(.leading, 8).padding(.top, 4)
           }
         }
+      composer.layoutPriority(1)
+    }
+    .navigationBarTitleDisplayMode(.inline)
+    .onGeometryChange(for: Bool.self) { window in
+      // At maximum type, a separate work row leaves too little room for both
+      // requests in an SE-sized or floating window.
+      window.size.height < 620
+    } action: { shortWindow = $0 }
+    .toolbar(inlineComposer || shortRecovery ? .hidden : .automatic, for: .navigationBar)
+    .toolbarBackground(.hidden, for: .navigationBar)
+    .toolbar {
+      if !twoColumns {
+        ToolbarItem(placement: .topBarLeading) {
+          Button("Navigation", systemImage: "line.3.horizontal", action: showMenu)
+        }
       }
-      if focused {
+      if focused && !inlineComposer {
+        if compactWork, let problem = home.problem {
+          ToolbarItem(placement: .topBarTrailing) { problemButton(problem, compact: true) }
+        }
         ToolbarItem(placement: .topBarTrailing) {
           Button("Dismiss keyboard", systemImage: "keyboard.chevron.compact.down") {
             focused = false
@@ -446,27 +588,38 @@ struct Workspace: View {
     }
   }
 
-  var workButton: some View {
+  func workButton(count: Int, compact: Bool = false) -> some View {
     Button {
       focused = false
       work = true
     } label: {
-      HStack(spacing: 7) {
-        if !size.isAccessibilitySize {
+      HStack(spacing: compact ? 5 : largeText ? 12 : 7) {
+        if !size.isAccessibilitySize && !compact {
           Circle().fill(Color.docsAccent).frame(width: 7, height: 7)
         }
-        Text("Active Work").fontWeight(.medium).lineLimit(2).minimumScaleFactor(0.8)
-          .fixedSize(horizontal: false, vertical: true)
-        Text("\(active.count)").foregroundStyle(Color.primary.opacity(0.72))
-        Spacer(minLength: 0)
+        if !compact {
+          Text("Active Work").fontWeight(.medium).lineLimit(1).minimumScaleFactor(0.8)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        Text("\(count)").font(compact || size.needsCompactControls ? .caption2 : .footnote)
+          .monospacedDigit().fixedSize()
+          .foregroundStyle(Color.primary.opacity(0.72))
+        if !compact { Spacer(minLength: 0) }
         Image(systemName: "chevron.up").font(.system(size: 14, weight: .medium))
-      }.font(.subheadline).frame(minHeight: 44).contentShape(Rectangle())
-    }.accessibilityLabel("Active Work, \(active.count)").accessibilityIdentifier("activeWork")
+      }.font(size.controlFont)
+        .padding(.horizontal, compact ? 7 : 0)
+        .frame(minWidth: 44, minHeight: 44)
+        .background {
+          if compact { Capsule().fill(Color.docsAccent.opacity(0.12)) }
+        }
+        .contentShape(Rectangle())
+    }.accessibilityLabel("Active Work, \(count)").accessibilityIdentifier("activeWork")
   }
 
   var workPanel: some View {
     NavigationStack {
       List { workRows }
+        .tint(.primary)
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         .navigationTitle("Active Work").navigationBarTitleDisplayMode(.inline)
@@ -477,88 +630,151 @@ struct Workspace: View {
     .presentationBackground(Color(uiColor: .systemGroupedBackground))
   }
 
+  private func problemButton(_ message: String, compact: Bool) -> some View {
+    Button {
+      if compact { focused = false }
+      Task { await home.refresh() }
+    } label: {
+      if compact {
+        Label(message, systemImage: "exclamationmark.icloud")
+          .labelStyle(.iconOnly).font(.system(size: 22))
+          .frame(width: 44, height: 44).contentShape(Rectangle())
+      } else {
+        Label(message, systemImage: "arrow.clockwise")
+          .font(.footnote).minimumScaleFactor(0.85).frame(minHeight: 44)
+      }
+    }
+    .accessibilityHint("Refresh cloud runs")
+  }
+
   var composer: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      if let problem = home.problem {
-        Button {
-          Task { await home.refresh() }
-        } label: {
-          Label(problem, systemImage: "arrow.clockwise").font(.footnote).frame(minHeight: 44)
-        }.accessibilityHint("Refresh cloud runs")
+    let activeCount = active.count
+    // A pending request replaces the editor. On short screens and at the largest
+    // text sizes, put Active Work beside Retry to leave room for Cancel.
+    let compactFooter =
+      home.timeline.pending != nil
+      ? inlineRecovery && !home.busy
+      : compactWork || (!twoColumns && size.needsCompactControls)
+    let workInFooter = activeCount > 0 && compactFooter && !inlineComposer
+    let layout =
+      inlineComposer
+      ? AnyLayout(HStackLayout(spacing: 14))
+      : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+    return layout {
+      if let problem = home.problem, inlineComposer || !focused || !compactWork {
+        problemButton(problem, compact: inlineComposer)
       }
       // Keep the shortcut out of the way of typing, progress and recovery.
       // The Shared sessions button stays available in navigation.
       if let summary = home.sharedSummary, !focused, home.timeline.pending == nil,
-        active.isEmpty, home.problem == nil
+        activeCount == 0, home.problem == nil
       {
-        Button { sessions = true } label: {
+        Button {
+          sessions = true
+        } label: {
           Label(summary, systemImage: "person.2")
-            .font(.subheadline).multilineTextAlignment(.leading)
+            .font(size.controlFont).multilineTextAlignment(.leading)
             // Match the Active Work row height at large sizes so its replacement
             // cannot cover the cancellation confirmation.
             .lineLimit(size.isAccessibilitySize ? 1 : 2).frame(minHeight: 44)
         }.accessibilityHint("Open shared project")
       }
-      if !active.isEmpty {
-        if width == .regular {
-          workButton.popover(isPresented: $work, arrowEdge: .bottom) {
+      if activeCount > 0 && !workInFooter {
+        if twoColumns {
+          workButton(count: activeCount).popover(isPresented: $work, arrowEdge: .bottom) {
             workPanel.frame(
               width: 360,
-              height: size.isAccessibilitySize ? 420 : min(420, 104 + 92 * CGFloat(active.count)))
+              height: size.isAccessibilitySize ? 420 : min(420, 104 + 92 * CGFloat(activeCount)))
           }
         } else {
-          workButton.sheet(isPresented: $work) {
-            workPanel.presentationDetents(size.isAccessibilitySize ? [.large] : [.medium, .large])
-          }
+          workButton(count: activeCount, compact: inlineComposer)
         }
       }
       if let item = home.timeline.pending {
         // Give the delivery warning and both actions priority in a short window.
-        ViewThatFits(in: .vertical) {
-          VStack(alignment: .leading, spacing: 0) {
-            Text(item.project.shortName).font(.caption.weight(.medium)).foregroundStyle(
-              Color.primary.opacity(0.72)
-            )
-            .lineLimit(1).truncationMode(.middle)
-            Text(item.prompt).lineLimit(size.isAccessibilitySize ? 1 : 3).padding(.vertical, 5)
+        let destination = ProjectName(item.project)
+          .compact(among: home.projects.map(ProjectName.init)).destination
+        let projectName = ProjectTitle(project: item.project, compact: destination)
+          .font(.caption.weight(.medium)).foregroundStyle(Color.primary.opacity(0.72))
+          .accessibilityLabel(item.project.shortName)
+        if shortRecovery {
+          HStack(alignment: .firstTextBaseline, spacing: 16) {
+            projectName
+            Text(item.prompt).font(size.needsCompactControls ? .caption : size.requestFont)
           }
-          Text(item.prompt).font(.subheadline).lineLimit(1)
-            .accessibilityLabel(item.project.shortName + ", " + item.prompt)
+          .lineLimit(1).padding(.top, 8)
+        } else {
+          ViewThatFits(in: .vertical) {
+            VStack(alignment: .leading, spacing: 0) {
+              projectName
+              Text(item.prompt).font(size.requestFont)
+                .lineLimit(size.isAccessibilitySize ? 1 : 3)
+                .padding(.vertical, size.needsCompactControls ? 2 : 5)
+            }
+            Text(item.prompt).font(.subheadline).lineLimit(1)
+              .accessibilityLabel(item.project.shortName + ", " + item.prompt)
+          }
+          .padding(.top, size.needsCompactControls ? 10 : 14)
+          .layoutPriority(-1)
         }
-        .padding(.top, 14)
-        .layoutPriority(-1)
         if home.busy {
           ProgressView("Sending").padding(.vertical)
         } else {
-          Text("Delivery unconfirmed. Retry uses the same request.").font(.footnote)
-            .minimumScaleFactor(0.6)
-            .foregroundStyle(Color.primary.opacity(0.72))
-          ViewThatFits(in: .horizontal) {
-            HStack(spacing: 20) { retryButtons }
-            VStack(alignment: .leading) { retryButtons }
+          Text("Delivery unconfirmed. Retry uses the same request.").font(
+            size.needsCompactControls ? .caption2 : .footnote
+          )
+          .lineLimit(shortRecovery ? 1 : nil)
+          .minimumScaleFactor(0.6)
+          .layoutPriority(workInFooter ? 1 : 0)
+          .foregroundStyle(Color.primary.opacity(0.72))
+          .padding(.vertical, 5)
+          HStack(spacing: 8) {
+            if narrowRecovery && !shortRecovery {
+              retryButtons(compact: true)
+            } else {
+              ViewThatFits(in: .horizontal) {
+                HStack(spacing: size.needsCompactControls ? 10 : 20) { retryButtons() }
+                VStack(alignment: .leading) { retryButtons() }
+              }
+            }
+            if workInFooter {
+              Spacer(minLength: 0)
+              workButton(count: activeCount, compact: true)
+            }
           }
         }
       } else {
         MessageControls(
-          home: home, focused: $focused,
+          home: home, focused: $focused, inline: inlineComposer,
+          destination: ProjectName(home.timeline.project)
+            .compact(among: home.projects.map(ProjectName.init)).destination,
           chooseProject: {
             focused = false
             repo = ""
             project = true
-          }, submit: submit)
+          }, submit: submit
+        ) {
+          if workInFooter { workButton(count: activeCount, compact: true) }
+        }
+        .padding(.top, activeCount > 0 && !inlineComposer && !workInFooter ? size.editorSpacing : 0)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(.leading, 17).padding(.trailing, 12).padding(.bottom, 6)
-    .background(Color(uiColor: .systemBackground), in: .rect(cornerRadius: 24))
+    .padding(.leading, 17).padding(.trailing, 12)
+    .padding(.top, largeText && activeCount > 0 && !inlineComposer && !inlineRecovery ? 8 : 0)
+    .padding(.bottom, inlineComposer ? 4 : 6)
+    // Shadow the card alone. Shadows on its labels reduce text contrast.
+    .background {
+      RoundedRectangle(cornerRadius: 24).fill(Color(uiColor: .systemBackground))
+        .shadow(color: .black.opacity(0.05), radius: 9, y: 3)
+    }
     .overlay {
       RoundedRectangle(cornerRadius: 24).stroke(
         .primary.opacity(focused ? 0.28 : 0.14), lineWidth: 1)
     }
-    .shadow(color: .black.opacity(0.05), radius: 9, y: 3)
     .animation(motion, value: focused)
-    .animation(motion, value: active.count)
-    .onChange(of: active.isEmpty) { _, empty in if empty { work = false } }
+    .animation(motion, value: activeCount)
+    .onChange(of: activeCount == 0) { _, empty in if empty { work = false } }
     .frame(maxWidth: 720).padding(.horizontal, 14).padding(.vertical, 8)
     .frame(maxWidth: .infinity).background(Color(uiColor: .systemBackground))
     .overlay(alignment: .top) {
@@ -569,18 +785,24 @@ struct Workspace: View {
     }
   }
 
-  @ViewBuilder var retryButtons: some View {
+  @ViewBuilder func retryButtons(compact: Bool = false) -> some View {
     Button(action: submit) {
-      Text("Retry submission").lineLimit(2).fixedSize(horizontal: false, vertical: true)
+      Text(compact ? "Retry" : "Retry submission")
+        .font(size.needsCompactControls ? .caption2 : .body).lineLimit(compact ? 1 : 2)
+        .minimumScaleFactor(compact ? 0.7 : 1)
+        .accessibilityLabel("Retry submission")
+        .fixedSize(horizontal: false, vertical: true)
         .foregroundStyle(scheme == .dark ? Color.black : Color.white)
     }
     .buttonStyle(.borderedProminent).tint(.docsAccent)
     .buttonBorderShape(size.isAccessibilitySize ? .roundedRectangle(radius: 18) : .capsule)
-    .controlSize(.large)
+    .controlSize(size.needsCompactControls ? .regular : .large)
     Button {
       dismissPending = true
     } label: {
-      Text("Dismiss").foregroundStyle(Color.primary.opacity(0.72))
+      Text("Dismiss").font(size.needsCompactControls ? .caption2 : .body)
+        .lineLimit(1).minimumScaleFactor(0.75)
+        .foregroundStyle(Color.primary.opacity(0.72))
         .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
     }
     .confirmationDialog(
@@ -611,68 +833,128 @@ struct Workspace: View {
   }
 }
 
-private struct MessageControls: View {
+private struct ProjectTitle: View {
+  let project: String
+  let compact: String
+
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      Text(project.shortName).lineLimit(1).fixedSize()
+      Text(verbatim: compact).lineLimit(1)
+        .truncationMode(compact.hasPrefix("…") ? .tail : .middle)
+    }
+  }
+}
+
+private struct MessageField: View {
   let home: Home
   @FocusState.Binding var focused: Bool
+  let inline: Bool
+  let valid: Bool
+  @Environment(\.horizontalSizeClass) private var width
+  @Environment(\.dynamicTypeSize) var size
+
+  private var visibleLines: Int {
+    if inline { return 1 }
+    if size.isAccessibilitySize { return 2 }
+    if width == .compact && size == .xxxLarge { return 4 }
+    return 5
+  }
+
+  var body: some View {
+    let placeholder = size.isAccessibilitySize ? "Message" : "Message Home"
+    TextField(
+      placeholder,
+      text: Binding(
+        get: { home.message },
+        set: { home.edit(.message, text: $0) }
+      ), prompt: Text(placeholder).foregroundStyle(Color.primary.opacity(0.6)), axis: .vertical
+    )
+    .lineLimit(1...visibleLines).focused($focused)
+    .frame(minHeight: 44).padding(.top, inline || size.needsCompactControls ? 0 : 5)
+    .accessibilityLabel("Message Home")
+    .accessibilityIdentifier("composer").accessibilityHint(
+      valid
+        ? "Cloud run in " + home.timeline.project.shortName
+        : "Choose a project before sending"
+    )
+  }
+}
+
+private struct MessageControls<Work: View>: View {
+  let home: Home
+  @FocusState.Binding var focused: Bool
+  let inline: Bool
+  let destination: String
   let chooseProject: () -> Void
   let submit: () -> Void
+  @ViewBuilder let work: () -> Work
   @Environment(\.dynamicTypeSize) var size
 
   var body: some View {
-    VStack(spacing: 0) {
-      TextField(
-        size.isAccessibilitySize ? "Message" : "Message Home",
-        text: Binding(
-          get: { home.message },
-          set: { home.edit(.message, text: $0) }
-        ), axis: .vertical
-      )
-      .lineLimit(1...(size.isAccessibilitySize ? 2 : 5)).focused($focused)
-      .frame(minHeight: 44).padding(.top, 5).accessibilityLabel("Message Home")
-      .accessibilityIdentifier("composer").accessibilityHint(
-        home.valid
-          ? "Cloud run in " + home.timeline.project.shortName
-          : "Choose a project before sending"
-      )
+    // Keep the editor mounted across rotation and focus changes.
+    let valid = home.valid
+    let layout =
+      inline
+      ? AnyLayout(HStackLayout(spacing: 12))
+      : AnyLayout(VStackLayout(spacing: size.editorSpacing))
+    layout {
+      MessageField(home: home, focused: $focused, inline: inline, valid: valid)
       HStack(spacing: 8) {
+        work()
         Button {
           chooseProject()
         } label: {
           HStack(spacing: 5) {
-            if home.valid {
-              ViewThatFits(in: .horizontal) {
-                Text(home.timeline.project.shortName).lineLimit(1).fixedSize()
-                Text(
-                  home.timeline.project.split(separator: "/").last.map(String.init)
-                    ?? home.timeline.project
-                )
-                .lineLimit(1).truncationMode(.middle)
-              }
+            if valid {
+              ProjectTitle(project: home.timeline.project, compact: destination)
             } else {
               Text("Choose project").lineLimit(2)
             }
             Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
-          }.font(.subheadline).foregroundStyle(.primary.opacity(0.7)).frame(minHeight: 44)
-        }.accessibilityLabel(home.valid ? home.timeline.project.shortName : "Choose project")
+          }.font(inline && !size.needsCompactControls ? .footnote : size.controlFont)
+            .foregroundStyle(.primary.opacity(0.7)).frame(minHeight: 44)
+        }.accessibilityLabel(valid ? home.timeline.project.shortName : "Choose project")
           .accessibilityHint("Choose a public GitHub repository").accessibilityIdentifier(
-            "projectPicker")
-        Spacer(minLength: 0)
-        Button(
-          home.valid ? "Send cloud run" : "Choose project before sending",
-          systemImage: home.valid ? "arrow.up.circle.fill" : "plus.circle.fill"
-        ) {
-          if home.valid {
-            submit()
-          } else {
-            chooseProject()
+            "projectPicker"
+          )
+          .frame(
+            minWidth: inline && size.isAccessibilitySize ? 176 : nil,
+            maxWidth: inline ? 190 : nil)
+        if inline {
+          Button {
+            focused = false
+          } label: {
+            Label("Dismiss keyboard", systemImage: "keyboard.chevron.compact.down")
+              .labelStyle(.iconOnly).font(.system(size: 19))
+              .frame(width: 44, height: 44).contentShape(Rectangle())
           }
+        } else {
+          Spacer(minLength: 0)
         }
-        .labelStyle(.iconOnly).font(.system(size: 34)).frame(width: 44, height: 44).tint(
-          .docsAccent
-        )
-        .disabled(home.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        SendButton(home: home, valid: valid, action: valid ? submit : chooseProject)
       }
     }
+  }
+}
+
+// Keep keystroke updates inside the field and send button.
+private struct SendButton: View {
+  let home: Home
+  let valid: Bool
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      Label(
+        valid ? "Send cloud run" : "Choose project before sending",
+        systemImage: valid ? "arrow.up.circle.fill" : "plus.circle.fill"
+      )
+      .labelStyle(.iconOnly).font(.system(size: 34))
+      .frame(width: 44, height: 44).contentShape(Rectangle())
+    }
+    .tint(.docsAccent)
+    .disabled(home.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
   }
 }
 
@@ -719,7 +1001,7 @@ private struct ProjectActionStyle: ButtonStyle {
 
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
-      .foregroundStyle(enabled ? Color.docsAccent : Color.primary.opacity(0.65))
+      .foregroundStyle(enabled ? Color.docsAccent : Color.primary.opacity(0.78))
       .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
       .contentShape(Rectangle())
       .opacity(configuration.isPressed ? 0.6 : 1)
@@ -774,26 +1056,70 @@ struct RunDetails: View {
 }
 
 private struct Entry: View, Equatable {
+  @Environment(\.verticalSizeClass) private var height
   let run: Run
+  @Environment(\.dynamicTypeSize) private var size
+  let compactProgress: Bool
+  let compactPrompt: Bool
   let review: () -> Void
   let cancel: () -> Void
 
   // The actions always target this run in the owning workspace. Rebuilding
   // the tray or updating a different run leaves this reply unchanged.
-  static func == (lhs: Self, rhs: Self) -> Bool { lhs.run == rhs.run }
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.run == rhs.run && lhs.compactProgress == rhs.compactProgress
+      && lhs.compactPrompt == rhs.compactPrompt
+  }
+
+  private func prompt(_ font: Font, compact: Bool) -> some View {
+    let inset: CGFloat = size.needsCompactControls ? 10 : 12
+    return Text(run.prompt).font(font)
+      .padding(.horizontal, inset)
+      .padding(.vertical, compact ? 7 : inset)
+      .background(Color.docsAccent.opacity(0.12), in: .rect(cornerRadius: 16))
+  }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      Text(run.prompt).padding(12).background(
-        Color.docsAccent.opacity(0.12), in: .rect(cornerRadius: 16)
-      )
-      .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 28)
+    let compact = height == .compact && !size.needsCompactControls
+    let promptFont: Font = size.needsCompactControls ? .callout : .body
+    VStack(alignment: .leading, spacing: compact || compactPrompt ? 8 : 14) {
+      Group {
+        if compactPrompt {
+          // Keep a single line at its preferred size. When the active request
+          // wraps above a retry card, use the smaller style without truncating.
+          ViewThatFits(in: .horizontal) {
+            prompt(promptFont, compact: false).padding(.bottom, 6)
+            prompt(.caption2, compact: true)
+          }
+        } else {
+          prompt(promptFont, compact: compact)
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .trailing)
+      .padding(.leading, size.needsCompactControls ? 0 : 28)
       .textSelection(.enabled)
 
       if run.active {
         ViewThatFits(in: .horizontal) {
-          HStack(spacing: 12) { liveStatus }
-          VStack(alignment: .leading, spacing: 4) { liveStatus }
+          HStack(spacing: compactProgress ? 8 : 12) { liveStatus }
+            .font(compactProgress ? .footnote : .body)
+          if compactProgress {
+            HStack(spacing: 8) {
+              progress.font(.caption).lineLimit(2).minimumScaleFactor(0.85)
+              Button(action: cancel) {
+                Label("Cancel", systemImage: "stop.circle")
+                  .labelStyle(.iconOnly).font(.system(size: 32))
+                  .frame(width: 44, height: 44).contentShape(Rectangle())
+              }.accessibilityHint(run.prompt)
+            }
+          } else if size.needsCompactControls {
+            HStack(spacing: 10) {
+              progress.font(.caption2).lineLimit(2).minimumScaleFactor(0.88)
+              cancelButton.font(.caption2)
+            }
+          } else {
+            VStack(alignment: .leading, spacing: 4) { liveStatus }
+          }
         }
       } else if let reason = run.failure {
         Button(action: review) {
@@ -810,15 +1136,26 @@ private struct Entry: View, Equatable {
     }
   }
 
-  @ViewBuilder private var liveStatus: some View {
+  private var progress: some View {
     let message = run.progress.isEmpty ? run.status.capitalized : run.progress
-    Text(message).foregroundStyle(.primary.opacity(0.7)).frame(
+    let visible =
+      compactProgress || size.needsCompactControls
+      ? message.split(separator: "\n").last.map(String.init) ?? message : message
+    return Text(visible).foregroundStyle(.primary.opacity(0.7)).frame(
       maxWidth: .infinity, alignment: .leading
     )
     .accessibilityLabel("Cloud progress for " + run.project.shortName + ", " + message)
     .accessibilityAddTraits(.updatesFrequently)
+  }
+
+  @ViewBuilder private var liveStatus: some View {
+    progress
+    cancelButton.font(.subheadline)
+  }
+
+  private var cancelButton: some View {
     Button(action: cancel) {
-      Text("Cancel").font(.subheadline)
+      Text("Cancel")
         .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
     }
     .accessibilityHint(run.prompt).fixedSize(horizontal: true, vertical: false)

@@ -32,10 +32,19 @@ targets:
   MewTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [MewTests, Mew/Timeline.swift, Mew/TimelineStore.swift, Mew/Markdown.swift]
+    sources:
+      - MewTests
+      - Mew/Timeline.swift
+      - Mew/TimelineStore.swift
+      - Mew/Markdown.swift
+      - Mew/Cloud.swift
+      - Mew/Fixture.swift
+      - Mew/Home.swift
+      - Mew/SharedSessions.swift
     settings:
       GENERATE_INFOPLIST_FILE: YES
       PRODUCT_BUNDLE_IDENTIFIER: dev.nuanced.mew.ios.tests
+      SWIFT_ENABLE_BARE_SLASH_REGEX: YES
   MewUITests:
     type: bundle.ui-testing
     platform: iOS

@@ -8,6 +8,8 @@ Sign in, open Nuanced in the browser and approve only the matching code. Return 
 
 Switching projects changes the destination and restores that project’s draft. A message typed before choosing a first project stays in the composer. Home combines the local transcript and account-visible runs. Use Active Work to jump to a running task, cancel in the transcript, or pull down to refresh. Foreground polling resumes when you return. If submission is uncertain, check Home and retry with the saved request ID. Dismiss and Return to draft preserve the prompt and forget the request ID. Check for an existing run before sending the draft as a new request.
 
+Tap the destination in the composer to see the full owner and repository. For similar names, the compact labels emphasize the part that differs. VoiceOver reads the full destination. In iPhone landscape, the keyboard controls move into the composer while you type. The compact count opens Active Work. While space is tight, tap the cloud warning to retry a refresh. History always has the full progress log.
+
 Open History for a run’s project, status, identifier and progress. Completed replies start with the answer. On failure, Review request opens the details and lets you prepare the prompt as a draft. If you already have a draft for that project, the action explicitly appends to it. Sending is always a separate action.
 
 The bearer token lives in device-only Keychain storage. A protected local timeline and its draft files are excluded from backup. Each edit queues an atomic write of just the changed field off the UI thread. Pending writes for that field can coalesce. After a full save, an older draft cannot supersede the new timeline. A hard stop before a queued write finishes can still lose that edit. Sign out in Settings clears this session locally. There is no local agent, desktop profile access, worktree management, automation, cloud steering, shared thread context or background progress notification.
@@ -16,7 +18,7 @@ The bearer token lives in device-only Keychain storage. A protected local timeli
 
 Open Shared sessions from navigation to choose a Docs project on a compatible server. Members can open available sessions and owners can create them. Home stays private. The session view uses the bundled web interface and the native cloud client. Messages go to people by default. Asking an agent can share recent session messages with a cloud worker and incur usage.
 
-The shared project shortcut appears above an idle Home composer. It yields to the keyboard, active runs and delivery or connection issues. The Shared sessions button stays available in navigation. Home drafts and pending requests persist locally. A shared session's unsent text and retry ID last only while its view is open.
+The shared project shortcut appears above an idle Home composer. It yields to the keyboard, active runs and delivery or connection issues. The Shared sessions button stays available in navigation. Unsent session text and unconfirmed requests are saved in protected local storage for that account and conversation. Reopening a session never sends them. Check history before retrying. If the original agent destination can no longer be confirmed, keep the draft and choose the recipient again.
 
 ## Documents
 
@@ -28,7 +30,9 @@ Document options opens Files or exports a copy. Keep draft retains one local wor
 
 In Debug only, launch with both `-fixture -exercise` on a disposable simulator. This resets only the fixture session, intercepts constructed requests before transport and tests simulated pairing, history, timeout, restore, reconnect, retry, progress and cancellation. Check Library/Caches/exercise.txt in the app data container on a fresh install. Relaunch with `-fixture -keyboard` to check persistence and composer focus. These checks cannot establish hosted API availability or browser approval.
 
-Run the shared Mew scheme’s tests on disposable iPhone and iPad simulators. Unit tests cover persistence, upgrade compatibility, stale drafts and Markdown transformations. UI tests use a separate fixture Keychain entry and exercise first use, interruption during an uncertain send, recovery, retry, Active Work, cancellation, failure details, History, projects, document editing and drafts, Settings and keyboard input. The large-text case uses a long project name, injects a dark appearance and the first accessibility text size, disables custom animations and audits accessibility descriptions and traits. Physical haptics and spoken VoiceOver require separate review.
+Run the shared Mew scheme’s tests on disposable iPhone and iPad simulators. Unit tests cover persistence, upgrade compatibility, stale drafts, Markdown transformations, project labels, run states, session response codes and CryptoKit verification of UTF-8 snapshots.
+
+UI tests use a separate fixture Keychain entry and exercise first use, interrupted submission, recovery, retry, Active Work, cancellation, failure details, History, projects, shared session recovery after relaunch, document editing and drafts, Settings, keyboard input and rotation. The suite audits Home for contrast, hit regions, accessibility descriptions and traits. The large-text cases inject a dark appearance and the first and largest accessibility text sizes. They cover a long project name, reduced motion and the return of the shared project shortcut after cancellation. Physical haptics and spoken VoiceOver require separate review.
 
 For a compile-only device check, run the following from this directory.
 

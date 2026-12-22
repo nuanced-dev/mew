@@ -1,5 +1,42 @@
 import Foundation
 
+struct ProjectName: Equatable {
+  let owner: String
+  let repository: String
+
+  init(_ url: String) {
+    let parts = url.split(separator: "/")
+    owner = parts.dropLast().last.map(String.init) ?? ""
+    repository = parts.last.map(String.init) ?? ""
+  }
+
+  // The picker and accessibility label always show the full name. When space
+  // runs out, put the distinguishing part before the truncation point.
+  func compact(among projects: [ProjectName]) -> (
+    owner: String, repository: String, destination: String
+  ) {
+    let others = projects.filter { $0 != self }
+    let forks = others.filter { $0.repository == repository }
+    let user = distinctPart(owner, among: forks.map(\.owner))
+    let repo = distinctPart(repository, among: others.map(\.repository))
+    return (user, repo, forks.isEmpty ? repo : user + "/" + repo)
+  }
+
+  private func distinctPart(_ name: String, among others: [String]) -> String {
+    let shared =
+      others.lazy.filter { $0 != name }.map { name.commonPrefix(with: $0).count }.max() ?? 0
+    guard shared >= 5, shared < name.count else { return name }
+    let head = name.prefix(shared)
+    let start = head.suffix(3).lastIndex(where: { "-_.".contains($0) })
+    let index = start.map { name.index(after: $0) } ?? head.endIndex
+    let tail = name[index...]
+    // Two different groups of projects may have the same distinguishing suffix.
+    // Keep the original prefix in that case (e.g. coast-east and alpine-east).
+    if others.contains(where: { $0 != name && $0.hasSuffix(tail) }) { return name }
+    return "…" + tail
+  }
+}
+
 struct Submission: Codable {
   var project: String
   var prompt: String
@@ -13,21 +50,29 @@ struct Run: Identifiable, Codable, Equatable {
   var status = "Connecting"
   var progress = ""
   var result = ""
-  var failure: String? {
+
+  private enum State: Equatable {
+    case active, completed, cancelled
+    case failed(String)
+  }
+
+  private var state: State {
     switch status.lowercased() {
-    case "timed_out": return "Run timed out"
-    case "expired": return "Run expired"
-    case "failed", "error": return "Run failed"
-    default: return nil
+    case "timed_out": return .failed("Run timed out")
+    case "expired": return .failed("Run expired")
+    case "failed", "error": return .failed("Run failed")
+    case "cancelled", "canceled": return .cancelled
+    case "completed", "complete", "succeeded", "success", "done": return .completed
+    default: return .active
     }
   }
 
-  var cancelled: Bool { ["cancelled", "canceled"].contains(status.lowercased()) }
-
-  var active: Bool {
-    failure == nil && !cancelled
-      && !["completed", "complete", "succeeded", "success", "done"].contains(status.lowercased())
+  var failure: String? {
+    if case .failed(let reason) = state { return reason }
+    return nil
   }
+  var cancelled: Bool { state == .cancelled }
+  var active: Bool { state == .active }
 
   // Repeated polls often return the same snapshot. Publish a change only
   // when there is new content to display and persist.

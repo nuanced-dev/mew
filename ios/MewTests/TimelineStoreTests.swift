@@ -1,7 +1,47 @@
 import XCTest
 
+final class ProjectNameTests: XCTestCase {
+  func testCompactDestinationsDistinguishForksAndCommonRepositoryPrefixes() {
+    let base = "https://github.com/"
+    let field = ProjectName(base + "research/field-observations-spring-pacific")
+    let winter = ProjectName(base + "research/field-observations-winter-pacific")
+    let repositories = [field, winter]
+    XCTAssertEqual(field.compact(among: [field]).destination, field.repository)
+    XCTAssertEqual(field.compact(among: repositories).destination, "…spring-pacific")
+    XCTAssertEqual(winter.compact(among: repositories).destination, "…winter-pacific")
+
+    let forks = [
+      "research-east/weather", "research-west/weather", "research-east/climate",
+      "research-west/climate",
+    ].map { ProjectName(base + $0) }
+    XCTAssertEqual(forks[0].compact(among: forks).destination, "…east/weather")
+    XCTAssertEqual(forks[1].compact(among: forks).destination, "…west/weather")
+    XCTAssertEqual(Set(forks.map { $0.compact(among: forks).destination }).count, forks.count)
+
+    let groups = ["coast-east", "coast-west", "alpine-east", "alpine-west"].map {
+      ProjectName(base + "research/" + $0)
+    }
+    XCTAssertEqual(Set(groups.map { $0.compact(among: groups).destination }).count, groups.count)
+  }
+}
+
 final class RunUpdateTests: XCTestCase {
   private let run = Run(id: "1", project: "A", prompt: "Read", status: "running")
+
+  func testAllTerminalSpellingsLeaveActiveWork() {
+    for status in [
+      "Completed", "complete", "succeeded", "success", "done", "Cancelled", "canceled",
+      "timed_out", "expired", "failed", "error",
+    ] {
+      var item = run
+      item.status = status
+      XCTAssertFalse(item.active, status)
+      XCTAssertEqual(item.cancelled, ["Cancelled", "canceled"].contains(status), status)
+      XCTAssertEqual(
+        item.failure != nil, ["timed_out", "expired", "failed", "error"].contains(status), status)
+    }
+    XCTAssertTrue(run.active)
+  }
 
   func testIdenticalPollIsIgnoredButNewProgressAndCancellationArrive() throws {
     XCTAssertNil(try run.update(status: "running", events: [], result: nil))
