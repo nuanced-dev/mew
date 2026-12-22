@@ -160,6 +160,25 @@ async function checkCommentTargets() {
     await editor().getByRole('dialog',{name,exact:true}).waitFor()
   }
   await marker(extra).click()
+  for (const colorScheme of ['light','dark']) {
+    await page.emulateMedia({colorScheme,forcedColors:'active'})
+    for (const name of [suggestion,extra]) {
+      const visible = await marker(name).evaluate(button => {
+        const mark = getComputedStyle(button,'::after')
+        return mark.borderTopStyle === 'solid' && parseFloat(mark.borderTopWidth) > 0 &&
+          mark.borderTopColor !== getComputedStyle(button).backgroundColor
+      })
+      assert(visible, name+' needs a visible marker in forced colors')
+    }
+  }
+  await marker(suggestion).press('Enter')
+  await replyInput().focus()
+  assert(await replyInput().evaluate(input => {
+    const field = getComputedStyle(input)
+    return field.borderTopWidth === '0px' && getComputedStyle(input.parentElement).outlineStyle === 'solid'
+  }))
+  await marker(suggestion).click()
+  await page.emulateMedia({colorScheme:'dark',forcedColors:'none'})
 }
 async function checkStale() {
   // Keep the original quote at the same apparent position, but change which
@@ -317,7 +336,7 @@ async function run() {
   console.log(JSON.stringify({ revision:require(path.join(app,'package.json')).revision,
     hosts:hosts.size, browsers:browsers.size, isolatedStorage:true, restored:['comment','suggestion reply'],
     storageFailureRecovered:true, explicitRetries:['pointer','keyboard'],
-    staleAcceptBlocked:true, keyboardReject:true, distinctCommentTargets:true, crlfPreserved:true,
+    staleAcceptBlocked:true, keyboardReject:true, distinctCommentTargets:true, forcedColorMarkers:true, crlfPreserved:true,
     reducedMotion:true, readingSizes:[12,13,17],
     exactOccurrence:6, total:11, signOutCleared:true, errors }))
 }

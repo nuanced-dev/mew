@@ -231,7 +231,7 @@ aside:has(#Writing:not([hidden])) {background:var(--surface-app)}
 #workspace #days input{width:auto}
 #workspace #days label{display:grid;justify-items:center}
 #workspace .tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-#workspace aside :is(input:not([type=checkbox]),select,textarea){background:var(--panel);border-radius:8px;
+#workspace aside :is(input:not([type=checkbox]),select,textarea):not(:where(#fileEditor *)){background:var(--panel);border-radius:8px;
  border:1px solid var(--line);padding:7px 10px;color:var(--strong);line-height:1.4;font-size:13px}
 #workspace aside :is(.secondary,#Settings button,#newJob,#dismissJob){color:var(--strong);background:var(--bg);
  padding:6px 10px;font-size:12px;line-height:16px;min-height:30px;border:1px solid var(--line);border-radius:8px}
@@ -419,6 +419,17 @@ body[data-size=Compact] #fileEditor .cm-content{font-size:13px}
 }
 @media (forced-colors:active) {
   #homeView :is(.composer-question,.mew-artifact,.message-copy-button):focus-visible {outline-color:Highlight}
+  /* Forced colors remove the marker fill and ring. Use a solid dot for an
+     edit and a hollow one for a comment, keeping the full hit areas. */
+  #fileEditor .sg-dot-row>.sg-dot::after{
+    content:"";position:absolute;inset:0;border:2px solid ButtonText;border-radius:50%;pointer-events:none
+  }
+  #fileEditor .sg-dot-row>.sg-dot.has-edit::after{border-width:4px}
+  #fileEditor .sg-dot-row>.sg-dot:is(:focus-visible,.is-open){outline:2px solid Highlight;outline-offset:1px}
+  #fileEditor :is(.sg-ins,.sg-edit:not(.is-rejected,.is-superseded) .sg-edit-preview ins){
+    text-decoration:underline solid currentColor;text-underline-offset:2px
+  }
+  #fileEditor .sg-reply:focus-within{outline:2px solid Highlight;outline-offset:1px}
 }
 /* Keep the next title in the accessible name when only a glyph would fit.
    A pending action takes priority over the title at compact widths. */
