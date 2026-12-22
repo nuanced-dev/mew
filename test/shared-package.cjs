@@ -73,7 +73,7 @@ function inspect(report) {
   if (!localOnly && !verificationOnly) {
     assert.equal(pkg.version, require('../package.json').version)
     assert.equal(pkg.version, require('../package-lock.json').packages[''].version)
-    assert(require('../release.cjs').newer(pkg.version, '0.1.1'))
+    assert(require('../release.cjs').newer(pkg.version, '0.1.2'))
     assert.equal(pkg.rendererGeneration, 1)
   }
   assert.equal(pkg.componentRevision, pin.revision)
@@ -83,6 +83,12 @@ function inspect(report) {
   const files = inventory(app, ['runtime-files.json'])
   assert.deepEqual(files, json(app, 'runtime-files.json'))
   assert.equal(sha(read(app, 'runtime-files.json')), report.runtimeSha256)
+  for (const name of ['loopback.cjs', 'ui/review-project.js', 'ui/review.js', 'ui/review.css'])
+    assert.equal(Object.hasOwn(files, name), localOnly, name)
+  for (const name of ['local.cjs', 'cloud.cjs', 'main.cjs', 'preferences.cjs'])
+    assert.equal(files[name], sha(read(root, name)), name)
+  for (const name of ['sessions.js', 'sessions.css', 'run-review.js', 'run-review.css'])
+    assert.equal(files['ui/' + name], sha(read(root, 'shared', name)), name)
   const receipt = json(app, 'components.json')
   assert.deepEqual(receipt.package, pin)
   assert(componentSource(receipt, pin.revision))
@@ -121,10 +127,11 @@ function inspect(report) {
   }
 }
 
-function launch(app, temp, failure) {
+function launch(app, temp, failure, extra = []) {
   const home = fs.mkdtempSync(path.join(temp, 'profile-'))
   const args = [
     '--verify-shared',
+    ...extra,
     '--noerrdialogs',
     '--disable-gpu',
     '--disable-background-networking',
@@ -158,6 +165,10 @@ function launch(app, temp, failure) {
     'noFallback',
     'nonce',
     'host',
+    'sessions',
+    'sessionDirectory',
+    'sessionReview',
+    'releaseAssets',
     'packaged',
     'hidden',
     'disposable',
@@ -172,6 +183,7 @@ function launch(app, temp, failure) {
 
 function exercise(second, temp, actual) {
   const startup = launch(bundle, temp)
+  if (!localOnly) launch(second, temp, /require a local build/, ['--local-sessions'])
   const ui = path.join(second, 'Contents/Resources/app/ui')
   const script = path.join(ui, 'components.js')
   const bytes = read(script)
@@ -184,7 +196,13 @@ function exercise(second, temp, actual) {
   fs.renameSync(path.join(temp, 'components.css'), css)
   assert.deepEqual(contents(second), actual)
   assert.deepEqual(launch(second, temp), startup)
-  return { startup, changedScriptRejected: true, missingStylesRejected: true, restored: true }
+  return {
+    startup,
+    localFlagRejected: !localOnly,
+    changedScriptRejected: true,
+    missingStylesRejected: true,
+    restored: true
+  }
 }
 
 async function checkUpdate(temp, report) {

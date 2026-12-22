@@ -185,7 +185,10 @@ else app.whenReady().then(async () => {
         return { value: await agent.invoke(action, args) }
       return { value: await api(action, args) }
     } catch (e) {
-      return { error: true, status: Number(e.status) || undefined }
+      return {
+        error: true, status: Number(e.status) || undefined,
+        ...(action === 'session' && e.unsupported === true && { unsupported: true })
+      }
     }
   })
   app.on('before-quit', () => {

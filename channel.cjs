@@ -198,6 +198,8 @@ async function verifyArchive(file, data) {
   const inventory = await read(application + 'runtime-files.json', 1024 * 1024)
   check(digest(inventory) === data.runtimeSha256, 'inventory mismatch')
   const files = JSON.parse(inventory)
+  for (const file of ['loopback.cjs', 'ui/review-project.js', 'ui/review.js', 'ui/review.css'])
+    check(!Object.hasOwn(files, file), 'development asset in release')
   for (const [name, type] of entries)
     if (name.startsWith(application) && type !== 'd') {
       const relative = name.slice(application.length)
@@ -240,6 +242,10 @@ async function verifyArchive(file, data) {
   check(
     page.includes('<script type="module" src="components.js"></script>') &&
       page.includes('<link rel="stylesheet" href="components.css">') &&
+      page.includes('<script defer src="sessions.js"></script>') &&
+      page.includes('<link rel="stylesheet" href="sessions.css">') &&
+      page.includes('<script defer src="run-review.js"></script>') &&
+      page.includes('<link rel="stylesheet" href="run-review.css">') &&
       !/id="(?:composer|prompt|feed|messages)"/.test(page),
     'wrong renderer entry'
   )
@@ -275,6 +281,10 @@ async function verifyArchive(file, data) {
     'ui/style.css',
     'ui/drafts.js',
     'ui/threads.js',
+    'ui/sessions.js',
+    'ui/sessions.css',
+    'ui/run-review.js',
+    'ui/run-review.css',
     'ui/panels.js',
     'notices/ui-LICENSE',
     'notices/THIRD_PARTY_NOTICES.md',

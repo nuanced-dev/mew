@@ -14,7 +14,11 @@ const candidateVersion =
   process.env.MEW_RELEASE_VERSION ?? process.env.MEW_LOCAL_VERSION ?? process.env.MEW_VERIFICATION_VERSION
 const destination = release ? 'out/Mew-darwin-arm64' : localOnly ? 'out/local-mac' : 'out/shared-mac'
 const host = ['boot.cjs', 'runtime.cjs']
-const renderer = ['index.html', 'style.css', 'drafts.js', 'host.js', 'panels.js', 'threads.js', 'sessions.js', 'sessions.css', 'review-project.js', 'review.js', 'review.css']
+const renderer = [
+  'index.html', 'style.css', 'drafts.js', 'host.js', 'panels.js', 'threads.js',
+  'sessions.js', 'sessions.css', 'run-review.js', 'run-review.css'
+]
+const examples = ['review-project.js', 'review.js', 'review.css']
 const common = [
   'LICENSE',
   'main.cjs',
@@ -59,7 +63,7 @@ function checkSource(revision) {
     if (!read(revision, name).equals(fs.readFileSync(path.join(root, name))))
       throw Error('Use committed packaging tools')
   }
-  const expected = [...host, ...renderer, 'components.jsx', 'loopback.cjs'].map(f => 'shared/' + f).sort()
+  const expected = [...host, ...renderer, ...examples, 'components.jsx', 'loopback.cjs'].map(f => 'shared/' + f).sort()
   const actual = git('ls-tree', '-r', '--name-only', '-z', revision, 'shared')
     .toString()
     .split('\0')
@@ -74,7 +78,8 @@ function payload(resources, dir, stage, revision, version) {
   fs.mkdirSync(path.join(app, 'ui'))
   for (const name of common) write(path.join(app, name), read(revision, name))
   for (const name of localOnly ? [...host, 'loopback.cjs'] : host) write(path.join(app, name), read(revision, 'shared/' + name))
-  for (const name of renderer) write(path.join(app, 'ui', name), read(revision, 'shared/' + name))
+  for (const name of localOnly ? [...renderer, ...examples] : renderer)
+    write(path.join(app, 'ui', name), read(revision, 'shared/' + name))
   const {
     name,
     productName,

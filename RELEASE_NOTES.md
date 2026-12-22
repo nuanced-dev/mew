@@ -1,8 +1,12 @@
 # Mew release notes
 
-## v0.1.2 - 2026-12-22
+## v0.1.3 - 2026-12-22
 
-- Open Shared sessions from Projects with a compatible server. Talk to people by default, choose an agent explicitly and inspect worker receipts. Review includes a separate synthetic Git example.
+- Open Shared sessions in Projects to talk with teammates on a compatible server. Messages go to people by default. Choose Ask agent to share an instruction and recent discussion with a cloud worker.
+- Return to a project’s goal, decisions and checkpoints. Review worker results and check delivery before retrying an unconfirmed message.
+- Keep your pairing, personal conversations and drafts when upgrading from 0.1.2. Shared drafts stay on this Mac. If your server doesn’t support sessions yet, Home, Writing and individual cloud runs remain available.
+
+## v0.1.2 - 2026-12-22
 
 - Start in the redesigned Home. Open Projects, Recent and Writing from the top corners, and follow tasks and priorities above the composer.
 - Write beside the conversation or expand the document. Review suggested edits in place and compare external file changes before saving.

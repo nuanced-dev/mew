@@ -31,6 +31,10 @@ function cloud(store, open, transport = fetch) {
     if (!response.ok) {
       const error = Error()
       error.status = response.status
+      // An older web host may answer an unknown route with an HTML error page.
+      // A JSON 404 from the sessions API still means access is unavailable.
+      if (path === '/sessions' && response.status === 404 &&
+          /^text\/html\b/i.test(response.headers?.get?.('content-type') || '')) error.unsupported = true
       throw error
     }
     const data = response.status === 204 ? {} : await response.json()

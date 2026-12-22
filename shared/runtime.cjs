@@ -3,6 +3,7 @@ const fs = require('original-fs')
 const crypto = require('node:crypto')
 const { protocol } = require('electron')
 const files = require('./runtime-files.json')
+const localOnly = require('./package.json').localOnly
 const start = 'mew-ui://renderer/index.html'
 const types = {
   '.css': 'text/css',
@@ -43,14 +44,16 @@ function init() {
     'ui/threads.js',
     'ui/sessions.js',
     'ui/sessions.css',
-    'ui/review-project.js',
-    'ui/review.js',
-    'ui/review.css',
+    'ui/run-review.js',
+    'ui/run-review.css',
     'ui/style.css',
     'notices/ui-LICENSE',
     'notices/licenses.json',
     'notices/THIRD_PARTY_NOTICES.txt'
   ]
+  for (const name of ['loopback.cjs', 'ui/review-project.js', 'ui/review.js', 'ui/review.css']) {
+    if (listed.has(name) !== localOnly) throw Error('Unexpected development asset')
+  }
   if (required.some(name => !listed.has(name))) throw Error('Missing runtime entry')
   if (!fs.lstatSync(path.join(__dirname, 'runtime-files.json')).isFile()) throw Error('Unexpected inventory')
   function walk(relative) {
@@ -107,6 +110,12 @@ function open(win) {
     if (name === 'ui/index.html') {
       const nonce = crypto.randomBytes(24).toString('base64')
       body = body.toString('utf8').replaceAll('__EDITOR_NONCE__', nonce)
+      if (localOnly) {
+        body = body.replace(
+          '<!-- local development tools -->',
+          '<link rel="stylesheet" href="review.css"><script defer src="review-project.js"></script><script defer src="review.js"></script>'
+        )
+      }
     }
     return new Response(body, {
       headers: { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }

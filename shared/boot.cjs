@@ -3,6 +3,11 @@ const fs = require('node:fs'),
 const { app } = require('electron')
 const pkg = require('./package.json')
 const verify = process.argv.includes('--verify-shared')
+if (!pkg.localOnly && process.argv.includes('--local-sessions')) {
+  console.error('Local session checks require a local build.')
+  app.exit(4)
+  process.exit(4)
+}
 if (verify) {
   app.setActivationPolicy('prohibited')
   process.on('uncaughtException', e => {
@@ -30,6 +35,14 @@ if (verify) {
         styles:[...document.styleSheets].some(s=>s.href?.endsWith('/components.css')&&s.cssRules.length>0),
         noFallback:!document.getElementById('composer') && !document.querySelector('textarea#draft'),
         nonce:document.querySelector('meta[name="editor-nonce"]').content.length===32,
+        sessions:typeof window.MewUI?.sessionComposer==='function'&&typeof window.restoreShared==='function'&&
+          !!document.getElementById('openSessions')&&!!document.querySelector('#sessions[hidden]')&&
+          [...document.styleSheets].some(s=>s.href?.endsWith('/sessions.css')&&s.cssRules.length>0),
+        sessionDirectory:(await window.mew('sessionDirectory')).value===null,
+        sessionReview:typeof window.runReview?.open==='function'&&typeof window.runReview?.clear==='function'&&
+          !!document.getElementById('reviewSource')&&!!document.querySelector('#RunReview[hidden]'),
+        releaseAssets:!!document.getElementById('openReview')===${pkg.localOnly}&&
+          !!document.getElementById('reviewCheckpoint')===${pkg.localOnly},
         host:typeof workspaceHost?.mount==='function'&&typeof draft?.history==='function'
       }))()`)
       result.packaged = app.isPackaged

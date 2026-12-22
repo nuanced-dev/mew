@@ -15,7 +15,7 @@ Open **Projects → Shared sessions** on Mac or **Shared sessions** on iOS with 
 
 Messages default to **People**. **Ask agent** shares the instruction and up to 12 recent messages from that session with a cloud worker. It requires access and an unused project checkpoint. Home and unsent drafts stay private. A steering submission can take time to reach the worker. Check for acknowledgement before assuming it took effect. Reconnecting refreshes history. If delivery is uncertain, inspect history and use the same request ID for a manual retry. Mac saves conversation drafts and pending session messages in the encrypted account profile. Mobile drafts and retry IDs last only for the open sheet.
 
-Worker evidence shows server receipts when available. Inspect any unconfirmed changes before repeating work. On Mac, Review shows receipts for recent runs in the selected session. Expand a command to inspect its streams and clipping indicators. Projects and Recent also offer a separate synthetic Git example. Older servers with only session messaging keep discussion available without agent controls.
+Worker evidence shows server receipts when available. Inspect any unconfirmed changes before repeating work. On Mac, Review shows receipts for recent runs in the selected session. Expand a command to inspect its streams and clipping indicators. Older servers with only session messaging keep discussion available without agent controls. If the server has no shared sessions, use Home, Writing and individual cloud runs as usual. The local development build keeps a separate read-only Git example outside the release app.
 
 Expand **Active work** above the composer to find local project tasks and known cloud runs. Open a row to jump to its message and use Back to Home to restore focus. Local requests for input appear on the task. Command and file approvals still require the native dialog. Cloud runs expose only the statuses and controls supplied by the hosted API. Refresh Recent to discover runs started elsewhere.
 
@@ -78,7 +78,7 @@ Choose `MEW_RENDERER=standalone` explicitly for development with the earlier UI.
 
 ```sh
 resources=$(mktemp -d)
-MEW_RENDERER=standalone node tools/standalone.cjs "$resources" "$(git rev-parse HEAD)" 0.1.2
+MEW_RENDERER=standalone node tools/standalone.cjs "$resources" "$(git rev-parse HEAD)" 0.1.3
 node --test test/standalone.test.cjs
 ```
 

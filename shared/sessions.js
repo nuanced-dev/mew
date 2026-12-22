@@ -107,7 +107,7 @@
   async function api(body) {
     const data = { body }
     const result = await (mobile ? mobile.postMessage(data) : window.mew('session', data))
-    if (!result?.value) throw Object.assign(Error(), { status: result?.status })
+    if (!result?.value) throw Object.assign(Error(), { status: result?.status, unsupported: result?.unsupported })
     return result.value
   }
   // Persist an account-scoped pointer only. Always recover content with current permissions.
@@ -415,8 +415,22 @@
     })
     return bottom
   }
+  // A missing route is different from revoked project access. Keep the
+  // encrypted outbox, hide shared content and retry only on an explicit open.
+  let unavailable = false
+  function unsupported(error) {
+    return !mobile && (error.unsupported || error.status === 405 || error.status === 501)
+  }
   function failed(error) {
     clearEvidence()
+    if (unsupported(error)) {
+      unavailable = true
+      online = false
+      reset()
+      publish('')
+      status('Shared sessions are unavailable on this server. Choose Done to return to Home.')
+      return
+    }
     if ([401,403,404].includes(error.status)) {
       forget(room ? cacheKey() : pin)
       drafts.clear()
@@ -542,6 +556,7 @@
     if (!mobile && room.role !== 'viewer') requestAnimationFrame(() => el('docsComposer').querySelector('textarea')?.focus())
   }
   async function lookup(resumeId) {
+    unavailable = false
     reset()
     projectId = el('project').value.trim().toLowerCase()
     if (!uuid.test(projectId)) return status('Enter the project UUID from Docs.')
@@ -739,10 +754,13 @@
         if (ticket === homeRead) publish(data ? summary(data).lines.join(' · ') : 'Shared sessions')
       } catch (e) {
         if (ticket !== homeRead) return
-        if ([401,403,404].includes(e.status)) { forget(pin); remember(''); drafts.clear(); publish('') }
+        if (unsupported(e)) {
+          unavailable = true
+          publish('')
+        } else if ([401,403,404].includes(e.status)) { forget(pin); remember(''); drafts.clear(); publish('') }
         else publish('Reconnect to shared project')
       }
     }
-    setInterval(() => { if (pin && !dialog.hasAttribute('open') && !document.hidden) window.restoreShared(pin) }, 15000)
+    setInterval(() => { if (!unavailable && pin && !dialog.hasAttribute('open') && !document.hidden) window.restoreShared(pin) }, 15000)
   }
 })()

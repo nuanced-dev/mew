@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { reviewRuns, streamFlags } = require('../shared/review.js')
+const { reviewRuns, streamFlags } = require('../shared/run-review.js')
 
 function sample() {
   const scope = { projectId:'project', sessionId:'session' }

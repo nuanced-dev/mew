@@ -112,3 +112,38 @@ test('session outbox stays local to one account and conversation until cleared',
   composer(store, 'saveSessionCache', { key, value: null })
   assert.equal(composer(store, 'sessionCache', { key }), null)
 })
+
+test('session routes use the paired cloud adapter and preserve individual runs on older servers', async () => {
+  const token = randomUUID()
+  const profile = { token, history: [], pending: { requestId: randomUUID() } }
+  const before = structuredClone(profile)
+  const body = { op: 'list', projectId: randomUUID() }
+  let reply
+  const invoke = require('../cloud.cjs').cloud(
+    { read: () => profile, write: assert.fail },
+    assert.fail,
+    async (url, init) => {
+      assert.equal(init.headers.Authorization, 'Bearer ' + token)
+      assert.equal(init.redirect, 'error')
+      if (url === 'https://app.nuanced.dev/api/mew/v1/runs') {
+        assert.equal(init.method, 'GET')
+        return Response.json({ runs: [] })
+      }
+      assert.equal(url, 'https://app.nuanced.dev/api/mew/v1/sessions')
+      assert.equal(init.method, 'POST')
+      assert.deepEqual(JSON.parse(init.body), body)
+      return reply
+    }
+  )
+  reply = new Response('', { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+  await assert.rejects(invoke('session', { body }), e => e.status === 404 && e.unsupported)
+  assert.deepEqual(await invoke('list'), [])
+  for (const status of [401, 403, 404, 405, 501, 503]) {
+    reply = Response.json({}, { status })
+    await assert.rejects(invoke('session', { body }), e => e.status === status && !e.unsupported)
+    assert.equal((await invoke('state')).connected, true)
+  }
+  reply = Response.json({ sessions: [] })
+  assert.deepEqual(await invoke('session', { body }), { sessions: [] })
+  assert.deepEqual(profile, before)
+})
