@@ -14,17 +14,23 @@ jobs:
   mobile:
     runs-on: macos-15
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: ios/scripts/testflight.sh --unsigned
+      - if: matrix.device == 'iPhone'
+        run: ios/scripts/testflight.sh --unsigned
       - name: Exercise the offline cloud fixture
+        env:
+          DEVICE: ${{ matrix.device }}
         run: |
-          for device in iPhone iPad; do
-            id=$(xcrun simctl list devices available -j | jq -er --arg device "$device" '
-              [.devices | to_entries[] | select(.key | contains("iOS")) |
-              .value[] | select(.name | startswith($device))] | first.udid')
-            xcodebuild test -project ios/Mew.xcodeproj -scheme Mew \
-              -parallel-testing-enabled NO -destination "platform=iOS Simulator,id=$id"
-          done
+          id=$(xcrun simctl list devices available -j | jq -er --arg device "$DEVICE" '
+            [.devices | to_entries[] | select(.key | contains("iOS")) |
+            .value[] | select(.name | startswith($device))] | first.udid')
+          xcrun simctl bootstatus "$id" -b
+          xcodebuild test -project ios/Mew.xcodeproj -scheme Mew \
+            -parallel-testing-enabled NO -destination "platform=iOS Simulator,id=$id"

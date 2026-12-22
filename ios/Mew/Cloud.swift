@@ -1,53 +1,11 @@
 import Foundation
 import Security
 
-struct Submission: Codable {
-  var project: String
-  var prompt: String
-  var requestId = UUID().uuidString
-}
-
-struct Run: Identifiable, Codable {
-  var id: String
-  var project: String
-  var prompt: String
-  var status = "Connecting"
-  var progress = ""
-  var result = ""
-  var active: Bool {
-    ![
-      "completed", "complete", "succeeded", "success", "failed", "error", "cancelled", "canceled",
-      "done", "expired", "timed_out",
-    ].contains(status.lowercased())
-  }
-}
-
-struct Timeline: Codable {
-  var runs = [Run]()
-  var pending: Submission?
-  var project = ""
-  var draft = ""
-  var documentDraft: String?
-  var drafts: [String: String]?
-  var savedProjects: [String]?
-
-  mutating func select(_ url: String) {
-    guard url != project else { return }
-    var other = drafts ?? [:]
-    if !project.isEmpty {
-      other[project] = draft.isEmpty ? nil : draft
-      draft = other.removeValue(forKey: url) ?? ""
-    }
-    drafts = other
-    savedProjects = [url] + (savedProjects ?? []).filter { $0 != url }
-    project = url
-  }
-}
-
 struct Session: Codable {
   let token: String
   var file = UUID().uuidString
-  var url: URL { URL.applicationSupportDirectory.appending(path: file) }
+  private static let directory = URL.applicationSupportDirectory
+  var url: URL { Self.directory.appending(path: file) }
 
   static func query(_ fixture: Bool) -> [String: Any] {
     [
@@ -74,10 +32,7 @@ struct Session: Codable {
     guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { throw Failure.storage }
   }
 
-  func clear(_ fixture: Bool) throws {
-    if FileManager.default.fileExists(atPath: url.path) {
-      try FileManager.default.removeItem(at: url)
-    }
+  func clearToken(_ fixture: Bool) throws {
     guard SecItemDelete(Self.query(fixture) as CFDictionary) == errSecSuccess else {
       throw Failure.storage
     }

@@ -1,5 +1,15 @@
 import SwiftUI
 
+extension Color {
+  // The same light and dark accents as the desktop Docs palette.
+  static let docsAccent = Color(
+    uiColor: UIColor { traits in
+      traits.userInterfaceStyle == .dark
+        ? UIColor(red: 132 / 255, green: 132 / 255, blue: 240 / 255, alpha: 1)
+        : UIColor(red: 98 / 255, green: 98 / 255, blue: 220 / 255, alpha: 1)
+    })
+}
+
 @main
 struct MewApp: App {
   @State private var home = Home()
@@ -30,7 +40,7 @@ struct MewApp: App {
           }
         }
       #endif
-      .tint(.indigo)
+      .tint(.docsAccent)
       .onChange(of: phase) { _, value in
         if value != .active && home.loaded && home.session != nil { home.save() }
       }
@@ -87,16 +97,20 @@ struct Welcome: View {
 }
 
 struct Workspace: View {
-  @Bindable var home: Home
+  let home: Home
   @Environment(\.horizontalSizeClass) var width
+  @Environment(\.colorScheme) private var scheme
   @Environment(\.accessibilityReduceMotion) var reduceMotion
   @Environment(\.dynamicTypeSize) var size
+  @State private var columns: NavigationSplitViewVisibility = .all
   @State private var menu = false
   @State private var afterMenu: (() -> Void)?
   @State private var writing = false
   @State private var settings = false
   @State private var project = false
   @State private var work = false
+  @State private var history = false
+  @State private var failure: Run?
   @State private var repo = ""
   @State private var jump: String?
   @State private var sent = false
@@ -123,8 +137,17 @@ struct Workspace: View {
 
   var body: some View {
     Group {
-      if width == .regular {
-        NavigationSplitView {
+      if writing {
+        HStack(spacing: 0) {
+          if width == .regular {
+            NavigationStack { feed }.frame(maxWidth: .infinity)
+            Divider()
+          }
+          Writing(home: home) { writing = false }.frame(maxWidth: .infinity)
+        }
+        .transition(reduceMotion ? .identity : .opacity)
+      } else if width == .regular {
+        NavigationSplitView(columnVisibility: $columns) {
           sidebar
         } detail: {
           feed
@@ -142,16 +165,56 @@ struct Workspace: View {
             NavigationStack { sidebar }
               .presentationDetents(size.isAccessibilitySize ? [.large] : [.medium, .large])
               .presentationDragIndicator(.visible)
+              .presentationBackground(Color(uiColor: .systemGroupedBackground))
           }
       }
     }
-    .sheet(isPresented: $writing) { Writing(home: home) }
+    .animation(motion, value: writing)
     .sheet(isPresented: $settings) { Settings(home: home) }
-    .sheet(isPresented: $work) {
+    .sheet(isPresented: $history) {
       NavigationStack {
-        List { workRows }.navigationTitle("Active Work").navigationBarTitleDisplayMode(.inline)
-          .toolbar { Button("Done") { work = false } }
-      }.presentationDetents(size.isAccessibilitySize ? [.large] : [.medium, .large])
+        List(home.timeline.runs.reversed()) { run in
+          NavigationLink {
+            List {
+              RunDetails(run: run)
+              Button("Show in conversation") {
+                history = false
+                jump = run.id
+              }
+            }.navigationTitle("Run details").navigationBarTitleDisplayMode(.inline)
+          } label: {
+            RunSummary(run: run)
+          }
+        }
+        .overlay {
+          if home.timeline.runs.isEmpty { Text("No runs yet").foregroundStyle(.secondary) }
+        }
+        .navigationTitle("History").navigationBarTitleDisplayMode(.inline)
+        .toolbar { Button("Done") { history = false } }
+      }
+    }
+    .sheet(item: $failure) { run in
+      NavigationStack {
+        List {
+          RunDetails(run: run)
+          if Home.validProject(run.project) && home.timeline.pending == nil {
+            Section {
+              let draft =
+                home.timeline.project == run.project
+                ? home.timeline.draft : (home.timeline.drafts?[run.project] ?? "")
+              Button(draft.isEmpty ? "Use prompt as draft" : "Append to existing draft") {
+                home.timeline.select(run.project)
+                home.timeline.draft = draft.isEmpty ? run.prompt : draft + "\n\n" + run.prompt
+                home.save()
+                failure = nil
+              }
+            } footer: {
+              Text("Review the project and prompt before starting a new cloud run.")
+            }
+          }
+        }.navigationTitle(run.failure ?? "Run details").navigationBarTitleDisplayMode(.inline)
+          .toolbar { Button("Done") { failure = nil } }
+      }
     }
     .sheet(isPresented: $project) {
       NavigationStack {
@@ -165,12 +228,23 @@ struct Workspace: View {
             let url = repo.trimmingCharacters(in: .whitespacesAndNewlines)
             Button("Use project") { select(url) }.disabled(!Home.validProject(url))
           }
-          if !home.projects.isEmpty { Section("Projects") { projectRows } }
-        }.navigationTitle("Choose project").navigationBarTitleDisplayMode(.inline)
-          .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { project = false } }
+          if !home.projects.isEmpty {
+            Section("Projects") { projectRows }
+            if home.valid {
+              DisclosureGroup("Selected project URL") {
+                Text(verbatim: home.timeline.project).textSelection(.enabled).font(.footnote)
+              }
+            }
           }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        .navigationTitle("Choose project").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) { Button("Cancel") { project = false } }
+        }
       }.presentationDetents(size.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationBackground(Color(uiColor: .systemGroupedBackground))
     }
     .sensoryFeedback(.selection, trigger: home.timeline.project)
     .sensoryFeedback(.impact(weight: .light), trigger: sent)
@@ -189,13 +263,22 @@ struct Workspace: View {
         select(item)
       } label: {
         HStack {
-          Text(item.shortName).foregroundStyle(.primary)
-          Spacer()
+          VStack(alignment: .leading, spacing: 2) {
+            let parts = item.shortName.split(separator: "/", maxSplits: 1)
+            if parts.count == 2 {
+              Text(parts[0]).font(.caption).foregroundStyle(.secondary)
+                .lineLimit(1).truncationMode(.middle)
+            }
+            Text(parts.last.map(String.init) ?? item.shortName)
+              .lineLimit(2).truncationMode(.middle).foregroundStyle(.primary)
+          }
+          Spacer(minLength: 4)
           if item == home.timeline.project {
             Image(systemName: "checkmark").accessibilityHidden(true)
           }
         }
-      }.accessibilityAddTraits(item == home.timeline.project ? .isSelected : [])
+      }.accessibilityLabel(item.shortName)
+        .accessibilityAddTraits(item == home.timeline.project ? .isSelected : [])
     }
   }
 
@@ -207,11 +290,7 @@ struct Workspace: View {
         menu = false
         jump = run.id
       } label: {
-        VStack(alignment: .leading, spacing: 4) {
-          Text(run.prompt).lineLimit(2)
-          Text(run.project.shortName + " · " + run.status.capitalized)
-            .font(.footnote).foregroundStyle(.primary.opacity(0.7))
-        }
+        RunSummary(run: run)
       }
     }
   }
@@ -219,10 +298,12 @@ struct Workspace: View {
   var sidebar: some View {
     List {
       Section {
-        Button("Documents", systemImage: "doc.text") { navigate { writing = true } }
-        Button("Settings", systemImage: "gearshape") { navigate { settings = true } }
+        Group {
+          Button("History", systemImage: "clock") { navigate { history = true } }
+          Button("Documents", systemImage: "doc.text") { navigate { writing = true } }
+          Button("Settings", systemImage: "gearshape") { navigate { settings = true } }
+        }.labelStyle(AdaptiveSidebarLabelStyle(compact: size.isAccessibilitySize))
       }
-      if !active.isEmpty { Section("Active Work") { workRows } }
       Section("Projects") {
         projectRows
         Button("Add project", systemImage: "plus") {
@@ -230,24 +311,41 @@ struct Workspace: View {
             repo = ""
             project = true
           }
-        }
+        }.labelStyle(AdaptiveSidebarLabelStyle(compact: size.isAccessibilitySize))
       }
-    }.tint(.primary).navigationTitle("Mew").navigationBarTitleDisplayMode(.inline)
+    }.tint(.primary)
+      .navigationSplitViewColumnWidth(
+        min: 230, ideal: size.isAccessibilitySize ? 318 : 270, max: 380
+      )
+      .navigationTitle("Mew").navigationBarTitleDisplayMode(.inline)
+  }
+
+  private var topFade: CGFloat {
+    if size.isAccessibilitySize { return 28 }
+    return width == .compact ? 18 : 14
   }
 
   var feed: some View {
     ScrollViewReader { reader in
       ScrollView {
-        LazyVStack(spacing: 32) {
+        LazyVStack(spacing: 32 - topFade) {
           ForEach(home.timeline.runs) { run in
-            Entry(run: run) {
+            Entry(
+              run: run,
+              review: {
+                focused = false
+                failure = run
+              }
+            ) {
               Task {
                 await home.cancel(run.id)
                 await home.refresh()
               }
             }
+            .padding(.top, topFade)  // Keep a History jump below the fade.
           }
-        }.frame(maxWidth: 720).padding(.horizontal, 20).padding(.vertical)
+        }.frame(maxWidth: 720).padding(.horizontal, 20).padding(.top, 10)
+          .padding(.bottom)
           .frame(maxWidth: .infinity)
       }
       .overlay {
@@ -256,13 +354,20 @@ struct Workspace: View {
             Image("Mark").resizable().scaledToFit().frame(width: 52).accessibilityHidden(true)
             Text("What shall we work on?").font(.title2.weight(.medium))
             if !home.valid {
-              Text("Choose a public GitHub project to run your first message in the cloud.")
+              Text("Choose a public GitHub project to start a cloud run.")
                 .font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: 290)
             }
           }.multilineTextAlignment(.center).padding()
         }
       }
       .clipped()
+      .mask {
+        VStack(spacing: 0) {
+          LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+            .frame(height: topFade)
+          Color.black
+        }
+      }
       .defaultScrollAnchor(.bottom)
       .scrollDismissesKeyboard(.interactively)
       .refreshable { await home.refresh() }
@@ -304,6 +409,35 @@ struct Workspace: View {
     }
   }
 
+  var workButton: some View {
+    Button {
+      focused = false
+      work = true
+    } label: {
+      HStack(spacing: 7) {
+        if !size.isAccessibilitySize {
+          Circle().fill(Color.docsAccent).frame(width: 7, height: 7)
+        }
+        Text("Active Work").fontWeight(.medium).lineLimit(2).minimumScaleFactor(0.8)
+          .fixedSize(horizontal: false, vertical: true)
+        Text("\(active.count)").foregroundStyle(.secondary)
+        Spacer(minLength: 0)
+        Image(systemName: "chevron.up").font(.system(size: 14, weight: .medium))
+      }.font(.subheadline).frame(minHeight: 44).contentShape(Rectangle())
+    }.accessibilityLabel("Active Work, \(active.count)").accessibilityIdentifier("activeWork")
+  }
+
+  var workPanel: some View {
+    NavigationStack {
+      List { workRows }
+        .scrollContentBackground(.hidden)
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        .navigationTitle("Active Work").navigationBarTitleDisplayMode(.inline)
+        .toolbar { Button("Done") { work = false } }
+    }
+    .presentationBackground(Color(uiColor: .systemGroupedBackground))
+  }
+
   var composer: some View {
     VStack(alignment: .leading, spacing: 0) {
       if let problem = home.problem {
@@ -314,21 +448,21 @@ struct Workspace: View {
         }.accessibilityHint("Refresh cloud runs")
       }
       if !active.isEmpty {
-        Button {
-          focused = false
-          work = true
-        } label: {
-          HStack(spacing: 7) {
-            Circle().fill(.indigo).frame(width: 7, height: 7)
-            Text("Active Work").fontWeight(.medium)
-            Text("\(active.count)").foregroundStyle(.secondary)
-            Spacer()
-            Image(systemName: "chevron.up").font(.caption)
-          }.font(.subheadline).frame(minHeight: 44).contentShape(Rectangle())
-        }.accessibilityLabel("Active Work, \(active.count)").accessibilityIdentifier("activeWork")
+        if width == .regular {
+          workButton.popover(isPresented: $work, arrowEdge: .bottom) {
+            workPanel.frame(
+              width: 360,
+              height: size.isAccessibilitySize ? 420 : min(420, 104 + 92 * CGFloat(active.count)))
+          }
+        } else {
+          workButton.sheet(isPresented: $work) {
+            workPanel.presentationDetents(size.isAccessibilitySize ? [.large] : [.medium, .large])
+          }
+        }
       }
       if let item = home.timeline.pending {
         Text(item.project.shortName).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+          .lineLimit(1).truncationMode(.middle)
           .padding(.top, 14)
         Text(item.prompt).lineLimit(size.isAccessibilitySize ? 1 : 3).padding(.vertical, 5)
         if home.busy {
@@ -342,47 +476,13 @@ struct Workspace: View {
           }
         }
       } else {
-        TextField("Message Home", text: $home.timeline.draft, axis: .vertical)
-          .lineLimit(1...(size.isAccessibilitySize ? 2 : 5)).focused($focused)
-          .frame(minHeight: 44).padding(.top, 5).accessibilityLabel("Message Home")
-          .accessibilityIdentifier("composer").accessibilityHint(
-            home.valid
-              ? "Cloud run in " + home.timeline.project.shortName
-              : "Choose a project before sending"
-          )
-          .task(id: home.timeline.draft) {
-            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
-            if home.session != nil { home.save() }
-          }
-        HStack(spacing: 8) {
-          Button {
+        MessageControls(
+          home: home, focused: $focused,
+          chooseProject: {
             focused = false
             repo = ""
             project = true
-          } label: {
-            HStack(spacing: 5) {
-              Text(home.valid ? home.timeline.project.shortName : "Choose project")
-                .lineLimit(1).truncationMode(.middle)
-              Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
-            }.font(.subheadline).foregroundStyle(.primary.opacity(0.7)).frame(minHeight: 44)
-          }.accessibilityHint("Choose a public GitHub repository").accessibilityIdentifier(
-            "projectPicker")
-          Spacer(minLength: 0)
-          Button(
-            home.valid ? "Send cloud run" : "Choose project before sending",
-            systemImage: home.valid ? "arrow.up.circle.fill" : "plus.circle.fill"
-          ) {
-            if home.valid {
-              submit()
-            } else {
-              focused = false
-              repo = ""
-              project = true
-            }
-          }
-          .labelStyle(.iconOnly).font(.system(size: 34)).frame(width: 44, height: 44)
-          .disabled(home.timeline.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
+          }, submit: submit)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -395,29 +495,44 @@ struct Workspace: View {
     .shadow(color: .black.opacity(0.05), radius: 9, y: 3)
     .animation(motion, value: focused)
     .animation(motion, value: active.count)
+    .onChange(of: active.isEmpty) { _, empty in if empty { work = false } }
     .frame(maxWidth: 720).padding(.horizontal, 14).padding(.vertical, 8)
     .frame(maxWidth: .infinity).background(Color(uiColor: .systemBackground))
+    .overlay(alignment: .top) {
+      LinearGradient(
+        colors: [.clear, Color(uiColor: .systemBackground)], startPoint: .top, endPoint: .bottom
+      )
+      .frame(height: 12).offset(y: -12).allowsHitTesting(false)
+    }
   }
 
   @ViewBuilder var retryButtons: some View {
-    Button("Retry submission") { submit() }.frame(minHeight: 44)
-    Button("Dismiss") { dismissPending = true }.frame(minHeight: 44)
-      .confirmationDialog(
-        "Stop retrying this request?", isPresented: $dismissPending, titleVisibility: .visible
-      ) {
-        Button("Return to draft") {
-          guard let item = home.timeline.pending, !home.busy else { return }
-          home.timeline.select(item.project)
-          home.timeline.draft = item.prompt
-          home.timeline.pending = nil
-          home.problem = nil
-          home.save()
-        }
-      } message: {
-        Text(
-          "The run may already exist. Check your conversation before sending again. Sending a draft creates a new request."
-        )
+    Button(action: submit) {
+      Text("Retry submission").lineLimit(2).fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(scheme == .dark ? Color.black : Color.white)
+    }
+    .buttonStyle(.borderedProminent).tint(.docsAccent)
+    .buttonBorderShape(size.isAccessibilitySize ? .roundedRectangle(radius: 18) : .capsule)
+    .controlSize(.regular).frame(minHeight: 44)
+    Button("Dismiss") { dismissPending = true }.foregroundStyle(.primary.opacity(0.7)).frame(
+      minHeight: 44
+    )
+    .confirmationDialog(
+      "Stop retrying this request?", isPresented: $dismissPending, titleVisibility: .visible
+    ) {
+      Button("Return to draft") {
+        guard let item = home.timeline.pending, !home.busy else { return }
+        home.timeline.select(item.project)
+        home.timeline.draft = item.prompt
+        home.timeline.pending = nil
+        home.problem = nil
+        home.save()
       }
+    } message: {
+      Text(
+        "The run may already exist. Check your conversation before sending again. Sending a draft creates a new request."
+      )
+    }
   }
 
   func submit() {
@@ -426,6 +541,71 @@ struct Workspace: View {
     Task {
       await home.send()
       await home.refresh()
+    }
+  }
+}
+
+private struct MessageControls: View {
+  let home: Home
+  @FocusState.Binding var focused: Bool
+  let chooseProject: () -> Void
+  let submit: () -> Void
+  @Environment(\.dynamicTypeSize) var size
+
+  var body: some View {
+    VStack(spacing: 0) {
+      TextField(
+        size.isAccessibilitySize ? "Message" : "Message Home",
+        text: Binding(
+          get: { home.message },
+          set: { home.edit(.message, text: $0) }
+        ), axis: .vertical
+      )
+      .lineLimit(1...(size.isAccessibilitySize ? 2 : 5)).focused($focused)
+      .frame(minHeight: 44).padding(.top, 5).accessibilityLabel("Message Home")
+      .accessibilityIdentifier("composer").accessibilityHint(
+        home.valid
+          ? "Cloud run in " + home.timeline.project.shortName
+          : "Choose a project before sending"
+      )
+      HStack(spacing: 8) {
+        Button {
+          chooseProject()
+        } label: {
+          HStack(spacing: 5) {
+            if home.valid {
+              ViewThatFits(in: .horizontal) {
+                Text(home.timeline.project.shortName).lineLimit(1).fixedSize()
+                Text(
+                  home.timeline.project.split(separator: "/").last.map(String.init)
+                    ?? home.timeline.project
+                )
+                .lineLimit(1).truncationMode(.middle)
+              }
+            } else {
+              Text("Choose project").lineLimit(2)
+            }
+            Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+          }.font(.subheadline).foregroundStyle(.primary.opacity(0.7)).frame(minHeight: 44)
+        }.accessibilityLabel(home.valid ? home.timeline.project.shortName : "Choose project")
+          .accessibilityHint("Choose a public GitHub repository").accessibilityIdentifier(
+            "projectPicker")
+        Spacer(minLength: 0)
+        Button(
+          home.valid ? "Send cloud run" : "Choose project before sending",
+          systemImage: home.valid ? "arrow.up.circle.fill" : "plus.circle.fill"
+        ) {
+          if home.valid {
+            submit()
+          } else {
+            chooseProject()
+          }
+        }
+        .labelStyle(.iconOnly).font(.system(size: 34)).frame(width: 44, height: 44).tint(
+          .docsAccent
+        )
+        .disabled(home.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+      }
     }
   }
 }
@@ -468,32 +648,92 @@ extension String {
   var shortName: String { replacingOccurrences(of: "https://github.com/", with: "") }
 }
 
+private struct AdaptiveSidebarLabelStyle: LabelStyle {
+  let compact: Bool
+  func makeBody(configuration: Configuration) -> some View {
+    if compact {
+      configuration.title.lineLimit(1).minimumScaleFactor(0.8)
+    } else {
+      Label(configuration)
+    }
+  }
+}
+
+struct RunSummary: View {
+  let run: Run
+  @Environment(\.dynamicTypeSize) private var size
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(run.prompt).lineLimit(2)
+      Group {
+        if size.isAccessibilitySize {
+          Text(run.project.shortName).lineLimit(1).truncationMode(.middle)
+          Text(run.status.capitalized)
+        } else {
+          Text(run.project.shortName + " · " + run.status.capitalized)
+            .lineLimit(2).truncationMode(.middle)
+        }
+      }.font(.footnote).foregroundStyle(.primary.opacity(0.7))
+    }
+  }
+}
+
+struct RunDetails: View {
+  let run: Run
+  var body: some View {
+    Section("Prompt") { Text(run.prompt).textSelection(.enabled) }
+    Section {
+      LabeledContent("Project", value: run.project.shortName)
+      LabeledContent(
+        "Status", value: run.status.replacingOccurrences(of: "_", with: " ").capitalized)
+      LabeledContent("Run ID", value: run.id)
+    }.textSelection(.enabled)
+    if !run.progress.isEmpty {
+      Section("Progress") { Text(run.progress).textSelection(.enabled) }
+    }
+  }
+}
+
 struct Entry: View {
   let run: Run
+  let review: () -> Void
   let cancel: () -> Void
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
-      Text(run.prompt).padding(12).background(.primary.opacity(0.06), in: .rect(cornerRadius: 16))
-        .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 28)
-      HStack {
-        Image("Mark").resizable().scaledToFit().frame(width: 21, height: 21).accessibilityHidden(
-          true)
-        Text(run.project.shortName + " · " + run.status.capitalized)
-          .font(.footnote).foregroundStyle(.primary.opacity(0.7))
-        Spacer()
-        if run.active {
-          Button("Cancel", action: cancel).font(.subheadline).frame(minHeight: 44)
-            .accessibilityHint(run.prompt).fixedSize(horizontal: true, vertical: false)
+      Text(run.prompt).padding(12).background(
+        Color.docsAccent.opacity(0.12), in: .rect(cornerRadius: 16)
+      )
+      .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 28)
+      .textSelection(.enabled)
+
+      if run.active {
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 12) { liveStatus }
+          VStack(alignment: .leading, spacing: 4) { liveStatus }
         }
+      } else if let reason = run.failure {
+        Button(action: review) {
+          Label(reason + " · Review request", systemImage: "exclamationmark.circle")
+            .frame(minHeight: 44)
+        }.accessibilityHint("Check project and progress, or prepare a new draft")
+      } else if run.cancelled {
+        Text("Cancelled").font(.subheadline).foregroundStyle(.secondary)
+      } else if run.result.isEmpty {
+        Text("No output returned.").foregroundStyle(.secondary)
       }
-      if !run.progress.isEmpty {
-        if run.active {
-          Text(run.progress).foregroundStyle(.primary.opacity(0.7))
-        } else {
-          DisclosureGroup("Progress") { Text(run.progress) }.font(.subheadline)
-        }
-      }
+
       if !run.result.isEmpty { Markdown(text: run.result) }
-    }.textSelection(.enabled)
+    }
+  }
+
+  @ViewBuilder private var liveStatus: some View {
+    let message = run.progress.isEmpty ? run.status.capitalized : run.progress
+    Text(message).foregroundStyle(.primary.opacity(0.7)).frame(
+      maxWidth: .infinity, alignment: .leading
+    )
+    .accessibilityLabel("Cloud progress for " + run.project.shortName + ", " + message)
+    .accessibilityAddTraits(.updatesFrequently)
+    Button("Cancel", action: cancel).font(.subheadline).frame(minHeight: 44)
+      .accessibilityHint(run.prompt).fixedSize(horizontal: true, vertical: false)
   }
 }

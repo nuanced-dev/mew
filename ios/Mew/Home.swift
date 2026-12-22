@@ -3,8 +3,25 @@ import SwiftUI
 @MainActor @Observable
 final class Home {
   let cloud = Cloud()
+  private let store = TimelineStore()
+  @ObservationIgnored private var writes: [TimelineStore.Field: DispatchWorkItem] = [:]
   var session: Session?
-  var timeline = Timeline()
+  // Keep the Codable snapshot as a value. In-place edits should only invalidate
+  // their editor, while project switches, sends and restores update all readers.
+  @ObservationIgnored private var snapshot = Timeline()
+  var timeline: Timeline {
+    get {
+      access(keyPath: \.timeline)
+      return snapshot
+    }
+    set { withMutation(keyPath: \.timeline) { snapshot = newValue } }
+  }
+
+  var message: String {
+    access(keyPath: \.message)
+    return timeline.draft
+  }
+
   var pairing: (code: String, url: URL)?
   var busy = false
   var problem: String?
@@ -12,9 +29,10 @@ final class Home {
   var loaded = false
   var projects: [String] {
     var items = [String]()
+    var seen = Set<String>()
     for item in [timeline.project] + (timeline.savedProjects ?? [])
       + timeline.runs.reversed().map(\.project)
-    where !item.isEmpty && !items.contains(item) { items.append(item) }
+    where !item.isEmpty && seen.insert(item).inserted { items.append(item) }
     return items
   }
   var valid: Bool {
@@ -28,24 +46,35 @@ final class Home {
   func restore() {
     do {
       session = try Session.read(cloud.fixture)
-      if let session, FileManager.default.fileExists(atPath: session.url.path) {
-        timeline = try JSONDecoder().decode(Timeline.self, from: Data(contentsOf: session.url))
-      }
+      timeline = try session.map { try store.restore(from: $0.url) } ?? Timeline()
       loaded = true
       problem = nil
     } catch { problem = "Couldn’t open saved Home. Unlock and retry." }
   }
 
+  func edit(_ field: TimelineStore.Field, text: String?) {
+    guard let session, loaded else { return }
+    switch field {
+    case .message: withMutation(keyPath: \.message) { snapshot.draft = text ?? "" }
+    case .document: snapshot.documentDraft = text
+    }
+    // Replace work that hasn't started. Already running writes finish in order.
+    writes[field]?.cancel()
+    writes[field] = store.enqueue(
+      field, text: text, at: session.url, onFailure: saveFailure(for: session.file))
+  }
+
+  private func saveFailure(for file: String) -> () -> Void {
+    { [weak self] in
+      Task { @MainActor in
+        if self?.session?.file == file { self?.problem = "Changes couldn’t be saved." }
+      }
+    }
+  }
+
   func persist() throws {
     guard let session, loaded else { throw Failure.storage }
-    try FileManager.default.createDirectory(
-      at: URL.applicationSupportDirectory, withIntermediateDirectories: true)
-    try JSONEncoder().encode(timeline).write(
-      to: session.url, options: [.atomic, .completeFileProtection])
-    var url = session.url
-    var values = URLResourceValues()
-    values.isExcludedFromBackup = true
-    try url.setResourceValues(values)
+    try store.save(timeline, at: session.url)
   }
 
   func save() {
@@ -54,7 +83,11 @@ final class Home {
 
   func logout() {
     do {
-      try session?.clear(cloud.fixture)
+      if let session {
+        try store.clear(at: session.url)
+        try session.clearToken(cloud.fixture)
+      }
+      writes.removeAll()
       session = nil
       timeline = Timeline()
       problem = nil
@@ -190,7 +223,9 @@ final class Home {
         } catch { failed = true }
       }
       guard session?.file == owner.file, !Task.isCancelled else { return }
-      if updated || timeline.runs.count != initialCount { save() }
+      if updated || timeline.runs.count != initialCount {
+        store.saveProgress(timeline, at: owner.url, onFailure: saveFailure(for: owner.file))
+      }
       if failed { throw Failure.invalid }
       if problem == "Reconnecting…"
         || problem == "Cancellation unconfirmed." && !timeline.runs.contains(where: \.active)

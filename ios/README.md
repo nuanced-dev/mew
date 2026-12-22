@@ -8,15 +8,21 @@ Sign in, open Nuanced in the browser and approve only the matching code. Return 
 
 Switching projects changes the destination and restores that project’s draft. A message typed before choosing a first project stays in the composer. Home combines the local transcript and account-visible runs. Use Active Work to jump to a running task, cancel in the transcript, or pull down to refresh. Foreground polling resumes when you return. If submission is uncertain, check Home and retry with the saved request ID. Dismiss and Return to draft preserve the prompt and forget the request ID. Check for an existing run before sending the draft as a new request.
 
-The bearer token lives in device-only Keychain storage. Home, project drafts, a document draft, selected project and pending request use a protected local file excluded from backup. Sign out clears this session locally. There is no local agent, desktop profile access, worktree management, automation, cloud steering, shared thread context or background progress notification.
+Open History for a run’s project, status, identifier and progress. Completed replies start with the answer. On failure, Review request opens the details and lets you prepare the prompt as a draft. If you already have a draft for that project, the action explicitly appends to it. Sending is always a separate action.
 
-Open Documents from the sidebar or navigation menu to edit UTF-8 text, preview inline Markdown and export a copy to Files. Keep draft retains one local working copy. Discard removes it. Settings contains manual refresh and sign-out. Document sync, block rendering, revision history and agent-assisted edits are unavailable.
+The bearer token lives in device-only Keychain storage. A protected local timeline and its draft files are excluded from backup. Each edit queues an atomic write of just the changed field off the UI thread. Pending writes for that field can coalesce. After a full save, an older draft cannot supersede the new timeline. A hard stop before a queued write finishes can still lose that edit. Sign out in Settings clears this session locally. There is no local agent, desktop profile access, worktree management, automation, cloud steering, shared thread context or background progress notification.
+
+## Documents
+
+Open Documents from navigation to edit UTF-8 Markdown. In regular width, Home and the editor share the screen. Use the formatting toolbar on selected text or at the cursor. Preview supports inline formatting, headings, lists, tasks, quotes, rules and fenced code. It does not implement all CommonMark or GitHub extensions.
+
+Document options opens Files or exports a copy. Keep draft retains one local working copy. Discard removes it without modifying the original file. Export before switching to another document if you want a separate copy. Document sync, revision history and agent-assisted edits are unavailable.
 
 ## Offline verification
 
 In Debug only, launch with both `-fixture -exercise` on a disposable simulator. This resets only the fixture session, intercepts constructed requests before transport and tests simulated pairing, history, timeout, restore, reconnect, retry, progress and cancellation. Check Library/Caches/exercise.txt in the app data container on a fresh install. Relaunch with `-fixture -keyboard` to check persistence and composer focus. These checks cannot establish hosted API availability or browser approval.
 
-Run the shared Mew scheme’s UI tests on disposable iPhone and iPad simulators. The tests use a separate fixture Keychain entry. They exercise first use, interruption during an uncertain send, recovery, retry, Active Work, cancellation, projects, document drafts, Settings and keyboard input. The large-text case injects a dark appearance and the first accessibility text size, disables custom animations and audits accessibility descriptions and traits. Physical haptics and spoken VoiceOver require separate review.
+Run the shared Mew scheme’s tests on disposable iPhone and iPad simulators. Unit tests cover persistence, upgrade compatibility, stale drafts and Markdown transformations. UI tests use a separate fixture Keychain entry and exercise first use, interruption during an uncertain send, recovery, retry, Active Work, cancellation, failure details, History, projects, document editing and drafts, Settings and keyboard input. The large-text case uses a long project name, injects a dark appearance and the first accessibility text size, disables custom animations and audits accessibility descriptions and traits. Physical haptics and spoken VoiceOver require separate review.
 
 For a compile-only device check, run the following from this directory.
 

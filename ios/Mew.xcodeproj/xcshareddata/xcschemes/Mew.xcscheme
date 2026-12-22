@@ -44,6 +44,17 @@
             parallelizable = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
+               BlueprintIdentifier = "5A2D391EA982C83C3BD64D1C"
+               BuildableName = "MewTests.xctest"
+               BlueprintName = "MewTests"
+               ReferencedContainer = "container:Mew.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
                BlueprintIdentifier = "CBCE911CFAA39CD4718FE247"
                BuildableName = "MewUITests.xctest"
                BlueprintName = "MewUITests"

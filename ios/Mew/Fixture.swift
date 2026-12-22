@@ -3,7 +3,10 @@
 
   @MainActor
   final class Fixture {
-    let repo = "https://github.com/octocat/Hello-World"
+    let repo =
+      CommandLine.arguments.contains("-longProject")
+      ? "https://github.com/example-research-and-development/field-observations-and-seasonal-climate-trends-across-the-pacific-northwest"
+      : "https://github.com/octocat/Hello-World"
     var cancelled = false
     var offline = false
     var requestID: String?
@@ -45,6 +48,11 @@
       case "/runs" where CommandLine.arguments.contains("-firstUse"): return ["runs": []]
       case "/runs":
         return ["runs": [["id": "old", "project": repo, "prompt": "What does the README say?"]]]
+      case "/runs/old" where CommandLine.arguments.contains("-failure"):
+        return [
+          "status": "failed", "result": "The repository is unavailable. Check its URL.",
+          "events": [["seq": 1, "text": "Opening the repository…"]],
+        ]
       case "/runs/old":
         return ["status": "completed", "result": "The README contains one line, **Hello World!**"]
       case "/runs/new%3A1":
@@ -73,6 +81,10 @@
       if session != nil { logout() }
       await pair()
       await refresh()
+      if CommandLine.arguments.contains("-failure") {
+        precondition(timeline.runs.first?.failure != nil)
+        return
+      }
       precondition(session != nil && timeline.runs.first?.status == "completed")
       timeline.draft = "Suggest a short introduction for this project."
       await send()

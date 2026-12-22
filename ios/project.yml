@@ -20,6 +20,13 @@ targets:
       SWIFT_VERSION: "5.0"
       SWIFT_ENABLE_BARE_SLASH_REGEX: YES
       SUPPORTS_MACCATALYST: NO
+  MewTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [MewTests, Mew/Timeline.swift, Mew/TimelineStore.swift, Mew/Markdown.swift]
+    settings:
+      GENERATE_INFOPLIST_FILE: YES
+      PRODUCT_BUNDLE_IDENTIFIER: dev.nuanced.mew.ios.tests
   MewUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -36,4 +43,4 @@ schemes:
       targets:
         Mew: all
     test:
-      targets: [MewUITests]
+      targets: [MewTests, MewUITests]

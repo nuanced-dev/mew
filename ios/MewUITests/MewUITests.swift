@@ -9,14 +9,30 @@ final class MewUITests: XCTestCase {
     add(image)
   }
 
+  @MainActor private func open(_ name: String, in app: XCUIApplication) {
+    let destination = app.descendants(matching: .any)[name].firstMatch
+    if app.buttons["Navigation"].exists {
+      app.buttons["Navigation"].tap()
+    } else if !destination.exists || !destination.isHittable {
+      // In portrait, some iPadOS versions initially collapse the sidebar.
+      let toggle = app.buttons.matching(
+        NSPredicate(format: "label CONTAINS[c] 'sidebar' OR label CONTAINS[c] 'side bar'")
+      ).firstMatch
+      if toggle.exists { toggle.tap() }
+    }
+    XCTAssertTrue(destination.waitForExistence(timeout: 8), "Missing destination \(name)")
+    destination.tap()
+  }
+
   @MainActor func testLargeTextAndReducedMotion() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
-    app.launchArguments = ["-fixture", "-exercise", "-largeDark", "-reduceMotion"]
+    app.launchArguments = ["-fixture", "-exercise", "-largeDark", "-reduceMotion", "-longProject"]
     app.launch()
     XCTAssertTrue(
       app.staticTexts["Suggest a short introduction for this project."].waitForExistence(
         timeout: 12))
+    XCTAssertTrue(app.buttons["projectPicker"].label.contains("pacific-northwest"))
     capture("large")
     try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait])
     let field = app.textFields["composer"]
@@ -70,6 +86,42 @@ final class MewUITests: XCTestCase {
     XCTAssertTrue(app.buttons["activeWork"].waitForNonExistence(timeout: 6))
   }
 
+  @MainActor func testHistoryAndFailureRecovery() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["-fixture", "-exercise", "-failure"]
+    app.launch()
+    let review = app.buttons["Run failed · Review request"]
+    XCTAssertTrue(review.waitForExistence(timeout: 12))
+    capture("failed")
+    let field = app.textFields["composer"]
+    field.tap()
+    field.typeText("Keep this draft")
+    app.buttons["Dismiss keyboard"].tap()
+    review.tap()
+    let append = app.buttons["Append to existing draft"]
+    XCTAssertTrue(append.waitForExistence(timeout: 5))
+    capture("failureDetails")
+    append.tap()
+    XCTAssertTrue(append.waitForNonExistence(timeout: 4))
+    let text = field.value as? String ?? ""
+    XCTAssertTrue(text.hasPrefix("Keep this draft"))
+    XCTAssertTrue(text.hasSuffix("What does the README say?"))
+    open("History", in: app)
+    let row = app.buttons.matching(
+      NSPredicate(format: "label CONTAINS 'What does the README say?'")
+    ).firstMatch
+    XCTAssertTrue(row.waitForExistence(timeout: 4))
+    row.tap()
+    let jump = app.buttons["Show in conversation"]
+    XCTAssertTrue(jump.waitForExistence(timeout: 4))
+    XCTAssertTrue(app.staticTexts["Opening the repository…"].exists)
+    capture("history")
+    jump.tap()
+    XCTAssertTrue(jump.waitForNonExistence(timeout: 4))
+    XCTAssertTrue(review.exists)
+  }
+
   @MainActor func testCloudFlow() {
     continueAfterFailure = false
     let app = XCUIApplication()
@@ -78,6 +130,10 @@ final class MewUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["What does the README say?"].waitForExistence(timeout: 12))
     let field = app.descendants(matching: .any)["composer"].firstMatch
     XCTAssertTrue(field.waitForExistence(timeout: 3))
+    XCTAssertFalse(
+      app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'Completed'")).firstMatch
+        .exists)
+    XCTAssertTrue(app.staticTexts["The README contains one line, Hello World!"].exists)
     capture("home")
     field.tap()
     let start = CACurrentMediaTime()
@@ -98,6 +154,9 @@ final class MewUITests: XCTestCase {
     retry.tap()
     let active = app.buttons["activeWork"]
     XCTAssertTrue(active.waitForExistence(timeout: 4))
+    XCTAssertTrue(
+      app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Reading README.md'")).firstMatch
+        .exists)
     capture("running")
     active.tap()
     capture("work")
@@ -114,29 +173,44 @@ final class MewUITests: XCTestCase {
     app.buttons["Use project"].tap()
     XCTAssertTrue(app.buttons["Use project"].waitForNonExistence(timeout: 4))
     XCTAssertTrue(app.buttons["projectPicker"].label.contains("octocat/Docs"))
-    if app.buttons["Navigation"].exists { app.buttons["Navigation"].tap() }
-    XCTAssertTrue(app.buttons["Documents"].waitForExistence(timeout: 4))
-    app.buttons["Documents"].tap()
-    let editor = app.textViews.firstMatch
+    open("Documents", in: app)
+    let editor = app.textViews["Markdown text"]
     XCTAssertTrue(editor.waitForExistence(timeout: 4))
     editor.tap()
-    editor.typeText("A **short** note")
+    app.buttons["Heading"].tap()
+    editor.typeText("Field notes\n\nA **short** note\n\n")
+    app.buttons["Bullet list"].tap()
+    editor.typeText("Compare the first two samples")
+    XCTAssertTrue((editor.value as? String)?.hasPrefix("## Field notes") == true)
+    XCTAssertTrue((editor.value as? String)?.contains("- Compare") == true)
+    capture("editing")
     app.buttons["Close"].tap()
+    XCTAssertTrue(app.buttons["Keep draft"].waitForExistence(timeout: 4))
+    capture("keep")
     app.buttons["Keep draft"].tap()
     XCTAssertTrue(app.buttons["Close"].waitForNonExistence(timeout: 4))
-    if app.buttons["Navigation"].exists { app.buttons["Navigation"].tap() }
-    XCTAssertTrue(app.buttons["Documents"].waitForExistence(timeout: 4))
-    app.buttons["Documents"].tap()
+    open("Documents", in: app)
     XCTAssertTrue(app.buttons["Preview"].waitForExistence(timeout: 4))
     app.buttons["Preview"].tap()
     XCTAssertTrue(app.staticTexts["A short note"].waitForExistence(timeout: 3))
+    XCTAssertTrue(app.staticTexts["Field notes"].exists)
     capture("document")
     app.buttons["Close"].tap()
+    XCTAssertTrue(app.buttons["Discard"].waitForExistence(timeout: 4))
+    capture("discard")
     app.buttons["Discard"].tap()
     XCTAssertTrue(app.buttons["Close"].waitForNonExistence(timeout: 4))
-    if app.buttons["Navigation"].exists { app.buttons["Navigation"].tap() }
-    XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 4))
-    app.buttons["Settings"].tap()
+    app.terminate()
+    app.launchArguments = ["-fixture"]
+    app.launch()
+    XCTAssertTrue(field.waitForExistence(timeout: 8))
+    open("Documents", in: app)
+    XCTAssertTrue(editor.waitForExistence(timeout: 5))
+    XCTAssertTrue((editor.value as? String ?? "").isEmpty)
+    capture("discarded")
+    app.buttons["Close"].tap()
+    XCTAssertTrue(app.buttons["Close"].waitForNonExistence(timeout: 4))
+    open("Settings", in: app)
     XCTAssertTrue(app.buttons["Refresh runs"].waitForExistence(timeout: 4))
     capture("settings")
     app.buttons["Done"].firstMatch.tap()
