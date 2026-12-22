@@ -203,7 +203,7 @@ class Admission(unittest.TestCase):
         stamp = "2026-12-22T02:00:00Z"
         receipt = dict(revision=sha,version="0.1.4",run=27,assets={"Mew-mac-arm64.zip": "1"*64})
         binding = publish.binding(receipt)
-        env = dict(GITHUB_RUN_ID="31", GITHUB_SHA=sha, MEW_NATIVE=binding, MEW_CLOUD=binding)
+        env = dict(GITHUB_RUN_ID="31", GITHUB_SHA=sha, MEW_NATIVE=binding, MEW_UPDATER=binding)
         results = [dict(name=name, status="completed", conclusion="success", head_sha=sha, run_id=31, run_attempt=1,
                         started_at=stamp, steps=[dict(name="Verify "+name, conclusion="success")])
                    for name in publish.GATES]
@@ -214,7 +214,7 @@ class Admission(unittest.TestCase):
                                 (results[1],"status","pending"), (results[1],"started_at","2026-12-21T01:10:00Z"),
                                 (results[0],"name","other"), (results[0],"run_id",27), (results[1],"run_attempt",2),
                                 (results[1]["steps"][0],"conclusion","skipped"), (env,"MEW_NATIVE",""),
-                                (env,"MEW_CLOUD","approved"), (receipt,"run",28), (receipt,"revision","6"*40),
+                                (env,"MEW_UPDATER","approved"), (receipt,"run",28), (receipt,"revision","6"*40),
                                 (receipt["assets"],"Mew-mac-arm64.zip","2"*64)]:
             before = obj[key]
             obj[key] = value

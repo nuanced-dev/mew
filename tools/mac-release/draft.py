@@ -85,9 +85,9 @@ def prepare():
         print("### Signed Mew", VERSION, "\n\nPublic revision", REVISION, "\n", file=summary)
         for name, value in hashes.items():
             print("-", name, value, file=summary)
-        print("\nDraft only. Require independent native and deployed service results.", file=summary)
+        print("\nDraft only. Require independent native recovery and signed updater results.", file=summary)
     print("Verified signed draft", VERSION, REVISION)
-    print("Publication and installation held for native migration and deployed service checks.")
+    print("Publication and installation held for native recovery and signed updater checks.")
 
 
 if __name__ == "__main__":

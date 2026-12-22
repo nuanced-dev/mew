@@ -128,7 +128,7 @@ if (require.main === module) {
     check(process.env.GITHUB_JOB === 'deployed-cloud' && process.env.RUNNER_ENVIRONMENT === 'github-hosted')
     const probe = config(process.env.MEW_CLOUD_PROBE || '')
     delete process.env.MEW_CLOUD_PROBE
-    const {cloud} = require(resolve('out/Mew-darwin-arm64/Mew.app/Contents/Resources/app/cloud.cjs'))
+    const {cloud} = require(resolve('out/build/cloud.cjs'))
     await qualify(probe,cloud,fetch)
   }
   run().catch(() => { console.error('Deployed Cloud verification failed'); process.exitCode = 1 })

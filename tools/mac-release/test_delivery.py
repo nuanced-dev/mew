@@ -71,6 +71,17 @@ class Prepare(unittest.TestCase):
                     with self.assertRaises(SystemExit):
                         route.source_pin(head, "0.1.4")
 
+    def test_retained_summary_edits_are_pinned_to_both_blobs(self):
+        for path, pair in route.SUMMARY_EDITS.items():
+            old, new = [f"100644 blob {blob}\t{path}" for blob in pair]
+            for before, after in [(old, new), (old, old), (new, new), (old, new.replace("100644","120000"))]:
+                with patch.object(route, "git", side_effect=[HEAD, route.FIRST, f"{HEAD} {route.FIRST}", path, before, after]):
+                    if (before, after) == (old, new):
+                        self.assertEqual(route.source_pin(HEAD, "0.1.4"),route.FIRST)
+                    else:
+                        with self.assertRaises(SystemExit):
+                            route.source_pin(HEAD, "0.1.4")
+
     def test_ci_lookup_fails_closed_and_rechecks_both_jobs(self):
         row = dict(id=31, run_attempt=2, status="completed")
         with patch.object(route,"runs",side_effect=[[],[row,row],[row]]), patch.object(route,"check_source") as match:
@@ -181,12 +192,17 @@ class Handoff(unittest.TestCase):
             self.assertIn("PATCH",post.call_args.args[0])
             self.assertEqual(json.loads(post.call_args.kwargs["input"])["make_latest"],"true")
 
-    def test_no_unsafe_profile_source(self):
-        good = "https://github.com/nuanced-dev/mew/releases/download/v0.1.1/Mew-mac-arm64.zip"
-        verify.legacy_source(good,"a"*64)
-        for url in (None,"",good+"?token=value",good.replace("https","http"),good.replace("mew/","other/")):
-            with self.assertRaises(SystemExit):
-                verify.legacy_source(url,"a"*64)
+    def test_delivery_is_independent_of_external_fixtures(self):
+        delivery = Path(".github/workflows/mac-delivery.yml").read_text()
+        optional = Path(".github/workflows/cloud-integration.yml").read_text()
+        self.assertEqual(publish.GATES, {"native-migration":"MEW_NATIVE", "signed-updater":"MEW_UPDATER"})
+        for marker in ("MEW_LEGACY_", "MEW_CLOUD_PROBE", "deployed-cloud"):
+            self.assertNotIn(marker, delivery)
+        self.assertIn("on: workflow_dispatch", optional)
+        self.assertIn("github.ref_protected", optional)
+        self.assertIn("secrets.MEW_CLOUD_PROBE", optional)
+        self.assertNotIn("write", optional)
+        self.assertNotIn("publish.py", optional)
 
     def test_signing_is_isolated_and_delivery_has_no_dispatch(self):
         signer = Path(".github/workflows/mac-release.yml").read_text()
@@ -197,7 +213,7 @@ class Handoff(unittest.TestCase):
         self.assertNotIn("statuses: write",signer+delivery)
         self.assertNotIn("actions: write",signer+delivery)
         self.assertEqual((signer+delivery).count("contents: write"),2)
-        self.assertIn("needs: [select, publish, native-migration, deployed-cloud]",delivery)
+        self.assertIn("needs: [select, publish, native-migration, signed-updater]",delivery)
         self.assertIn("if: success() && steps.gates.outputs.ready == 'true'",delivery)
         publisher = delivery.split("\n  publish:\n")[1].split("\n  public:\n")[0]
         self.assertLess(publisher.index("publish.py ready"),publisher.index("publish.py publish"))

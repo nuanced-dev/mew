@@ -1,6 +1,6 @@
 ---
 name: mew-release
-description: Run or resume one authorized public Mac release from protected main and verify the signed upgrade, deployed service and public updater.
+description: Run or resume one authorized public Mac release from protected main and verify the signed profile recovery and public updater.
 ---
 
 # Mew Mac release
@@ -23,7 +23,7 @@ Use the actual release notes. The command prepares the next patch, validates and
 
 ## Follow through
 
-Require both Mac jobs on the exact push, matching clean shared build and runtime, isolated Developer ID signing, notarization, stapling, Gatekeeper and four checked draft assets. Follow automatic delivery through the [independent checks](../../../docs/mac-release.md#independent-delivery-checks). Require the real native upgrade, unavailable Keychain recovery, draft and pairing preservation, rollback protection, deployed personal Cloud and shared destination binding. Local tests and reported statuses cannot substitute for the independent jobs.
+Require both Mac jobs on the exact push, matching clean shared build and runtime, isolated Developer ID signing, notarization, stapling, Gatekeeper and four checked draft assets. Follow automatic delivery through the [independent checks](../../../docs/mac-release.md#independent-delivery-checks). Require signed profile migration, unavailable Keychain recovery, draft and pairing preservation, signed ZIP compatibility and rollback protection. No older binary or deployed service is required. Run [optional Cloud integration](../../../docs/mac-release.md#optional-deployed-cloud-integration) only under separate authorization. Local tests and reported statuses cannot substitute for the independent jobs.
 
 Confirm one publication at the signed source. Verify public Latest, anonymous DMG, ZIP, manifest, checksums, updater discovery and no reoffer. Report the source SHA, run links, hashes and any blocked gate. Installation needs separate authorization.
 

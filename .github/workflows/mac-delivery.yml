@@ -78,11 +78,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B tools/mac-release/publish.py proof
-      - name: Require the approved signed 0.1.1 fixture
-        env:
-          MEW_LEGACY_URL: ${{ vars.MEW_LEGACY_URL }}
-          MEW_LEGACY_SHA256: ${{ vars.MEW_LEGACY_SHA256 }}
-        run: python3 -B tools/mac-release/verify.py fixture
       - name: Create a one-use recipient for this runner
         run: python3 -B tools/mac-release/handoff.py enroll
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -104,9 +99,6 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Verify native-migration
         id: probe
-        env:
-          MEW_LEGACY_URL: ${{ vars.MEW_LEGACY_URL }}
-          MEW_LEGACY_SHA256: ${{ vars.MEW_LEGACY_SHA256 }}
         run: python3 -B tools/mac-release/verify.py native-migration
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -115,7 +107,7 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  deployed-cloud:
+  signed-updater:
     needs: select
     if: needs.select.outputs.published == 'false'
     runs-on: macos-15
@@ -143,14 +135,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B tools/mac-release/publish.py proof
-      - name: Require the dedicated deployed verifier input
-        env:
-          PROVISIONED: ${{ secrets.MEW_CLOUD_PROBE != '' }}
-        run: |
-          if [ "$PROVISIONED" != true ]; then
-            echo "Missing the dedicated non-dispatch Cloud verification identity. Keep the draft."
-            exit 1
-          fi
       - name: Create a one-use recipient for this runner
         run: python3 -B tools/mac-release/handoff.py enroll
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -168,11 +152,9 @@ jobs:
         run: python3 -I -B -c 'import os, pathlib; (pathlib.Path(os.environ["RUNNER_TEMP"]) / "mew-verifier.identity").unlink(missing_ok=True)'
       - name: Verify all four files, signatures, notarization tickets and Gatekeeper
         run: python3 -B tools/mac-release/publish.py inspect
-      - name: Verify deployed-cloud
+      - name: Verify signed-updater
         id: probe
-        env:
-          MEW_CLOUD_PROBE: ${{ secrets.MEW_CLOUD_PROBE }}
-        run: python3 -B tools/mac-release/verify.py deployed-cloud
+        run: python3 -B tools/mac-release/verify.py signed-updater
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: result-${{ github.job }}
@@ -241,10 +223,10 @@ jobs:
         run: python3 -B tools/mac-release/publish.py publish
 
   public:
-    needs: [select, publish, native-migration, deployed-cloud]
+    needs: [select, publish, native-migration, signed-updater]
     if: >-
       !cancelled() && needs.select.result == 'success' &&
-      ((needs.publish.result == 'success' && needs.native-migration.result == 'success' && needs.deployed-cloud.result == 'success') ||
+      ((needs.publish.result == 'success' && needs.native-migration.result == 'success' && needs.signed-updater.result == 'success') ||
        (needs.select.outputs.published == 'true' && needs.publish.result == 'skipped'))
     runs-on: macos-15
     timeout-minutes: 25

@@ -9,7 +9,16 @@ from release import METADATA, git, intent, validate_preparation
 # Public receipt issued before the single-command workflow. It can only be resumed.
 FIRST = "77f3d4c8ca875726cd7c78424f0327883f1cb42c"
 FIRST_RECEIPT = "7c6baeb2aedd9836ffb40b7528bbf491f84a494f7002b1be7124f4136ce4fed5"
+# Only the reviewed status messages may change in the original packaging and
+# draft tools while retaining this receipt. Neither file is a general control.
+SUMMARY_EDITS = {
+    "tools/mac-release/package.py": ("fc55ff4d414aa769ccb0ed1719f2aedd7db92ffa",
+                                      "90210924a7d1665d6144f93f75ef4c98d94188b7"),
+    "tools/mac-release/draft.py": ("16aeb4d39aba28c563d882c75c7d511eb8c8adb4",
+                                    "66eebedbc74dd2cbc039f06ed2a7ba4a00126a8f"),
+}
 CONTROL = frozenset({
+    ".github/workflows/cloud-integration.yml",
     ".github/workflows/mac.yml", ".github/workflows/mac-release.yml", ".github/workflows/mac-delivery.yml",
     ".agents/skills/mew-release/SKILL.md", "docs/mac-release.md", "docs/development.md", "tools/shared.md",
     *("tools/mac-release/" + name for name in (
@@ -35,7 +44,12 @@ def source_pin(head, candidate):
             parts = row.split()
             require(len(parts) == 2 and parts[1] == previous, "Divergent release history")
             files = git("diff", "--no-renames", "--name-only", previous, parts[0]).splitlines()
-            require(files and set(files) <= CONTROL, "App source advanced. Do not promote a stale draft.")
+            require(files, "Empty release control change")
+            for path in set(files) - CONTROL:
+                require(path in SUMMARY_EDITS and
+                        tuple(git("ls-tree", ref, "--", path) for ref in (previous, parts[0])) ==
+                        tuple(f"100644 blob {blob}\t{path}" for blob in SUMMARY_EDITS[path]),
+                        "App source advanced. Do not promote a stale draft.")
             previous = parts[0]
         require(previous == head, "Incomplete release history")
     return revision

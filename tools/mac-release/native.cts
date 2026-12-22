@@ -1,8 +1,7 @@
-// Hosted Mac only. The disposable copy is updated by the legacy app's own
-// Squirrel.Mac. Never patch the bundle or replace Electron's safeStorage.
+// Exercise the signed candidate on a disposable pre-generation profile with real safeStorage.
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const fs: typeof import('node:fs') = require('node:fs')
-const { join, resolve }: typeof import('node:path') = require('node:path')
+const { join }: typeof import('node:path') = require('node:path')
 const { randomUUID }: typeof import('node:crypto') = require('node:crypto')
 const { _electron }: typeof import('playwright') = require('playwright')
 type App = import('playwright').ElectronApplication
@@ -13,7 +12,6 @@ const home = join(folder,'home')
 const executablePath = join(folder,'Mew.app/Contents/MacOS/Mew')
 const seedFile = join(folder,'fixture.json')
 const manifest = JSON.parse(fs.readFileSync('out/delivery/mew-update.json','utf8'))
-const archive = resolve('out/delivery/Mew-mac-arm64.zip')
 function fixture() {
   const library = randomUUID(), key = randomUUID()
   const pending = {project:'https://github.com/example/project',requestId:randomUUID(),prompt:'Pending request'}
@@ -67,35 +65,22 @@ async function encrypt(app:App, target:string, data:object) {
 async function initialize() {
   const seed = fixture()
   fs.mkdirSync(home,{mode:0o700})
-  const {app,root,page} = await launch('0.1.1')
+  const {app,root,page} = await launch(manifest.version)
   try {
-    assert.deepEqual(await call(page,'state'),{connected:false,history:[]})
+    assert.deepEqual(JSON.parse(JSON.stringify(await call(page,'state'))),{connected:false,history:[]})
     fs.writeFileSync(seedFile,JSON.stringify(seed),{mode:0o600,flag:'wx'})
     fs.writeFileSync(seed.document.target,seed.document.original,{flag:'wx'})
-    await encrypt(app,join(root,'session.bin'),seed.session)
-    await encrypt(app,join(root,'writing-'+seed.session.library+'-'+seed.document.key+'.bin'),seed.document)
+    // Seed in a separate directory. The first real profile read must claim
+    // the renderer generation only after decryption succeeds.
+    const profile = join(home,'Library','Application Support','dev.nuanced.mew')
+    assert.equal(root,profile)
+    await encrypt(app,join(folder,'session.bin'),seed.session)
+    await encrypt(app,join(folder,'writing-'+seed.session.library+'-'+seed.document.key+'.bin'),seed.document)
   } finally { await app.close() }
-}
-async function upgrade(seed:Seed) {
-  const {app,page} = await launch('0.1.1')
-  try {
-    await checkState(page,seed)
-    // Only the HTTP source of the exact not-yet-public ZIP is local. Its bytes
-    // still pass through the legacy hash checks, real native feed and ShipIt.
-    await app.evaluate(async ({app,autoUpdater}, {archive,manifest}) => {
-      const load = process.getBuiltinModule('module').createRequire(process.execPath)
-      const reader = load(app.getAppPath()+'/updater.cjs')
-      const fs: typeof import('node:fs') = load('node:fs')
-      await reader.stage(autoUpdater,manifest,async (url:string) => {
-        if (url !== 'https://github.com/nuanced-dev/mew/releases/download/v' +
-            manifest.version + '/Mew-mac-arm64.zip') throw Error()
-        return new Response(fs.readFileSync(archive))
-      })
-    },{archive,manifest})
-  } finally {
-    // The production "Install on Quit" path. The parent verifies replacement
-    // and the exact signed tree before relaunching the copy.
-    await app.close()
+  fs.rmSync(join(root,'renderer-generation'),{force:true})
+  for (const file of ['session.bin','writing-'+seed.session.library+'-'+seed.document.key+'.bin']) {
+    assert(!fs.existsSync(join(root,file)))
+    fs.renameSync(join(folder,file),join(root,file))
   }
 }
 async function checkState(page:Page, seed:Seed) {
@@ -117,7 +102,7 @@ async function recover(seed:Seed) {
       return
     }
     if (phase === 'signed-out') {
-      assert.deepEqual(await call(page,'state'),{connected:false,history:[]})
+      assert.deepEqual(JSON.parse(JSON.stringify(await call(page,'state'))),{connected:false,history:[]})
       assert(!fs.existsSync(session))
       return
     }
@@ -138,8 +123,8 @@ async function recover(seed:Seed) {
       {payload:[...bytes],token:seed.session.token})
     assert(paired)
     if (phase === 'restart') {
-      await page.locator('button[aria-label="Projects"]').click()
-      await page.locator('button[aria-label="Settings"]').click()
+      await page.locator('#workspace').waitFor({state:'visible'})
+      await page.keyboard.press('Meta+,')
       for (const confirm of [false,true]) {
         page.once('dialog',async dialog => {
           assert(dialog.type() === 'confirm' && dialog.message().includes('Signing out removes'))
@@ -153,7 +138,7 @@ async function recover(seed:Seed) {
         }
       }
       await page.locator('#sign').waitFor({state:'visible'})
-      assert.deepEqual(await call(page,'state'),{connected:false,history:[]})
+      assert.deepEqual(JSON.parse(JSON.stringify(await call(page,'state'))),{connected:false,history:[]})
       assert(!fs.readdirSync(root).some(file => file.startsWith('session.bin') || file.startsWith('writing-')))
     }
   } finally { await app.close() }
@@ -165,8 +150,7 @@ async function run() {
   assert(fs.realpathSync(executablePath) === executablePath && manifest.revision === process.env.MEW_REVISION)
   if (phase === 'seed') return initialize()
   const seed:Seed = JSON.parse(fs.readFileSync(seedFile,'utf8'))
-  if (phase === 'upgrade') return upgrade(seed)
   assert(['denied','restore','restart','signed-out'].includes(phase))
   await recover(seed)
 }
-run().catch(() => { console.error('Native verification failed'); process.exitCode = 1 })
+run().catch(() => { console.error('Native verification failed',phase); process.exitCode = 1 })

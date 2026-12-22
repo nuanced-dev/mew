@@ -18,7 +18,7 @@ from sign import DELIVERY, DMG, MANIFEST, ZIP, run, targets
 
 SIGNED = PROOF.with_name("signed.json")
 FILES = (DMG, ZIP, MANIFEST, DELIVERY / "SHA256SUMS")
-GATES = {"native-migration": "MEW_NATIVE", "deployed-cloud": "MEW_CLOUD"}
+GATES = {"native-migration": "MEW_NATIVE", "signed-updater": "MEW_UPDATER"}
 
 
 def successful_candidate(api, revision, selected):

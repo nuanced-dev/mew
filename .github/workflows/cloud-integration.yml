@@ -1,0 +1,27 @@
+name: Optional Mew Cloud integration
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  deployed-cloud:
+    if: github.repository == 'nuanced-dev/mew' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26.12.1
+          package-manager-cache: false
+      - name: Compile the reviewed Cloud client
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+      - name: Check deployed reads and non-dispatch decisions
+        env:
+          MEW_CLOUD_PROBE: ${{ secrets.MEW_CLOUD_PROBE }}
+        run: node tools/mac-release/deployed.cts

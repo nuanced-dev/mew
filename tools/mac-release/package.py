@@ -145,8 +145,8 @@ def verify():
                   verifiedAgainstPush=True, startup={key: True for key in STARTUP},
                   damagedAssetsRejected=True, recoveryVerified=True, signOutVerified=report["signOutVerified"],
                   signing=False, publicationEligible=False, installationEligible=False,
-                  outstanding=["Developer ID and notarization", "native signed upgrade and legacy Keychain recovery",
-                               "deployed shared destination and personal Cloud compatibility"])
+                  outstanding=["Developer ID and notarization", "signed profile and Keychain recovery",
+                               "signed updater compatibility"])
     save(PROOF, record)
     with open(os.environ["GITHUB_OUTPUT"], "a") as outputs:
         print("bundle=" + report["bundleSha256"], file=outputs)
@@ -157,7 +157,7 @@ def verify():
         print("\nPublic revision", REVISION, "\n", file=summary)
         for key in DIGESTS:
             print("-", key, report[key], file=summary)
-        print("\nPackaged startup, tamper rejection and recovery passed. Service and migration checks require "
+        print("\nPackaged startup, tamper rejection and recovery passed. Updater and migration checks require "
               "separate qualification. Publication and installation remain blocked.", file=summary)
 
 
