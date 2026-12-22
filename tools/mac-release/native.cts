@@ -1,0 +1,172 @@
+// Hosted Mac only. The disposable copy is updated by the legacy app's own
+// Squirrel.Mac. Never patch the bundle or replace Electron's safeStorage.
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const fs: typeof import('node:fs') = require('node:fs')
+const { join, resolve }: typeof import('node:path') = require('node:path')
+const { randomUUID }: typeof import('node:crypto') = require('node:crypto')
+const { _electron }: typeof import('playwright') = require('playwright')
+type App = import('playwright').ElectronApplication
+type Page = import('playwright').Page
+const phase = process.argv[2]
+const folder = fs.realpathSync(process.argv[3])
+const home = join(folder,'home')
+const executablePath = join(folder,'Mew.app/Contents/MacOS/Mew')
+const seedFile = join(folder,'fixture.json')
+const manifest = JSON.parse(fs.readFileSync('out/delivery/mew-update.json','utf8'))
+const archive = resolve('out/delivery/Mew-mac-arm64.zip')
+function fixture() {
+  const library = randomUUID(), key = randomUUID()
+  const pending = {project:'https://github.com/example/project',requestId:randomUUID(),prompt:'Pending request'}
+  return {
+    session:{token:randomUUID(),library,pending,history:[{id:randomUUID(),prompt:'Previous request'}]},
+    document:{key,target:join(home,'Original.md'),original:'Original',draft:'Unfinished',versions:[],
+      review:{comments:[{quote:'Saved',messages:['Review this']}],note:'Unsent note'}},
+    drafts:[['home','Unsent text',null,randomUUID()],['other','Other draft',pending.project,randomUUID()]],
+    scope:{key:randomUUID()+':'+randomUUID(),writer:randomUUID()},
+    cache:{draft:'Private session draft',body:{requestId:randomUUID()}}
+  }
+}
+type Seed = ReturnType<typeof fixture>
+async function launch(version:string) {
+  // Supplying the executable explicitly avoids the test browser's keychain switches.
+  const app = await _electron.launch({executablePath,timeout:30000,cwd:home,
+    env:{HOME:home,CFFIXED_USER_HOME:home,TMPDIR:folder+'/',PATH:'/usr/bin:/bin',
+      NODE_USE_ENV_PROXY:'1',HTTPS_PROXY:'http://127.0.0.1:1',NO_PROXY:'127.0.0.1,localhost'},
+    args:['--noerrdialogs','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']})
+  const info = await app.evaluate(({app}) => ({
+    root:app.getPath('userData'), version:app.getVersion(), packaged:app.isPackaged,
+    mock:app.commandLine.hasSwitch('use-mock-keychain')
+  }))
+  assert.equal(info.version,version)
+  assert(info.packaged && !info.mock)
+  const root = fs.realpathSync(info.root)
+  assert(root.startsWith(home + '/') && root.endsWith('/dev.nuanced.mew'))
+  const page = await app.firstWindow()
+  await page.waitForFunction(() => typeof (window as unknown as {mew?:unknown}).mew === 'function')
+  return {app,root,page}
+}
+async function ipc(page:Page, action:string, args?:object) {
+  return page.evaluate(({action,args}) => (window as unknown as {
+    mew:(action:string,args?:object)=>Promise<{value?:unknown,error?:boolean}>
+  }).mew(action,args),{action,args})
+}
+async function call(page:Page, action:string, args?:object) {
+  const result = await ipc(page,action,args)
+  assert(!result.error)
+  return result.value
+}
+async function encrypt(app:App, target:string, data:object) {
+  const value = await app.evaluate(({safeStorage}, input) => {
+    if (!safeStorage.isEncryptionAvailable()) throw Error()
+    const bytes = safeStorage.encryptString(input)
+    if (safeStorage.decryptString(bytes) !== input) throw Error()
+    return [...bytes]
+  }, JSON.stringify(data))
+  fs.writeFileSync(target,Buffer.from(value),{mode:0o600,flag:'wx'})
+}
+async function initialize() {
+  const seed = fixture()
+  fs.mkdirSync(home,{mode:0o700})
+  const {app,root,page} = await launch('0.1.1')
+  try {
+    assert.deepEqual(await call(page,'state'),{connected:false,history:[]})
+    fs.writeFileSync(seedFile,JSON.stringify(seed),{mode:0o600,flag:'wx'})
+    fs.writeFileSync(seed.document.target,seed.document.original,{flag:'wx'})
+    await encrypt(app,join(root,'session.bin'),seed.session)
+    await encrypt(app,join(root,'writing-'+seed.session.library+'-'+seed.document.key+'.bin'),seed.document)
+  } finally { await app.close() }
+}
+async function upgrade(seed:Seed) {
+  const {app,page} = await launch('0.1.1')
+  try {
+    await checkState(page,seed)
+    // Only the HTTP source of the exact not-yet-public ZIP is local. Its bytes
+    // still pass through the legacy hash checks, real native feed and ShipIt.
+    await app.evaluate(async ({app,autoUpdater}, {archive,manifest}) => {
+      const load = process.getBuiltinModule('module').createRequire(process.execPath)
+      const reader = load(app.getAppPath()+'/updater.cjs')
+      const fs: typeof import('node:fs') = load('node:fs')
+      await reader.stage(autoUpdater,manifest,async (url:string) => {
+        if (url !== 'https://github.com/nuanced-dev/mew/releases/download/v' +
+            manifest.version + '/Mew-mac-arm64.zip') throw Error()
+        return new Response(fs.readFileSync(archive))
+      })
+    },{archive,manifest})
+  } finally {
+    // The production "Install on Quit" path. The parent verifies replacement
+    // and the exact signed tree before relaunching the copy.
+    await app.close()
+  }
+}
+async function checkState(page:Page, seed:Seed) {
+  const {pending,history} = seed.session
+  assert.deepEqual(await call(page,'state'),{connected:true,pending,history})
+  const doc = await call(page,'recoverMarkdown',{key:seed.document.key}) as Record<string,unknown>
+  assert.equal(doc.draft,seed.document.draft)
+  assert.deepEqual(doc.review,seed.document.review)
+  assert.equal(fs.readFileSync(seed.document.target,'utf8'),seed.document.original)
+}
+async function recover(seed:Seed) {
+  const {app,root,page} = await launch(manifest.version)
+  try {
+    const session = join(root,'session.bin')
+    if (phase === 'denied') {
+      assert((await ipc(page,'state')).error)
+      assert((await ipc(page,'saveComposerDrafts',{entries:[]})).error)
+      assert(!fs.existsSync(join(root,'renderer-generation')))
+      return
+    }
+    if (phase === 'signed-out') {
+      assert.deepEqual(await call(page,'state'),{connected:false,history:[]})
+      assert(!fs.existsSync(session))
+      return
+    }
+    await checkState(page,seed)
+    assert.equal(fs.readFileSync(join(root,'renderer-generation'),'utf8'),String(manifest.rendererGeneration))
+    if (phase === 'restore') {
+      await call(page,'saveComposerDrafts',{entries:seed.drafts})
+      await call(page,'sessionCache',seed.scope)
+      await call(page,'saveSessionCache',{...seed.scope,value:seed.cache})
+      fs.writeFileSync(session+'.'+randomUUID()+'.tmp','interrupted',{flag:'wx'})
+    }
+    assert.deepEqual(await call(page,'composerDrafts'),seed.drafts)
+    assert.deepEqual(await call(page,'sessionCache',seed.scope),seed.cache)
+    const bytes = fs.readFileSync(session)
+    assert(!bytes.includes(seed.session.token) && !bytes.includes(seed.cache.draft))
+    const paired = await app.evaluate(({safeStorage},{payload,token}) =>
+      JSON.parse(safeStorage.decryptString(Buffer.from(payload))).token === token,
+      {payload:[...bytes],token:seed.session.token})
+    assert(paired)
+    if (phase === 'restart') {
+      await page.locator('button[aria-label="Projects"]').click()
+      await page.locator('button[aria-label="Settings"]').click()
+      for (const confirm of [false,true]) {
+        page.once('dialog',async dialog => {
+          assert(dialog.type() === 'confirm' && dialog.message().includes('Signing out removes'))
+          if (confirm) await dialog.accept()
+          else await dialog.dismiss()
+        })
+        await page.locator('#out').click()
+        if (!confirm) {
+          await checkState(page,seed)
+          assert.deepEqual(await call(page,'composerDrafts'),seed.drafts)
+        }
+      }
+      await page.locator('#sign').waitFor({state:'visible'})
+      assert.deepEqual(await call(page,'state'),{connected:false,history:[]})
+      assert(!fs.readdirSync(root).some(file => file.startsWith('session.bin') || file.startsWith('writing-')))
+    }
+  } finally { await app.close() }
+}
+async function run() {
+  assert(process.platform === 'darwin' && process.arch === 'arm64' && process.env.RUNNER_ENVIRONMENT === 'github-hosted')
+  assert(process.env.GITHUB_JOB === 'native-migration' && process.env.GITHUB_REPOSITORY === 'nuanced-dev/mew')
+  assert(folder.startsWith(fs.realpathSync(process.env.RUNNER_TEMP!)+'/mew-upgrade-'))
+  assert(fs.realpathSync(executablePath) === executablePath && manifest.revision === process.env.MEW_REVISION)
+  if (phase === 'seed') return initialize()
+  const seed:Seed = JSON.parse(fs.readFileSync(seedFile,'utf8'))
+  if (phase === 'upgrade') return upgrade(seed)
+  assert(['denied','restore','restart','signed-out'].includes(phase))
+  await recover(seed)
+}
+run().catch(() => { console.error('Native verification failed'); process.exitCode = 1 })

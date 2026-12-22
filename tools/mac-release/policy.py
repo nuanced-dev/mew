@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 REPO = "nuanced-dev/mew"
 ENVIRONMENT = "desktop-release"
@@ -22,7 +23,7 @@ def sha(value):
 
 
 def version(value):
-    require(isinstance(value, str) and re.fullmatch(r"(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2}", value),
+    require(isinstance(value, str) and re.fullmatch(r"(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}", value),
             "Expected a stable version")
     return tuple(map(int, value.split(".")))
 
@@ -43,6 +44,12 @@ def pages(api, path):
     raise SystemExit("Release history truncated")
 
 
+def project_version():
+    candidate = json.loads(Path("package.json").read_bytes())["version"]
+    manifests(candidate)
+    return candidate
+
+
 def notes(candidate):
     text = Path("RELEASE_NOTES.md").read_text()
     entries = re.split(r"^## v([^ ]+) - \d{4}-\d{2}-\d{2}\s*$", text, flags=re.M)
@@ -56,24 +63,32 @@ def manifests(candidate):
     package = json.loads(Path("package.json").read_text())
     require(package["version"] == lock["version"] == lock["packages"][""]["version"] == candidate,
             "Release version mismatch")
-    workflow = Path(".github/workflows/mac.yml").read_text()
-    require(re.findall(r"^\s+MEW_RELEASE_VERSION: (\S+)$", workflow, re.M) == [candidate, candidate],
-            "Source jobs must use the release version")
     notes(candidate)
 
 
-def check_history(api, candidate, selected=None):
-    drafts = []
+def check_history(api, candidate, selected=None, *, published=False):
+    drafts, releases, tags = [], [], []
     for item in pages(api, "/releases"):
         if item["draft"]:
             drafts.append(item)
+            continue
+        if published and item["tag_name"] == "v" + candidate and not item["prerelease"]:
+            releases.append(item)
             continue
         require(item["tag_name"] != "v" + candidate, "Release already exists")
         if not item["prerelease"] and re.fullmatch(r"v\d+\.\d+\.\d+", item["tag_name"]):
             require(version(item["tag_name"][1:]) < version(candidate), "Version does not upgrade every release")
     for item in pages(api, "/tags"):
+        if published and item["name"] == "v" + candidate:
+            tags.append(item)
+            continue
         if re.fullmatch(r"v?\d+\.\d+\.\d+", item["name"]):
             require(version(item["name"].removeprefix("v")) < version(candidate), "Newer or matching tag exists")
+    if published:
+        require(selected and not drafts and len(tags) == len(releases) == 1 and
+                releases[0]["target_commitish"] == tags[0]["commit"]["sha"] == selected,
+                "Published release or tag differs. Never move an existing tag.")
+        return releases[0]
     if selected is None:
         require(not drafts, "Resolve the existing draft before proceeding")
         return
@@ -108,32 +123,9 @@ def current_main(api, branch, revision, retaining):
             "Cannot retain a draft from divergent history")
 
 
-def admit(env, api=github, *, retain_draft=False):
-    revision = env["MEW_REVISION"]
-    operation = env["MEW_OPERATION"]
-    run_id = env["MEW_SOURCE_RUN"]
-    attempt = env["MEW_SOURCE_ATTEMPT"]
-    require(env["GITHUB_REPOSITORY"] == REPO and env["GITHUB_EVENT_NAME"] == "workflow_dispatch" and
-            env["GITHUB_REF"] == "refs/heads/main" and env["GITHUB_SHA"] == revision and sha(revision) and
-            env["GITHUB_WORKFLOW_REF"] == REPO + "/.github/workflows/mac-release.yml@refs/heads/main",
-            "Use the reviewed main release workflow and its exact revision")
-    require(operation in ("verify", "signed-draft", "publish") and env["MEW_RENDERER"] == "shared",
-            "Unsupported release operation")
-    require(not retain_draft or (operation == "signed-draft" and env.get("GITHUB_JOB") == "candidate"),
-            "Only a completed signing step may retain a draft")
-    if operation != "verify":
-        require(env.get("GITHUB_RUN_ATTEMPT") == "1" and env.get("RUNNER_ENVIRONMENT") == "github-hosted"
-                and env.get("GITHUB_WORKFLOW_SHA") == revision, "Use a new reviewed dispatch on a hosted runner")
-    if operation == "publish":
-        require(env.get("GITHUB_JOB") == "publish" and re.fullmatch(r"[1-9][0-9]{0,17}", env.get("MEW_CANDIDATE_RUN", "")),
-                "Select a successful signed-draft run")
-    else:
-        require(not env.get("MEW_CANDIDATE_RUN"), "Only publication can select a draft")
-    for number in [run_id, attempt]:
-        require(re.fullmatch(r"[1-9][0-9]{0,17}", number), "Invalid source run or attempt")
-    branch = api("/branches/main")
-    require(branch["protected"] and env.get("GITHUB_REF_PROTECTED") == "true", "Require protected main")
-    current_main(api, branch, revision, retain_draft)
+def check_source(api, revision, run_id, attempt):
+    require(sha(revision) and all(re.fullmatch(r"[1-9][0-9]{0,17}", n) for n in (run_id, attempt)),
+            "Invalid source run or attempt")
     run = api("/actions/runs/" + run_id)
     workflow = api("/actions/workflows/mac.yml")
     require(workflow["state"] == "active" and workflow["path"] == ".github/workflows/mac.yml" and
@@ -148,19 +140,43 @@ def admit(env, api=github, *, retain_draft=False):
             all(j["run_id"] == int(run_id) and j["run_attempt"] == int(attempt) and
                 j["head_sha"] == revision and j["status"] == "completed" and
                 j["conclusion"] == "success" for j in jobs), "Both Mac jobs must pass on the same attempt")
-    if operation != "verify":
-        protected(api, branch, env)
-    return check_history(api, env["MEW_RELEASE_VERSION"], revision if operation == "publish" else None)
+
+
+def trusted(env, workflow, event):
+    revision = env["GITHUB_SHA"]
+    require(env["GITHUB_REPOSITORY"] == REPO and env["GITHUB_EVENT_NAME"] == event and
+            env["GITHUB_REF"] == "refs/heads/main" and sha(revision) and
+            env["GITHUB_WORKFLOW_REF"] == REPO + "/.github/workflows/" + workflow + "@refs/heads/main" and
+            env.get("GITHUB_RUN_ATTEMPT") == "1" and env.get("RUNNER_ENVIRONMENT") == "github-hosted" and
+            env.get("GITHUB_WORKFLOW_SHA") == revision and env.get("GITHUB_REF_PROTECTED") == "true" and
+            env.get("RUNNER_DEBUG") != "1" and env["MEW_RENDERER"] == "shared",
+            "Use the protected main workflow on a fresh hosted runner")
+    return revision
+
+
+def admit(env, api=github, *, retain_draft=False):
+    revision = trusted(env, "mac-release.yml", "workflow_dispatch")
+    require(env["MEW_REVISION"] == revision and env["MEW_OPERATION"] == "signed-draft" and
+            env.get("GITHUB_JOB") == "candidate" and not env.get("MEW_CANDIDATE_RUN"),
+            "Only the current protected candidate can sign")
+    branch = api("/branches/main")
+    current_main(api, branch, revision, retain_draft)
+    check_source(api, revision, env["MEW_SOURCE_RUN"], env["MEW_SOURCE_ATTEMPT"])
+    protected(api, branch, env)
+    check_history(api, env["MEW_RELEASE_VERSION"])
 
 
 def check(*, retain_draft=False):
     require(subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == REVISION,
             "Checkout does not match the requested revision")
     manifests(VERSION)
-    draft = admit(os.environ, retain_draft=retain_draft)
+    admit(os.environ, retain_draft=retain_draft)
     print("Checked public main, Mac source jobs, version and release history", REVISION, VERSION)
-    return draft
 
 
 if __name__ == "__main__":
-    check()
+    if sys.argv[1:] == ["version"]:
+        with open(os.environ["GITHUB_ENV"], "a") as output:
+            print("MEW_RELEASE_VERSION=" + project_version(), file=output)
+    else:
+        check()

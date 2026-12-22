@@ -1,4 +1,5 @@
 """Promote only an independently qualified draft. Never sign or rebuild here."""
+import io
 import json
 import os
 from pathlib import Path
@@ -6,15 +7,17 @@ import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 
 from draft import TAG, assets, verify_release, verify_upload
 from package import APP, PROOF, digest, read_json, runtime, tree_hash
-from policy import REPO, REVISION, VERSION, check, github, require
-from sign import DELIVERY, DMG, MANIFEST, ZIP, run
+from policy import REPO, REVISION, VERSION, check_history, github, pages, protected, require
+from route import FIRST, FIRST_RECEIPT, output, receipt as find_receipt, resolve
+from sign import DELIVERY, DMG, MANIFEST, ZIP, run, targets
 
 SIGNED = PROOF.with_name("signed.json")
 FILES = (DMG, ZIP, MANIFEST, DELIVERY / "SHA256SUMS")
-GATES = ("mew/native-migration", "mew/deployed-cloud")
+GATES = {"native-migration": "MEW_NATIVE", "deployed-cloud": "MEW_CLOUD"}
 
 
 def successful_candidate(api, revision, selected):
@@ -37,23 +40,86 @@ def successful_candidate(api, revision, selected):
     return candidate["updated_at"]
 
 
+def trigger(api, head, dispatch, signer):
+    # workflow_run may have write access. Accept only the completed protected
+    # release entry point. A resume must have skipped every signing job.
+    if dispatch == signer:
+        return
+    row = api(f"/actions/runs/{dispatch}")
+    workflow = api("/actions/workflows/mac-release.yml")
+    require(row["workflow_id"] == workflow["id"] and row["id"] == dispatch and
+            row["head_repository"]["full_name"] == REPO and row["head_branch"] == "main" and
+            row["head_sha"] == head and row["event"] == "workflow_dispatch" and row["run_attempt"] == 1 and
+            row["status"] == "completed" and row["conclusion"] == "success", "Untrusted resume trigger")
+    result = api(f"/actions/runs/{dispatch}/attempts/1/jobs?per_page=100")
+    expected = {"source": "success", "build": "skipped", "compatibility": "skipped", "candidate": "skipped"}
+    require(len(result["jobs"]) == result["total_count"] == len(expected) and
+            {j["name"]: j["conclusion"] for j in result["jobs"] if j["run_id"] == dispatch and
+             j["head_sha"] == head and j["run_attempt"] == 1 and j["status"] == "completed"} == expected,
+            "Expected a successful resume without another signing job")
+
+
+def extract_receipt(archive, record, revision):
+    require(len(archive) == record["size_in_bytes"] and "sha256:" + digest(archive) == record["digest"],
+            "Signing artifact changed")
+    with ZipFile(io.BytesIO(archive)) as bundle:
+        require(bundle.namelist() == ["signed.json"] and bundle.getinfo("signed.json").file_size < 16384,
+                "Unexpected signing receipt contents")
+        raw = bundle.read("signed.json")
+    require(revision != FIRST or digest(raw) == FIRST_RECEIPT, "First receipt changed")
+    return raw
+
+
+def read_receipt(api, pin):
+    record = find_receipt(api, pin["revision"])
+    require(record and record["id"] == pin["artifact"] and record["workflow_run"]["id"] == pin["candidate"],
+            "Untrusted signed artifact")
+    result = subprocess.run(["gh", "api", f"repos/{REPO}/actions/artifacts/{int(record['id'])}/zip"],
+                            capture_output=True, timeout=60)
+    require(result.returncode == 0, "Cannot download signing receipt")
+    raw = extract_receipt(result.stdout, record, pin["revision"])
+    if SIGNED.exists():
+        require(SIGNED.read_bytes() == raw, "Receipt changed after verification")
+    else:
+        SIGNED.parent.mkdir(parents=True, exist_ok=True)
+        with SIGNED.open("xb") as stream:
+            stream.write(raw)
+    return json.loads(raw)
+
+
 def admit():
-    require(os.environ.get("MEW_OPERATION") == "publish", "Explicit publication dispatch required")
-    data = check()
-    verify_release(data)
-    completed = successful_candidate(github, REVISION, int(os.environ["MEW_CANDIDATE_RUN"]))
-    return data, completed
+    env = os.environ
+    pin = resolve(env, delivery=True)
+    require(pin["revision"] == REVISION and pin["version"] == VERSION and
+            pin["run"] == env["MEW_SOURCE_RUN"] and pin["attempt"] == env["MEW_SOURCE_ATTEMPT"] and
+            pin["candidate"] == int(env["MEW_CANDIDATE_RUN"]), "Release selection changed")
+    dispatch = int(env["MEW_TRIGGER"])
+    require(dispatch != pin["candidate"] or env["GITHUB_SHA"] == REVISION, "Stale signing trigger")
+    trigger(github, env["GITHUB_SHA"], dispatch, pin["candidate"])
+    completed = successful_candidate(github, REVISION, pin["candidate"])
+    receipt = read_receipt(github, pin)
+    data = github(f"/releases/{int(receipt['draft'])}")
+    verify_release(data, published=not data["draft"])
+    match_receipt(receipt, data, env)
+    return data, receipt, completed
 
 
-def qualifications(status, revision, selected, archive, completed):
-    # Only independent verifiers can write statuses. No job in this workflow has statuses: write.
-    require(status["sha"] == revision and status["total_count"] == len(status["statuses"]),
-            "Incomplete qualification results")
-    for gate in GATES:
-        latest = [s for s in status["statuses"] if s["context"] == gate]
-        require(len(latest) == 1 and latest[0]["state"] == "success" and latest[0]["updated_at"] >= completed
-                and latest[0]["description"] == f"run {selected} sha256 {archive}",
-                "Missing, stale or failed qualification for " + gate)
+def binding(receipt):
+    value = [receipt["revision"], receipt["version"], receipt["run"], receipt["assets"][ZIP.name]]
+    return digest(json.dumps(value, separators=(",", ":")).encode())
+
+
+def qualifications(jobs, env, receipt, completed):
+    require(jobs["total_count"] == len(jobs["jobs"]), "Incomplete verification jobs")
+    for name, key in GATES.items():
+        rows = [j for j in jobs["jobs"] if j["name"] == name]
+        require(len(rows) == 1 and env.get(key) == binding(receipt), "Missing or mismatched result for " + name)
+        row = rows[0]
+        require(row["head_sha"] == env["GITHUB_SHA"] and row["run_id"] == int(env["GITHUB_RUN_ID"])
+                and row["run_attempt"] == 1 and row["status"] == "completed" and row["conclusion"] == "success"
+                and row["started_at"] >= completed and any(step["name"] == "Verify " + name and
+                    step["conclusion"] == "success" for step in row["steps"]),
+                "Missing, stale or failed verification for " + name)
 
 
 def match_receipt(receipt, data, env):
@@ -73,16 +139,23 @@ def match_receipt(receipt, data, env):
 
 
 def qualified():
-    data, completed = admit()
-    receipt = read_json(SIGNED)
-    match_receipt(receipt, data, os.environ)
-    qualifications(github(f"/commits/{REVISION}/status?per_page=100"), REVISION,
-                   receipt["run"], receipt["assets"][ZIP.name], completed)
+    require(os.environ["GITHUB_JOB"] == "publish", "Publication requires the independent delivery workflow")
+    data, receipt, completed = admit()
+    protected(github, github("/branches/main"), os.environ)
+    require(data["draft"] and check_history(github, VERSION, REVISION)["id"] == data["id"],
+            "Expected a single unpublished candidate")
+    jobs = github(f"/actions/runs/{int(os.environ['GITHUB_RUN_ID'])}/attempts/1/jobs?per_page=100")
+    qualifications(jobs, os.environ, receipt, completed)
     return data, receipt
 
 
 def download():
-    data, receipt = qualified()
+    if os.environ["GITHUB_JOB"] == "publish":
+        data, receipt = qualified()
+    else:
+        require(os.environ["GITHUB_JOB"] in GATES, "Only verification jobs may inspect the draft")
+        data, receipt, _ = admit()
+        require(data["draft"], "Candidate has already been published")
     DELIVERY.mkdir()
     for item in data["assets"]:
         file = DELIVERY / item["name"]
@@ -103,6 +176,14 @@ def inspect():
     run("ZIP extraction", "/usr/bin/ditto", "-xk", ZIP, APP.parent)
     require(tree_hash(APP) == receipt["signedBundleSha256"] and assets()[1] == receipt["assets"]
             and all(receipt[k] == v for k, v in runtime().items()), "Unexpected signed app")
+    for target in targets(APP) + [DMG]:
+        requirement = "=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+        if target == APP:
+            requirement += ' and identifier "dev.nuanced.mew"'
+        run("Developer ID verification", "/usr/bin/codesign", "--verify", "--strict", "-R", requirement, target)
+        details = run("signature metadata", "/usr/bin/codesign", "-dv", "--verbose=4", target)
+        require(b"Timestamp=" in details and (target == DMG or b"(runtime)" in details),
+                "Missing timestamp or hardened runtime")
     for target in (APP, DMG):
         run("code verification", "/usr/bin/codesign", "--verify", "--deep", "--strict", target)
         run("staple validation", "/usr/bin/xcrun", "stapler", "validate", target)
@@ -116,37 +197,60 @@ def publish():
     data, receipt = qualified()
     require(hashes == receipt["assets"], "Unverified assets")
     verify_upload(data, files, hashes)
-    require(github("/branches/main")["commit"]["sha"] == REVISION, "Main moved before publication")
+    require(github("/branches/main")["commit"]["sha"] == os.environ["GITHUB_SHA"], "Main moved before publication")
     result = subprocess.run(["gh", "api", "--method", "PATCH", f"repos/{REPO}/releases/{int(data['id'])}",
                              "--input", "-"], input=json.dumps(dict(draft=False, target_commitish=REVISION,
-                             tag_name=TAG, prerelease=False)).encode(), capture_output=True, timeout=90)
+                             tag_name=TAG, prerelease=False, make_latest="true")).encode(), capture_output=True, timeout=90)
     require(result.returncode == 0, "Check GitHub before any retry. Publication result unknown.")
     saved = json.loads(result.stdout)
     verify_release(saved, published=True)
     verify_upload(saved, files, hashes)
 
 
-def public():
-    def fetch(url, file):
-        run("public download", "/usr/bin/curl", "--disable", "-fsSL", "--proto", "=https",
-            "--max-filesize", "536870912", "--max-time", "240", "-o", file, url, timeout=250)
+def select():
+    pin = resolve(os.environ, delivery=True)
+    trigger(github, os.environ["GITHUB_SHA"], int(os.environ["MEW_TRIGGER"]), pin["candidate"])
+    successful_candidate(github, pin["revision"], pin["candidate"])
+    # Read the public listing here. Only the existing writer job may rely on
+    # the complete draft listing. The pinned receipt supplies the draft ID.
+    published = any(item["tag_name"] == "v" + pin["version"] and not item["draft"] for item in pages(github, "/releases"))
+    output(**pin, published=str(published).lower())
 
+
+def published():
+    require(os.environ["GITHUB_JOB"] == "public", "Expected the anonymous verification job")
+    data, _, _ = admit()
+    require(not data["draft"] and check_history(github, VERSION, REVISION, published=True)["id"] == data["id"],
+            "Expected the original published release")
+
+
+def public():
+    require(not os.environ.get("GH_TOKEN") and not os.environ.get("GITHUB_TOKEN"),
+            "Public verification must run without credentials")
+    def fetch(url, file):
+        run("public download", "/usr/bin/curl", "--disable", "-fsSL", "--proto", "=https", "--proto-redir", "=https",
+            "--retry", "3", "--max-filesize", "536870912", "--max-time", "240", "-o", file, url, timeout=300)
+
+    receipt = read_json(SIGNED)
+    DELIVERY.mkdir()
     with TemporaryDirectory(dir="out") as tmp:
         folder = Path(tmp)
-        for route in ["git/ref/tags/" + TAG, "releases/tags/" + TAG]:
+        for route in ["git/ref/tags/" + TAG, "releases/tags/" + TAG, "releases/latest"]:
             fetch(f"https://api.github.com/repos/{REPO}/" + route, folder / "record.json")
             data = read_json(folder / "record.json")
             if route.startswith("git/"):
                 require(data["object"]["type"] == "commit" and data["object"]["sha"] == REVISION, "Wrong tag target")
             else:
                 verify_release(data, published=True)
-                require(data["id"] == read_json(SIGNED)["draft"], "Unexpected public release")
-                verify_upload(data, *assets())
+                match_receipt(receipt, data, os.environ)
         for file in FILES:
-            saved = folder / file.name
-            fetch(f"https://github.com/{REPO}/releases/download/{TAG}/{file.name}", saved)
-            require(digest(saved.read_bytes()) == read_json(SIGNED)["assets"][file.name], "Wrong public download")
+            fetch(f"https://github.com/{REPO}/releases/download/{TAG}/{file.name}", file)
+            require(digest(file.read_bytes()) == receipt["assets"][file.name], "Wrong public download")
+    inspect()
+    verify_upload(data, *assets())
+    print("Verified public Latest, tag, release, downloads, digests, signing, notarization and Gatekeeper")
 
 
 if __name__ == "__main__":
-    {"admit": admit, "download": download, "inspect": inspect, "publish": publish, "public": public}[sys.argv[1]]()
+    {"select": select, "download": download, "inspect": inspect, "publish": publish,
+     "published": published, "public": public}[sys.argv[1]]()

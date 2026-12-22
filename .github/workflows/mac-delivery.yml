@@ -1,0 +1,211 @@
+name: Mac delivery
+run-name: Verify and deliver the signed Mew release
+
+on:
+  workflow_run:
+    workflows: [Mac release]
+    types: [completed]
+    branches: [main]
+
+concurrency:
+  group: mew-mac-delivery
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  MEW_TRIGGER: ${{ github.event.workflow_run.id }}
+  MEW_RENDERER: shared
+
+jobs:
+  select:
+    if: >-
+      github.repository == 'nuanced-dev/mew' && github.ref == 'refs/heads/main' &&
+      github.ref_protected && github.run_attempt == 1 &&
+      github.event.workflow_run.event == 'workflow_dispatch' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_sha == github.sha &&
+      github.event.workflow_run.run_attempt == 1 && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      revision: ${{ steps.pin.outputs.revision }}
+      version: ${{ steps.pin.outputs.version }}
+      run: ${{ steps.pin.outputs.run }}
+      attempt: ${{ steps.pin.outputs.attempt }}
+      candidate: ${{ steps.pin.outputs.candidate }}
+      published: ${{ steps.pin.outputs.published }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Match the successful protected release entry point and original signer
+        id: pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/publish.py select
+
+  native-migration:
+    needs: select
+    if: needs.select.outputs.published == 'false'
+    runs-on: macos-15
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      binding: ${{ steps.probe.outputs.binding }}
+    env:
+      MEW_REVISION: ${{ needs.select.outputs.revision }}
+      MEW_RELEASE_VERSION: ${{ needs.select.outputs.version }}
+      MEW_SOURCE_RUN: ${{ needs.select.outputs.run }}
+      MEW_SOURCE_ATTEMPT: ${{ needs.select.outputs.attempt }}
+      MEW_CANDIDATE_RUN: ${{ needs.select.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26.12.1
+          package-manager-cache: false
+      - name: Match the protected signing receipt and download the checked draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/publish.py download
+      - name: Verify all four files, signatures, notarization tickets and Gatekeeper
+        run: python3 -B tools/mac-release/publish.py inspect
+      - name: Prepare the pinned test driver outside the signed application
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify native-migration
+        id: probe
+        env:
+          MEW_LEGACY_URL: ${{ vars.MEW_LEGACY_URL }}
+          MEW_LEGACY_SHA256: ${{ vars.MEW_LEGACY_SHA256 }}
+        run: python3 -B tools/mac-release/verify.py native-migration
+
+  deployed-cloud:
+    needs: select
+    if: needs.select.outputs.published == 'false'
+    runs-on: macos-15
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      binding: ${{ steps.probe.outputs.binding }}
+    env:
+      MEW_REVISION: ${{ needs.select.outputs.revision }}
+      MEW_RELEASE_VERSION: ${{ needs.select.outputs.version }}
+      MEW_SOURCE_RUN: ${{ needs.select.outputs.run }}
+      MEW_SOURCE_ATTEMPT: ${{ needs.select.outputs.attempt }}
+      MEW_CANDIDATE_RUN: ${{ needs.select.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26.12.1
+          package-manager-cache: false
+      - name: Match the protected signing receipt and download the checked draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/publish.py download
+      - name: Verify all four files, signatures, notarization tickets and Gatekeeper
+        run: python3 -B tools/mac-release/publish.py inspect
+      - name: Verify deployed-cloud
+        id: probe
+        env:
+          MEW_CLOUD_PROBE: ${{ secrets.MEW_CLOUD_PROBE }}
+        run: python3 -B tools/mac-release/verify.py deployed-cloud
+
+  publish:
+    needs: [select, native-migration, deployed-cloud]
+    if: >-
+      github.ref_protected && github.ref == 'refs/heads/main' && github.repository == 'nuanced-dev/mew' &&
+      needs.select.outputs.published == 'false' && needs.native-migration.result == 'success' &&
+      needs.deployed-cloud.result == 'success'
+    runs-on: macos-15
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: write
+    env:
+      MEW_REVISION: ${{ needs.select.outputs.revision }}
+      MEW_RELEASE_VERSION: ${{ needs.select.outputs.version }}
+      MEW_SOURCE_RUN: ${{ needs.select.outputs.run }}
+      MEW_SOURCE_ATTEMPT: ${{ needs.select.outputs.attempt }}
+      MEW_CANDIDATE_RUN: ${{ needs.select.outputs.candidate }}
+      MEW_NATIVE: ${{ needs.native-migration.outputs.binding }}
+      MEW_CLOUD: ${{ needs.deployed-cloud.outputs.binding }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26.12.1
+          package-manager-cache: false
+      - name: Match the protected signing receipt and download the checked draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/publish.py download
+      - name: Verify all four files, signatures, notarization tickets and Gatekeeper
+        run: python3 -B tools/mac-release/publish.py inspect
+      - name: Require compatible updater readers on the final signed bytes
+        run: |
+          node test/mac-release.cts out/Mew-darwin-arm64 --signed-archive
+          node tools/mac-release/readers.cts
+      - name: Recheck source, qualifications, draft and history before one promotion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/publish.py publish
+
+  public:
+    needs: [select, publish]
+    if: >-
+      !cancelled() && needs.select.result == 'success' &&
+      (needs.publish.result == 'success' ||
+       (needs.select.outputs.published == 'true' && needs.publish.result == 'skipped'))
+    runs-on: macos-15
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+    env:
+      MEW_REVISION: ${{ needs.select.outputs.revision }}
+      MEW_RELEASE_VERSION: ${{ needs.select.outputs.version }}
+      MEW_SOURCE_RUN: ${{ needs.select.outputs.run }}
+      MEW_SOURCE_ATTEMPT: ${{ needs.select.outputs.attempt }}
+      MEW_CANDIDATE_RUN: ${{ needs.select.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26.12.1
+          package-manager-cache: false
+      - name: Resolve the published receipt without any release mutation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/publish.py published
+      - name: Check public Latest, tag, signed DMG and ZIP, checksums and anonymous updater discovery
+        run: |
+          python3 -B tools/mac-release/publish.py public
+          node test/mac-release.cts out/Mew-darwin-arm64 --published
+          node tools/mac-release/readers.cts --published

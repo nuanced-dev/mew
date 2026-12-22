@@ -7,6 +7,7 @@ import package
 import policy
 import publish
 import sign
+import test_delivery
 
 
 class Admission(unittest.TestCase):
@@ -15,7 +16,7 @@ class Admission(unittest.TestCase):
         self.env = dict(MEW_REVISION=sha, GITHUB_SHA=sha, GITHUB_REPOSITORY=policy.REPO,
                         GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/main",
                         GITHUB_WORKFLOW_REF=policy.REPO + "/.github/workflows/mac-release.yml@refs/heads/main",
-                        MEW_RENDERER="shared", MEW_RELEASE_VERSION="0.1.4", MEW_OPERATION="verify",
+                        MEW_RENDERER="shared", MEW_RELEASE_VERSION="0.1.4", MEW_OPERATION="signed-draft", GITHUB_JOB="candidate",
                         MEW_SOURCE_RUN="19", MEW_SOURCE_ATTEMPT="2", GITHUB_REF_PROTECTED="true",
                         GITHUB_WORKFLOW_SHA=sha, GITHUB_RUN_ATTEMPT="1", RUNNER_ENVIRONMENT="github-hosted")
         self.branch = {"commit": {"sha": sha}, "protected": True}
@@ -37,6 +38,7 @@ class Admission(unittest.TestCase):
             policy.admit(dict(self.env, **edits), self.api.__getitem__)
 
     def test_wrong_ref_attempt_and_mixed_jobs(self):
+        self.signing()
         policy.admit(self.env, self.api.__getitem__)
         self.rejects(GITHUB_EVENT_NAME="pull_request_target")
         self.rejects(GITHUB_REF="refs/tags/main")
@@ -56,6 +58,7 @@ class Admission(unittest.TestCase):
         self.rejects()
 
     def test_duplicate_release_or_version(self):
+        self.signing()
         with self.assertRaisesRegex(SystemExit, "must upgrade"):
             policy.manifests("0.1.3")
         self.releases.append(dict(draft=True, tag_name="v0.1.2"))
@@ -67,7 +70,6 @@ class Admission(unittest.TestCase):
         self.rejects()
 
     def signing(self):
-        self.env["MEW_OPERATION"] = "signed-draft"
         config = dict(can_admins_bypass=False, deployment_branch_policy=dict(protected_branches=False, custom_branch_policies=True),
                       protection_rules=[dict(type="branch_policy")])
         self.api["/environments/desktop-release"] = config
@@ -113,18 +115,22 @@ class Admission(unittest.TestCase):
 
     def test_publish_needs_one_matching_draft_and_current_main(self):
         self.signing()
-        self.env.update(GITHUB_JOB="publish", MEW_OPERATION="publish", MEW_CANDIDATE_RUN="27")
-        self.rejects()
-        draft = dict(draft=True, tag_name="v0.1.4", target_commitish=self.env["MEW_REVISION"])
+        sha = self.env["MEW_REVISION"]
+        check = lambda: policy.check_history(self.api.__getitem__, "0.1.4", sha)
+        with self.assertRaises(SystemExit):
+            check()
+        draft = dict(draft=True, tag_name="v0.1.4", target_commitish=sha)
         self.releases.append(draft)
-        self.assertEqual(policy.admit(self.env, self.api.__getitem__), draft)
-        self.rejects(MEW_CANDIDATE_RUN="")
-        self.rejects(GITHUB_JOB="source")
-        self.releases.append(dict(draft))
+        self.assertEqual(check(), draft)
         self.rejects()
+        self.rejects(GITHUB_JOB="publish", MEW_OPERATION="publish", MEW_CANDIDATE_RUN="27")
+        self.releases.append(dict(draft))
+        with self.assertRaises(SystemExit):
+            check()
         self.releases.pop()
         draft["target_commitish"] = "9" * 40
-        self.rejects()
+        with self.assertRaises(SystemExit):
+            check()
 
     def test_only_a_successful_complete_signing_run_can_be_promoted(self):
         sha = self.env["MEW_REVISION"]
@@ -146,19 +152,26 @@ class Admission(unittest.TestCase):
 
     def test_independent_checks_are_bound_to_the_signed_archive(self):
         sha = self.env["MEW_REVISION"]
-        archive = "1" * 64
         stamp = "2026-12-22T02:00:00Z"
-        results = [dict(context=name, state="success", description=f"run 27 sha256 {archive}", updated_at=stamp)
+        receipt = dict(revision=sha,version="0.1.4",run=27,assets={"Mew-mac-arm64.zip": "1"*64})
+        binding = publish.binding(receipt)
+        env = dict(GITHUB_RUN_ID="31", GITHUB_SHA=sha, MEW_NATIVE=binding, MEW_CLOUD=binding)
+        results = [dict(name=name, status="completed", conclusion="success", head_sha=sha, run_id=31, run_attempt=1,
+                        started_at=stamp, steps=[dict(name="Verify "+name, conclusion="success")])
                    for name in publish.GATES]
-        status = dict(sha=sha, total_count=2, statuses=results)
-        publish.qualifications(status, sha, 27, archive, stamp)
-        for obj, key, value in [(status,"sha","6"*40), (status,"total_count",3), (results[0],"state","failure"),
-                                (results[1],"state","pending"), (results[1],"updated_at","2026-12-21T01:10:00Z"),
-                                (results[0],"context","other"), (results[0],"description","approved")]:
+        jobs = dict(total_count=2, jobs=results)
+        check = lambda: publish.qualifications(jobs, env, receipt, stamp)
+        check()
+        for obj, key, value in [(env,"GITHUB_SHA","6"*40), (jobs,"total_count",3), (results[0],"conclusion","failure"),
+                                (results[1],"status","pending"), (results[1],"started_at","2026-12-21T01:10:00Z"),
+                                (results[0],"name","other"), (results[0],"run_id",27), (results[1],"run_attempt",2),
+                                (results[1]["steps"][0],"conclusion","skipped"), (env,"MEW_NATIVE",""),
+                                (env,"MEW_CLOUD","approved"), (receipt,"run",28), (receipt,"revision","6"*40),
+                                (receipt["assets"],"Mew-mac-arm64.zip","2"*64)]:
             before = obj[key]
             obj[key] = value
             with self.assertRaises(SystemExit):
-                publish.qualifications(status, sha, 27, archive, stamp)
+                check()
             obj[key] = before
 
     def test_receipt_rejects_replaced_or_added_assets(self):
@@ -208,6 +221,11 @@ class Integrity(unittest.TestCase):
                     package.materialize(root, {name:"YQ=="})
             with self.assertRaises(SystemExit):
                 sign.targets(root)
+
+
+def load_tests(loader, suite, pattern):
+    suite.addTests(loader.loadTestsFromModule(test_delivery))
+    return suite
 
 
 if __name__ == "__main__":

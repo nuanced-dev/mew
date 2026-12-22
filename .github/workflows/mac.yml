@@ -14,7 +14,6 @@ jobs:
     timeout-minutes: 15
     env:
       MEW_RENDERER: standalone
-      MEW_RELEASE_VERSION: 0.1.4
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -23,8 +22,10 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+      - run: python3 -B tools/mac-release/policy.py version
       - run: npm ci --ignore-scripts
       - run: python3 -B tools/mac-release/test_release.py
+      - run: node --test tools/mac-release/test_probes.cts
       - run: npm run typecheck
       - run: npm test
       - name: Verify rollback under the release job environment
@@ -40,7 +41,6 @@ jobs:
     timeout-minutes: 20
     env:
       MEW_RENDERER: shared
-      MEW_RELEASE_VERSION: 0.1.4
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -49,6 +49,7 @@ jobs:
         with:
           node-version: 26.12.1
           package-manager-cache: false
+      - run: python3 -B tools/mac-release/policy.py version
       - run: node tools/ui.cjs fetch
       - run: npm ci --prefix out/ui-source --ignore-scripts --no-audit --no-fund
       - run: node tools/ui.cjs build

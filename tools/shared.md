@@ -8,7 +8,7 @@ The shared renderer is the Mac packaging default. Use a fresh checkout of the re
 
 ```sh
 unset MEW_LOCAL_VERSION MEW_VERIFICATION_VERSION NODE_PATH NODE_OPTIONS ESBUILD_BINARY_PATH
-export MEW_RENDERER=shared MEW_RELEASE_VERSION=0.1.4
+export MEW_RENDERER=shared MEW_RELEASE_VERSION="$(node -p 'require("./package.json").version')"
 node tools/ui.cjs fetch
 npm ci --prefix out/ui-source --ignore-scripts --no-audit --no-fund
 node tools/ui.cjs build
@@ -22,11 +22,11 @@ Release staging includes the shared session view and uses the signed-in cloud ad
 
 ## Build the local app
 
-Run from the Mew checkout root. The sample version identifies a local candidate. The process refuses a release version and never signs, installs or uploads the app.
+Run from the Mew checkout root. The local build uses the package version and a separate application identity. It never signs, installs or uploads the app.
 
 ```sh
 unset MEW_RELEASE_VERSION MEW_VERIFICATION_VERSION NODE_PATH NODE_OPTIONS ESBUILD_BINARY_PATH
-export MEW_RENDERER=shared MEW_LOCAL_VERSION=0.1.4
+export MEW_RENDERER=shared MEW_LOCAL_VERSION="$(node -p 'require("./package.json").version')"
 node tools/ui.cjs fetch
 npm ci --prefix out/ui-source --ignore-scripts --no-audit --no-fund
 node tools/ui.cjs build
@@ -36,7 +36,7 @@ node test/shared-package.cjs
 
 The output is `out/local-mac/Mew.app`. Run `npm run mew` to open it. A normal local launch uses the production APIs and a separate persistent Mew Local profile, including its own Codex home. Existing installed sessions are left alone. The candidate has no automatic updates. This unsigned output is for local use only. Do not replace an installed app or point the candidate at a live profile.
 
-For a verification-only build, unset `MEW_LOCAL_VERSION` and use `MEW_VERIFICATION_VERSION=0.1.4` instead. That produces `out/shared-mac/Mew.app` and exits on normal launch. Both versions use the same shared renderer and services.
+For a verification-only build, unset `MEW_LOCAL_VERSION` and set `MEW_VERIFICATION_VERSION` to the package version. That produces `out/shared-mac/Mew.app` and exits on normal launch. Both versions use the same shared renderer and services.
 
 For a background comparison without any application process, use `node test/shared-package.cjs --inspect-only` in place of the final command. A report with `launchSkipped` requires a separate launch check. The hosted shared job runs the full check against the release candidate, including a rebuild under a restrictive umask.
 

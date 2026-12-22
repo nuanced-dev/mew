@@ -1,36 +1,32 @@
 ---
 name: mew-release
-description: Run an authorized Mac release from protected public main, verify the signed arm64 draft and qualify the GitHub Releases update feed.
+description: Run or resume one authorized public Mac release from protected main and verify the signed upgrade, deployed service and public updater.
 ---
 
 # Mew Mac release
 
-Use the [Mac release workflow](../../../docs/mac-release.md) in the public Mew repository. A main push runs source checks only. Explicitly authorized signing and publication use separate operations of the same workflow. Never publish a local package or put credentials in the repository. Shipping source alone does not authorize a release.
+Follow the [Mac release guide](../../../docs/mac-release.md). Confirm authorization to release this version. A source push alone does not authorize publication. For notes only, prepare concise user-facing text and stop before the command.
 
-## Choose the release
+## Review public main
 
-Fetch main. Compare its SHA to `gh api repos/nuanced-dev/mew/commits/main --jq .sha`. Review the diff, runtime files, notices and lockfiles. Check public releases, tags, unfinished drafts and active dispatches. Choose a stable three-part version higher than all shipped builds, including local builds being upgraded. Never reuse a published version.
+Fetch public main, check branch rules, confirm the reviewed tip and inspect the outgoing changes, package versions, [notes](../../../RELEASE_NOTES.md), public UI pin, notices and [production staging](../../../tools/shared.md#stage-the-release). Check releases, drafts, tags and active [release](../../../.github/workflows/mac-release.yml) and [delivery](../../../.github/workflows/mac-delivery.yml) runs. Preserve any existing draft. Keep credentials, live profiles and installed apps out of tests.
 
-Add user-facing notes since the last release under `## vX.Y.Z - YYYY-MM-DD` in [the release notes](../../../RELEASE_NOTES.md). For a notes-only request, stop here.
+## Start once
 
-## Align release inputs
+From a clean checkout with the approved identity and explicit release authorization, pass one to five reviewed public sentences to the [command](../../../tools/mac-release/release.py).
 
-For authorized version preparation, update both [Mac jobs](../../../.github/workflows/mac.yml), [the release workflow](../../../.github/workflows/mac-release.yml) and package manifests together. Require reviewed changes to land and confirm both Mac source checks passed on one main push and attempt.
+~~~sh
+python3 -B tools/mac-release/release.py "Recover unsent replies after restarting Mew."
+~~~
 
-## Rehearse
+Use the actual release notes. The command prepares the next patch, validates and pushes just its metadata, and submits one protected-main request. Ordinary pushes run CI only. Never enter a SHA, attempt or run ID manually. Never sign elsewhere, hand-create a tag, change access, bypass protections or repeat a running dispatch.
 
-Use a clean checkout on Apple silicon with Node 26.12.1 and npm 11.20.0 for the [shared build](../../../tools/shared.md#stage-the-release). Verify the tracked command symlinks, compile TypeScript and use the compiled fixtures. The separate Node 24 standalone job remains a compatibility check. Require the production shared renderer, `dev.nuanced.mew` and executable `Mew`. Reject local and verification builds.
+## Follow through
 
-The shared package test rebuilds the app, launches it hidden with disposable storage and verifies recovery from altered assets. Keep the live profile closed to tests. If decryption fails, preserve the encrypted file and stop the switch.
+Require both Mac jobs on the exact push, matching clean shared build and runtime, isolated Developer ID signing, notarization, stapling, Gatekeeper and four checked draft assets. Follow automatic delivery through the [independent checks](../../../docs/mac-release.md#independent-delivery-checks). Require the real native upgrade, unavailable Keychain recovery, draft and pairing preservation, rollback protection, deployed personal Cloud and shared destination binding. Local tests and reported statuses cannot substitute for the independent jobs.
 
-## Sign once
+Confirm one publication at the signed source. Verify public Latest, anonymous DMG, ZIP, manifest, checksums, updater discovery and no reoffer. Report the source SHA, run links, hashes and any blocked gate. Installation needs separate authorization.
 
-Check protected main, active dispatches, drafts and tags again. Require the exact successful push SHA, run ID and attempt. Dispatch `signed-draft` once for this revision. The main-only environment signs unattended. Leave branch controls and bypass protection in place. Do not request approval, change access, retry a running job or sign in another pipeline.
+## Resume safely
 
-Follow the public run through the independent rebuild, packaged launch, compiled compatibility tests and isolated signing. Compare both build receipts and inspect `signed.json` against the actual draft assets. Require Developer ID, hardened runtime, timestamp, notarization, stapling, Gatekeeper, checksums and both updater readers. Keep any incomplete or superseded draft unpublished. Report a failed step with the public URL and SHA. Resolve its state before a new dispatch.
-
-## Qualify and publish
-
-Use the [independent qualification checks](../../../docs/mac-release.md#qualify-the-signed-draft) for the exact signed ZIP. Disposable simulations do not qualify native Keychain recovery or a deployed service. Never create a passing status to unblock publication.
-
-Only for an authorized release, dispatch `publish` with the same current SHA, push run, attempt and successful signed-draft run ID. It promotes the checked assets without rebuilding or re-signing. Follow public verification of the tag target, four downloads, final checksums, update discovery and current-version rejection. On failure check the actual release state before acting. Fix a published defect with a higher version. Installation requires independent authorization.
+Check [recovery rules](../../../docs/mac-release.md#publication-and-recovery) before retrying. Reconcile active or ambiguous attempts, compare the draft with the pinned receipt and verify the current protected tip. Preserve failed or stale drafts. When the release is still authorized and the blocker has been resolved, run the same command with `--resume` and no notes. A retained receipt skips signing. A completed promotion runs public checks only. Never publish a partial draft or move an existing tag.

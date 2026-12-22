@@ -1,35 +1,13 @@
 name: Mac release
-run-name: Mac ${{ inputs.operation }} • ${{ inputs.revision }}
+run-name: Release Mew from reviewed main
 
 on:
   workflow_dispatch:
     inputs:
-      revision:
-        description: Reviewed full public main SHA
+      request:
+        description: Review fingerprint produced by tools/mac-release/release.py
         required: true
         type: string
-      source_run:
-        description: Successful Mac source checks push run ID
-        required: true
-        type: string
-      source_attempt:
-        description: Successful attempt with both Mac jobs
-        default: '1'
-        required: true
-        type: string
-      operation:
-        description: Verify, sign a draft, or publish one fully qualified draft
-        required: true
-        type: choice
-        default: verify
-        options:
-          - verify
-          - signed-draft
-          - publish
-      candidate_run:
-        description: Successful signed-draft run ID for publication only
-        type: string
-        required: false
 
 concurrency:
   group: mew-mac-release
@@ -38,37 +16,45 @@ concurrency:
 permissions: {}
 
 env:
-  MEW_REVISION: ${{ inputs.revision }}
-  MEW_SOURCE_RUN: ${{ inputs.source_run }}
-  MEW_SOURCE_ATTEMPT: ${{ inputs.source_attempt }}
-  MEW_OPERATION: ${{ inputs.operation }}
-  MEW_CANDIDATE_RUN: ${{ inputs.candidate_run }}
-  MEW_RELEASE_VERSION: 0.1.4
+  MEW_REVISION: ${{ github.sha }}
   MEW_RENDERER: shared
+  MEW_OPERATION: signed-draft
 
 jobs:
   source:
     if: >-
       github.repository == 'nuanced-dev/mew' && github.ref == 'refs/heads/main' &&
-      github.event_name == 'workflow_dispatch' && github.sha == inputs.revision &&
-      github.ref_protected && inputs.operation != 'publish'
+      github.event_name == 'workflow_dispatch' && github.ref_protected && github.run_attempt == 1
     permissions:
       actions: read
       contents: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 35
+    outputs:
+      version: ${{ steps.pin.outputs.version }}
+      run: ${{ steps.pin.outputs.run }}
+      attempt: ${{ steps.pin.outputs.attempt }}
+      candidate: ${{ steps.pin.outputs.candidate }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
-      - name: Match current main, push jobs, attempt, version and release history
+      - name: Resolve the approved version, push checks and any retained signing receipt
+        id: pin
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -B tools/mac-release/policy.py
+          MEW_REQUEST: ${{ inputs.request }}
+        run: python3 -B tools/mac-release/route.py
 
   build:
     needs: source
+    if: needs.source.outputs.candidate == 'none'
+    env:
+      MEW_SOURCE_RUN: ${{ needs.source.outputs.run }}
+      MEW_SOURCE_ATTEMPT: ${{ needs.source.outputs.attempt }}
+      MEW_RELEASE_VERSION: ${{ needs.source.outputs.version }}
     permissions:
       actions: read
       contents: read
@@ -91,8 +77,8 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           github-token: ${{ github.token }}
-          run-id: ${{ inputs.source_run }}
-          name: mac-source-${{ github.sha }}-${{ inputs.source_attempt }}
+          run-id: ${{ needs.source.outputs.run }}
+          name: mac-source-${{ github.sha }}-${{ needs.source.outputs.attempt }}
           path: out/source
           digest-mismatch: error
       - name: Build the pinned public renderer and production app
@@ -117,9 +103,9 @@ jobs:
           name: mew-verification-${{ github.sha }}-${{ github.run_attempt }}
           path: out/proof/verification.json
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 90
       - name: Pass only inventoried public resources to the isolated signer
-        if: inputs.operation == 'signed-draft' && github.ref_protected
+        if: github.ref_protected
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mew-resources-${{ github.sha }}-${{ github.run_attempt }}
@@ -128,13 +114,16 @@ jobs:
           retention-days: 1
 
   compatibility:
-    needs: build
-    if: inputs.operation == 'signed-draft' && github.ref_protected
+    needs: [source, build]
+    if: github.ref_protected
     permissions:
       contents: read
     runs-on: macos-15
     timeout-minutes: 25
     env:
+      MEW_SOURCE_RUN: ${{ needs.source.outputs.run }}
+      MEW_SOURCE_ATTEMPT: ${{ needs.source.outputs.attempt }}
+      MEW_RELEASE_VERSION: ${{ needs.source.outputs.version }}
       EXPECTED_BUNDLE: ${{ needs.build.outputs.bundle }}
       EXPECTED_TRANSFER: ${{ needs.build.outputs.transfer }}
     steps:
@@ -182,13 +171,13 @@ jobs:
           name: mew-compatibility-${{ github.sha }}-${{ github.run_attempt }}
           path: out/proof/compatibility.json
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 90
 
   candidate:
-    needs: [build, compatibility]
+    needs: [source, build, compatibility]
     if: >-
-      inputs.operation == 'signed-draft' && github.ref_protected &&
-      github.ref == 'refs/heads/main' && github.sha == inputs.revision &&
+      needs.source.outputs.candidate == 'none' && github.ref_protected &&
+      github.ref == 'refs/heads/main' && github.run_attempt == 1 &&
       github.event_name == 'workflow_dispatch' && github.repository == 'nuanced-dev/mew'
     environment: desktop-release
     permissions:
@@ -197,6 +186,9 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 90
     env:
+      MEW_SOURCE_RUN: ${{ needs.source.outputs.run }}
+      MEW_SOURCE_ATTEMPT: ${{ needs.source.outputs.attempt }}
+      MEW_RELEASE_VERSION: ${{ needs.source.outputs.version }}
       EXPECTED_BUNDLE: ${{ needs.build.outputs.bundle }}
       EXPECTED_TRANSFER: ${{ needs.build.outputs.transfer }}
     steps:
@@ -241,53 +233,4 @@ jobs:
           name: mew-signed-${{ github.sha }}-${{ github.run_attempt }}
           path: out/proof/signed.json
           if-no-files-found: error
-          retention-days: 14
-
-  publish:
-    if: >-
-      inputs.operation == 'publish' && github.ref_protected &&
-      github.ref == 'refs/heads/main' && github.sha == inputs.revision &&
-      github.event_name == 'workflow_dispatch' && github.repository == 'nuanced-dev/mew'
-    runs-on: macos-15
-    timeout-minutes: 25
-    permissions:
-      actions: read
-      contents: write
-      statuses: read
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 26.12.1
-          package-manager-cache: false
-      - name: Require the exact successful draft run before reading its receipt
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -B tools/mac-release/publish.py admit
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.candidate_run }}
-          name: mew-signed-${{ github.sha }}-1
-          path: out/proof
-          digest-mismatch: error
-      - name: Require independent migration and service results and match all draft bytes
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -B tools/mac-release/publish.py download
-      - name: Recheck signatures, staples, Gatekeeper and updater on the downloaded assets
-        run: |
-          python3 -B tools/mac-release/publish.py inspect
-          node test/mac-release.cts out/Mew-darwin-arm64 --signed-archive
-      - name: Recheck current main, release history, draft and qualifications immediately before publication
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -B tools/mac-release/publish.py publish
-      - name: Verify the public tag, release, downloads, checksums and actual updater feed
-        run: |
-          python3 -B tools/mac-release/publish.py public
-          node test/mac-release.cts out/Mew-darwin-arm64 --published
+          retention-days: 90

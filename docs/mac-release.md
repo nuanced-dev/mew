@@ -1,73 +1,71 @@
 # Mew Mac release
 
-[Mac source checks](../.github/workflows/mac.yml) run on main pushes and pull requests. Only a main push records a shared app receipt. [Mac release](../.github/workflows/mac-release.yml) is a manual GitHub Actions workflow in this public repository. Its default operation verifies a fresh build. Only an explicit dispatch can sign or publish. No operation installs the app.
+One authorized command starts the public Mac release. [Source checks](../.github/workflows/mac.yml) run on ordinary main pushes and pull requests. Neither a push nor a tag can start signing. The signing environment accepts only protected `main`, so the release uses one reviewed dispatch there. GitHub creates `vX.Y.Z` at the signed source when the verified draft is promoted.
 
-## Verify the package
+## Start a release
 
-Review the tree, version, lockfiles, notices and [release notes](../RELEASE_NOTES.md). Check both the repository and the Releases page as a maintainer. Resolve any draft, matching tag or active operator run before proceeding. Start from the current public main commit. Find the successful push with both Mac jobs on one attempt.
-
-~~~sh
-repo=nuanced-dev/mew
-sha=$(gh api "repos/$repo/commits/main" --jq .sha)
-gh run list -R "$repo" --workflow mac.yml --branch main --event push --commit "$sha"
-gh run list -R "$repo" --workflow mac-release.yml --limit 5
-gh release list -R "$repo"
-gh api --paginate "repos/$repo/tags" --jq '.[].name'
-~~~
-
-After checking the run and attempt, set `source_run` and `source_attempt` to those numbers. Dispatch once.
+Use Git, Python 3.11 or newer and an authenticated GitHub CLI with the existing maintainer access to public Mew. Review current protected main, outstanding releases and drafts, the UI pin, lockfiles, notices, user changes and the public diff. Follow branch rules. Use a clean checkout at the reviewed public tip, with a normal upstream push URL and the approved Git identity. Run the [release command](../tools/mac-release/release.py) only with explicit release authorization.
 
 ~~~sh
-gh workflow run mac-release.yml -R "$repo" --ref main \
-  -f revision="$sha" -f source_run="$source_run" \
-  -f source_attempt="$source_attempt" -f operation=verify
+python3 -B tools/mac-release/release.py "Recover unsent replies after restarting Mew."
 ~~~
 
-The build uses [the public renderer pin](../tools/ui.lock.json) and [the shared release path](../tools/shared.md#stage-the-release). It compares the full unsigned app tree, runtime inventory, renderer, styles, executable and packaged launch with the push receipt. The verification artifact contains only `verification.json`. Check the artifact digest, SHA, run and attempt before using that record. A rerun needs both Mac jobs to pass together.
+Replace the example with one to five short, public, user-facing sentences. The command checks for active runs, prepares the next patch version from the last released manifest, and adds a dated entry to [release notes](../RELEASE_NOTES.md). Only the notes, package version and two lockfile versions can change. It validates a single metadata commit and pushes it by fast-forward. If the current version is still pending, finish that release first.
 
-The package test launches Mew hidden with a disposable signed-out profile. A second assembly runs the same production payload with a test driver, synthetic account and simulated secure storage. It exercises Settings, Cancel, confirmed sign-out, interrupted cleanup and relaunch through Electron. The driver stays outside the shipped app.
+The command sends one fingerprint of the reviewed tip, version and intent to [Mac release](../.github/workflows/mac-release.yml). The workflow recomputes it and locates the unique successful Mac push for that revision. Both the Node 24 standalone and Node 26.12.1 shared jobs must pass together on the same attempt. It waits up to 30 minutes for source CI. No run IDs, SHA or attempt numbers need to be entered.
 
-Before signing, the compatibility job compiles strict TypeScript, scopes standalone tests to their own process and rechecks rollback under the shared renderer. It exercises the 0.1.2 and 0.1.3 updaters, personal Cloud retries, destination changes, inaccessible storage, session drafts and document recovery using simulated service, native updater and storage boundaries. The WebKit checks use the shared web resources. They do not qualify an iOS distribution.
+## Build and sign once
 
-## Signed draft
+1. The independent clean [shared build](../tools/shared.md#stage-the-release) must match the push receipt. It checks the complete unsigned tree, production identity, runtime, UI, license inventory, hidden packaged launch, CSP and recovery from damaged inputs.
+2. A fresh Mac restores the verified resources and exercises older updaters, rollback, personal Cloud, session destinations, inaccessible storage and document recovery. Simulated providers, storage and native updater tests cannot qualify production delivery.
+3. A separate GitHub-hosted Mac checks the pinned runtime and reconstructs the original unsigned digest without running the application. The `desktop-release` environment stays restricted to main with administrator bypass disabled. Only the signing step receives the existing environment secrets. Keep all credentials out of the checkout, workflow inputs, logs and artifacts.
 
-With signing authorized, use the same inputs and set `operation=signed-draft`. Check for a running dispatch before starting one. The workflow verifies the exact protected main SHA and the latest successful push attempt before signing. The `desktop-release` environment runs unattended with one custom branch policy for `main`, excluding tags, and administrator bypass disabled. Protect changes to the workflow and its scripts. A normal fast-forward during notarization can retain an already signed draft for inspection. Only a current tip can be published.
-
-Provision only the following environment secrets through an approved credential owner. Never put them in repository or organization secrets, workflow inputs, source, logs or artifacts.
-
-| Name | Purpose |
+| Environment secret | Purpose |
 | --- | --- |
-| `APPLE_CERTIFICATE` | Base64 PKCS#12 with the approved Developer ID Application identity and its private key |
-| `APPLE_CERTIFICATE_PASSWORD` | PKCS#12 password |
-| `APPLE_TEAM_ID` | Approved signing team |
-| `APPLE_ID` | Apple account authorized for notarization |
-| `APPLE_PASSWORD` | App-specific password for that account |
-| `KEYCHAIN_PASSWORD` | Temporary signing keychain password |
+| `APPLE_CERTIFICATE` | Developer ID Application signing identity |
+| `APPLE_CERTIFICATE_PASSWORD` | Unlock the signing input |
+| `APPLE_TEAM_ID` | Require the approved team |
+| `APPLE_ID` and `APPLE_PASSWORD` | Apple notarization |
+| `KEYCHAIN_PASSWORD` | Disposable signing keychain |
 
-The build job receives no signing secrets. Only a signed-draft request transfers the public app resources and plist. A separate GitHub-hosted Mac restores the pinned Electron runtime and verifies the complete unsigned digest before the credential step. It never runs the app. It creates a temporary keychain, signs nested code inside out with hardened runtime and timestamp, checks the team, notarizes and staples the app and disk image, then verifies Gatekeeper and removes the keychain. The updater reads the final ZIP after signing.
+The signer checks nested Developer ID signatures, secure timestamps, hardened runtime, Apple notarization, stapling and Gatekeeper for the app and disk image. It removes the signing keychain before testing the ZIP. The four [delivery files](development.md#mac-release-builds) remain in a draft. An immutable Actions receipt pins the run, attempt, version, source, signed app tree and asset digests. Keep the receipt available until delivery completes. New receipts request 90 days of retention, subject to repository limits.
 
-The candidate job uses repository write permission for a draft with the four [release assets](development.md#mac-release-builds). It checks draft status, target, notes and uploaded hashes and records the final digests in `signed.json`. The publication job has no signing environment. A partial or conflicting draft stops the process. Inspect it before attempting another run. Do not publish a local build, source artifact or unsigned package.
+## Independent delivery checks
 
-## Qualify the signed draft
+[Mac delivery](../.github/workflows/mac-delivery.yml) starts automatically after the successful release workflow. It accepts only a protected main dispatch in this repository at the current workflow revision. It verifies the original signing job and receipt. Two independent hosted Macs run in parallel with read-only repository access. Each must download the exact draft, verify all hashes and recheck signing, notarization and Gatekeeper. Neither job has signing credentials or permission to publish or post statuses.
 
-Keep the candidate in draft until the exact signed bytes pass these checks.
+### Native migration
 
-- Match the release target, version, identity, signing team, notarization, Gatekeeper, asset sizes, checksums and shared update manifest. Reject older versions, earlier shared generations, changed same-version UI pins, standalone replacements and corrupt inventories.
-- In a disposable macOS account, upgrade an older signed app using the native updater and restart. Test actual legacy Keychain decryption, denied access without rewriting persisted data, recovery, pairing, pending requests, personal and shared drafts and document annotations. Check a previously installed signing identity separately if it differs. For a first release use an authorized signed lower-version fixture.
-- Qualify the deployed service with authorized accounts. Check personal Cloud independently, missing session routes, revoked access and the exact destination binding on shared sends and retries. Require a changed or missing destination to stop dispatch without dropping text.
+The first upgrade requires an approved, redistributable signed and notarized 0.1.1 Apple silicon ZIP. The owner supplies a public, credential-free URL and SHA-256 through `MEW_LEGACY_URL` and `MEW_LEGACY_SHA256`. The [fixture policy](../tools/mac-release/verify.py) restricts the URL, version, identifier and Developer ID team. A local app or rebuilt legacy source cannot replace that fixture.
 
-Independent verifiers report their results as GitHub commit statuses on the exact public revision. Use `mew/native-migration` for the native upgrade, Keychain and rollback checks and `mew/deployed-cloud` for the service checks. The latest status in each context must be successful after signing, with the exact description `run <signed-draft run ID> sha256 <signed ZIP digest>` using the lowercase hexadecimal digest. Keep accounts, profiles and service data out of public results. The release workflow only reads statuses. Missing, superseded or failed evidence blocks publication.
+The [native driver](../tools/mac-release/native.cts) runs only on a fresh hosted Mac. It encrypts a disposable pairing, pending request, history and document annotations with Electron safe storage. The old updater consumes the exact candidate ZIP through Squirrel.Mac. The job checks the replaced tree, isolates the original Keychain to test failed decryption without data loss, restores access and verifies pairing, personal and shared drafts, restart, Settings sign-out and relaunch. Reader checks reject rollback, older UI generations and standalone replacements. No installed app or live profile participates.
 
-## Publish the verified assets
+### Deployed Cloud
 
-Only after release authorization and both independent results, set `candidate_run` to the completed signed-draft run ID. Preserve the original revision and source inputs. Do not redispatch signing.
+An authorized service owner must supply a dedicated, restricted test principal and a side-effect-free validation facility. Keep real accounts and worker credentials out of this job. The [deployed verifier](../tools/mac-release/deployed.cts) expects a single protected test input `MEW_CLOUD_PROBE` with a token, project, accessible and revoked session IDs, personal run, checkpoint and validator path. Provisioning requires separate authorization. Never place the input in source or a workflow dispatch.
+
+The signed adapter reads the deployed personal run before and after access denial, checks the real session, execution permissions, history and recovered checkpoint, then revalidates the destination. Only the approved read operations may reach production runs and sessions. Older-server fallback is also checked separately in compatibility tests.
+
+The validator is a **service prerequisite**. Its contract uses a separate same-origin qualification path under the Mew API. It must run the deployed destination and idempotency checks without accepting work, persisting messages or dispatching workers. Initial validation must return the selected run, pin, checkpoint, binding and target. Retry must preserve the binding. Changed and missing destinations must fail. Each result must match a fresh challenge and request ID, report zero dispatches and leave history unchanged. A missing or unsupported validator blocks release. A successful local contract test provides no deployment evidence.
+
+## Publication and recovery
+
+The existing publisher requires both exact successful jobs, their archive bindings, successful original signing, green source, current protected main, an unchanged draft and no competing version or tag. It redownloads the files and repeats platform and updater checks before one promotion to Latest. No workflow moves a tag. A fresh read-only Mac downloads the public tag, release, Latest, DMG, ZIP, manifest and checksums anonymously. It verifies the actual downloads, previous-version discovery and no reoffer to the installed version.
+
+For an already authorized interrupted release, check both workflow histories, the draft, tags and public Latest first. Allow active runs to finish. After reconciling the failure, use the same command with the resume option from clean reviewed main.
 
 ~~~sh
-gh workflow run mac-release.yml -R "$repo" --ref main \
-  -f revision="$sha" -f source_run="$source_run" -f source_attempt="$source_attempt" \
-  -f operation=publish -f candidate_run="$candidate_run"
+python3 -B tools/mac-release/release.py --resume
 ~~~
 
-The workflow requires a successful, complete signing attempt and one exact matching draft. It downloads all four assets, checks their hashes and manifest, and verifies the signed app, stapled tickets, Gatekeeper and updater again. It rechecks main, the independent results and the draft immediately before promotion. If any check fails, inspect the run and current release state before proceeding. Never publish a partial, failed or superseded draft.
+| Observed state | Recovery |
+| --- | --- |
+| Metadata push rejected | Review the branch rules and tip. The original command can retry the same unmodified metadata commit. |
+| Push landed but dispatch response was lost | Check for an existing run. Resume only when no active dispatch remains. |
+| Failure before signing began | Correct the failure. A new request can sign only if prior jobs prove the signing step never ran. |
+| Signing may have started, partial draft, ambiguous or expired receipt | Stop and reconcile. Never delete, replace or re-sign automatically. |
+| Complete protected signing and retained draft | Resume skips the build and signer. Both independent checks run again. |
+| Promotion response lost or public check failed | If the original release and tag already exist, resume only verifies the public downloads. A mismatch stops the workflow. |
+| Product changed or a newer tag exists | Hold the draft. Review a new version separately. |
 
-After publication verify the public tag, notes, downloads and `SHA256SUMS`. Confirm the previous updater sees exactly this manifest and the current version sees none. Fix an already published failure with a newer version. Device installation requires separate authorization.
+A retained release may survive a linear sequence of [listed release tooling and documentation changes](../tools/mac-release/route.py) only. Both the original product pin and the workflow tip need green source checks. A merge, any intervening product change, changed notes or an altered receipt blocks delivery. The first 0.1.4 receipt is pinned separately to its successful pre-automation signing run. It can never enter a second signing job. The release never installs Mew on a user’s Mac.
