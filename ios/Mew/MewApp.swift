@@ -219,20 +219,32 @@ struct Workspace: View {
     .sheet(isPresented: $project) {
       NavigationStack {
         List {
-          Section("Public GitHub repository") {
+          Section {
             TextField(
-              "Repository URL", text: $repo, prompt: Text(verbatim: "https://github.com/owner/repo")
+              "Repository URL", text: $repo,
+              prompt: Text(verbatim: "https://github.com/owner/repo").foregroundStyle(
+                Color.primary.opacity(0.62))
             )
             .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
             .accessibilityLabel("Repository URL")
             let url = repo.trimmingCharacters(in: .whitespacesAndNewlines)
-            Button("Use project") { select(url) }.disabled(!Home.validProject(url))
+            Button("Use project") { select(url) }
+              .buttonStyle(ProjectActionStyle()).disabled(!Home.validProject(url))
+              .listRowInsets(EdgeInsets(top: 3, leading: 16, bottom: 3, trailing: 16))
+          } header: {
+            Text("Public GitHub repository").foregroundStyle(Color.primary.opacity(0.72))
           }
           if !home.projects.isEmpty {
-            Section("Projects") { projectRows }
+            Section {
+              projectRows
+            } header: {
+              projectsTitle
+            }
             if home.valid {
-              DisclosureGroup("Selected project URL") {
+              DisclosureGroup {
                 Text(verbatim: home.timeline.project).textSelection(.enabled).font(.footnote)
+              } label: {
+                Text("Selected project URL").foregroundStyle(Color.primary)
               }
             }
           }
@@ -243,8 +255,11 @@ struct Workspace: View {
         .toolbar {
           ToolbarItem(placement: .cancellationAction) { Button("Cancel") { project = false } }
         }
-      }.presentationDetents(size.isAccessibilitySize ? [.large] : [.medium, .large])
-        .presentationBackground(Color(uiColor: .systemGroupedBackground))
+      }
+      .presentationDetents(
+        size.isAccessibilitySize ? [.large] : [width == .regular ? .height(480) : .medium, .large]
+      )
+      .presentationBackground(Color(uiColor: .systemGroupedBackground))
     }
     .sensoryFeedback(.selection, trigger: home.timeline.project)
     .sensoryFeedback(.impact(weight: .light), trigger: sent)
@@ -257,6 +272,10 @@ struct Workspace: View {
     menu = false
   }
 
+  var projectsTitle: some View {
+    Text("Projects").foregroundStyle(Color.primary.opacity(0.72))
+  }
+
   var projectRows: some View {
     ForEach(home.projects, id: \.self) { item in
       Button {
@@ -266,11 +285,11 @@ struct Workspace: View {
           VStack(alignment: .leading, spacing: 2) {
             let parts = item.shortName.split(separator: "/", maxSplits: 1)
             if parts.count == 2 {
-              Text(parts[0]).font(.caption).foregroundStyle(.secondary)
+              Text(parts[0]).font(.caption).foregroundStyle(Color.primary.opacity(0.72))
                 .lineLimit(1).truncationMode(.middle)
             }
             Text(parts.last.map(String.init) ?? item.shortName)
-              .lineLimit(2).truncationMode(.middle).foregroundStyle(.primary)
+              .lineLimit(2).truncationMode(.middle).foregroundStyle(Color.primary)
           }
           Spacer(minLength: 4)
           if item == home.timeline.project {
@@ -304,7 +323,7 @@ struct Workspace: View {
           Button("Settings", systemImage: "gearshape") { navigate { settings = true } }
         }.labelStyle(AdaptiveSidebarLabelStyle(compact: size.isAccessibilitySize))
       }
-      Section("Projects") {
+      Section {
         projectRows
         Button("Add project", systemImage: "plus") {
           navigate {
@@ -312,6 +331,8 @@ struct Workspace: View {
             project = true
           }
         }.labelStyle(AdaptiveSidebarLabelStyle(compact: size.isAccessibilitySize))
+      } header: {
+        projectsTitle
       }
     }.tint(.primary)
       .navigationSplitViewColumnWidth(
@@ -420,7 +441,7 @@ struct Workspace: View {
         }
         Text("Active Work").fontWeight(.medium).lineLimit(2).minimumScaleFactor(0.8)
           .fixedSize(horizontal: false, vertical: true)
-        Text("\(active.count)").foregroundStyle(.secondary)
+        Text("\(active.count)").foregroundStyle(Color.primary.opacity(0.72))
         Spacer(minLength: 0)
         Image(systemName: "chevron.up").font(.system(size: 14, weight: .medium))
       }.font(.subheadline).frame(minHeight: 44).contentShape(Rectangle())
@@ -461,15 +482,17 @@ struct Workspace: View {
         }
       }
       if let item = home.timeline.pending {
-        Text(item.project.shortName).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-          .lineLimit(1).truncationMode(.middle)
-          .padding(.top, 14)
+        Text(item.project.shortName).font(.caption.weight(.medium)).foregroundStyle(
+          Color.primary.opacity(0.72)
+        )
+        .lineLimit(1).truncationMode(.middle)
+        .padding(.top, 14)
         Text(item.prompt).lineLimit(size.isAccessibilitySize ? 1 : 3).padding(.vertical, 5)
         if home.busy {
           ProgressView("Sending").padding(.vertical)
         } else {
           Text("Delivery unconfirmed. Retry uses the same request.").font(.footnote)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.primary.opacity(0.72))
           ViewThatFits(in: .horizontal) {
             HStack(spacing: 20) { retryButtons }
             VStack(alignment: .leading) { retryButtons }
@@ -513,10 +536,13 @@ struct Workspace: View {
     }
     .buttonStyle(.borderedProminent).tint(.docsAccent)
     .buttonBorderShape(size.isAccessibilitySize ? .roundedRectangle(radius: 18) : .capsule)
-    .controlSize(.regular).frame(minHeight: 44)
-    Button("Dismiss") { dismissPending = true }.foregroundStyle(.primary.opacity(0.7)).frame(
-      minHeight: 44
-    )
+    .controlSize(.large)
+    Button {
+      dismissPending = true
+    } label: {
+      Text("Dismiss").foregroundStyle(Color.primary.opacity(0.72))
+        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+    }
     .confirmationDialog(
       "Stop retrying this request?", isPresented: $dismissPending, titleVisibility: .visible
     ) {
@@ -648,6 +674,18 @@ extension String {
   var shortName: String { replacingOccurrences(of: "https://github.com/", with: "") }
 }
 
+private struct ProjectActionStyle: ButtonStyle {
+  @Environment(\.isEnabled) private var enabled
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .foregroundStyle(enabled ? Color.docsAccent : Color.primary.opacity(0.65))
+      .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+      .contentShape(Rectangle())
+      .opacity(configuration.isPressed ? 0.6 : 1)
+  }
+}
+
 private struct AdaptiveSidebarLabelStyle: LabelStyle {
   let compact: Bool
   func makeBody(configuration: Configuration) -> some View {
@@ -717,7 +755,7 @@ struct Entry: View {
             .frame(minHeight: 44)
         }.accessibilityHint("Check project and progress, or prepare a new draft")
       } else if run.cancelled {
-        Text("Cancelled").font(.subheadline).foregroundStyle(.secondary)
+        Text("Cancelled").font(.subheadline).foregroundStyle(Color.primary.opacity(0.72))
       } else if run.result.isEmpty {
         Text("No output returned.").foregroundStyle(.secondary)
       }
@@ -733,7 +771,10 @@ struct Entry: View {
     )
     .accessibilityLabel("Cloud progress for " + run.project.shortName + ", " + message)
     .accessibilityAddTraits(.updatesFrequently)
-    Button("Cancel", action: cancel).font(.subheadline).frame(minHeight: 44)
-      .accessibilityHint(run.prompt).fixedSize(horizontal: true, vertical: false)
+    Button(action: cancel) {
+      Text("Cancel").font(.subheadline)
+        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+    }
+    .accessibilityHint(run.prompt).fixedSize(horizontal: true, vertical: false)
   }
 }

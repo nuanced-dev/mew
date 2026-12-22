@@ -55,8 +55,13 @@ final class Home {
   func edit(_ field: TimelineStore.Field, text: String?) {
     guard let session, loaded else { return }
     switch field {
-    case .message: withMutation(keyPath: \.message) { snapshot.draft = text ?? "" }
-    case .document: snapshot.documentDraft = text
+    case .message:
+      let value = text ?? ""
+      guard snapshot.draft != value else { return }
+      withMutation(keyPath: \.message) { snapshot.draft = value }
+    case .document:
+      guard snapshot.documentDraft != text else { return }
+      snapshot.documentDraft = text
     }
     // Replace work that hasn't started. Already running writes finish in order.
     writes[field]?.cancel()

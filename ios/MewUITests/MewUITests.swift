@@ -144,6 +144,8 @@ final class MewUITests: XCTestCase {
     app.buttons["Send cloud run"].tap()
     let retry = app.buttons["Retry submission"]
     XCTAssertTrue(retry.waitForExistence(timeout: 4))
+    XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
+    XCTAssertGreaterThanOrEqual(app.buttons["Dismiss"].frame.height, 44)
     capture("retry")
     app.buttons["Dismiss"].tap()
     app.buttons["Return to draft"].tap()
@@ -157,6 +159,9 @@ final class MewUITests: XCTestCase {
     XCTAssertTrue(
       app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Reading README.md'")).firstMatch
         .exists)
+    let cancel = app.buttons["Cancel"].firstMatch
+    XCTAssertGreaterThanOrEqual(cancel.frame.height, 44)
+    XCTAssertGreaterThanOrEqual(cancel.frame.width, 44)
     capture("running")
     active.tap()
     capture("work")

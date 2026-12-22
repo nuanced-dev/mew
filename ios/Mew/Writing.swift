@@ -73,7 +73,7 @@ struct Writing: View {
           MarkdownEditor(text: Binding(get: { text }, set: edit), selection: selection)
             .overlay(alignment: .topLeading) {
               if text.isEmpty {
-                Text("Write in Markdown…").foregroundStyle(.secondary)
+                Text("Write in Markdown…").foregroundStyle(Color.primary.opacity(0.65))
                   .padding(.leading, 20).padding(.top, 18)
                   .allowsHitTesting(false).accessibilityHidden(true)
               }
@@ -88,7 +88,9 @@ struct Writing: View {
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
       .background(Color(uiColor: .systemBackground).ignoresSafeArea())
-      .navigationTitle(filename).navigationBarTitleDisplayMode(.inline)
+      .navigationTitle((filename as NSString).deletingPathExtension).navigationBarTitleDisplayMode(
+        .inline
+      )
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Close", systemImage: "xmark") { if dirty { discard = true } else { close() } }
