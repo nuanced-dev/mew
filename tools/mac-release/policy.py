@@ -30,7 +30,13 @@ def version(value):
 
 def github(path):
     result = subprocess.run(["gh", "api", "repos/" + REPO + path], capture_output=True, timeout=40)
-    require(result.returncode == 0, "Unable to verify the GitHub release prerequisites")
+    if result.returncode != 0:
+        # Keep URLs, draft IDs and any authentication diagnostics out of public logs.
+        status = re.search(rb"HTTP ([45][0-9]{2})", result.stderr)
+        resource = path.split("/")[1].split("?")[0]
+        require(resource in ("actions", "branches", "compare", "environments", "releases", "rules", "tags"),
+                "Unavailable GitHub release prerequisite")
+        raise SystemExit("Cannot read GitHub " + resource + (" (HTTP " + status[1].decode() + ")" if status else ""))
     return json.loads(result.stdout)
 
 

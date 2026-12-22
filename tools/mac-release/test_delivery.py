@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
+import handoff
 import package
 import policy
 import publish
@@ -196,7 +197,16 @@ class Handoff(unittest.TestCase):
         self.assertNotIn("statuses: write",signer+delivery)
         self.assertNotIn("actions: write",signer+delivery)
         self.assertEqual((signer+delivery).count("contents: write"),2)
-        self.assertIn("needs: [select, native-migration, deployed-cloud]",delivery)
+        self.assertIn("needs: [select, publish, native-migration, deployed-cloud]",delivery)
+        self.assertIn("if: success() && steps.gates.outputs.ready == 'true'",delivery)
+        publisher = delivery.split("\n  publish:\n")[1].split("\n  public:\n")[0]
+        self.assertLess(publisher.index("publish.py ready"),publisher.index("publish.py publish"))
+        self.assertEqual(delivery.count("publish.py download"),1)
+        self.assertEqual(delivery.count("publish.py proof"),2)
+        self.assertEqual(delivery.count("handoff.py receive"),2)
+        self.assertEqual(delivery.count("handoff.py seal"),1)
+        paths = [l.strip() for l in delivery.splitlines() if l.strip().startswith("path: ")]
+        self.assertEqual(set(paths),{"path: out/checked.age","path: out/recipient.txt","path: out/qualification.txt"})
         self.assertIn("github.event.workflow_run.head_sha == github.sha",delivery)
         for name in verify.CREDENTIALS:
             self.assertNotIn(name,delivery)
@@ -206,3 +216,50 @@ class Handoff(unittest.TestCase):
         for line in (signer+delivery).splitlines():
             if "uses:" in line:
                 self.assertRegex(line, r"uses: actions/[a-z-]+@[a-f0-9]{40} ")
+
+
+class PrivateDraft(unittest.TestCase):
+    def test_authorization_requires_real_success_and_bound_result_files(self):
+        with patch.object(publish, "checked_draft",return_value=({}, {}, "")), \
+                patch.object(publish, "results",side_effect=SystemExit("Unavailable")), \
+                patch.object(publish,"output") as emit:
+            with self.assertRaises(SystemExit):
+                publish.ready()
+            emit.assert_not_called()
+
+    def test_read_only_job_never_fetches_the_draft(self):
+        with patch.dict(os.environ, GITHUB_JOB="native-migration"), patch.object(publish,"admit") as admit:
+            with self.assertRaises(SystemExit):
+                publish.download()
+            admit.assert_not_called()
+
+    def test_no_cross_run_relay_or_duplicate_artifact(self):
+        artifact = dict(name="sealed-delivery",expired=False,workflow_run=dict(id=10,head_sha=HEAD,head_branch="main"))
+        env = dict(GITHUB_RUN_ID="10",GITHUB_SHA=HEAD)
+        def select(items):
+            with patch.dict(os.environ,env), patch.object(handoff,"github",return_value=dict(
+                    total_count=len(items),artifacts=items)):
+                return handoff.artifacts(["sealed-delivery"],["publish"],0)
+        self.assertEqual(select([artifact]),{"sealed-delivery":artifact})
+        for records in ([], [artifact,artifact], [dict(artifact,expired=True)],
+                        [dict(artifact,workflow_run=dict(artifact["workflow_run"],id=7))],
+                        [dict(artifact,workflow_run=dict(artifact["workflow_run"],head_sha=SOURCE))]):
+            with self.assertRaises(SystemExit):
+                select(records)
+
+    def test_incomplete_or_failed_verifier_stops_the_writer(self):
+        for conclusion in ("failure","cancelled","skipped",None):
+            jobs = {"jobs":[dict(name="native-migration",status="completed",conclusion=conclusion)]}
+            with patch.object(handoff,"current_jobs",return_value=jobs),patch.object(handoff,"fetch") as download:
+                with self.assertRaises(SystemExit):
+                    handoff.results(publish.GATES,wait=False)
+                download.assert_not_called()
+
+    def test_only_a_single_public_recipient_is_allowed(self):
+        valid = b"age1pq1" + b"z"*1952 + b"\n"
+        self.assertEqual(handoff.recipient(valid),valid.decode().strip())
+        for data in (b"", b"unexpected", valid*2, valid+b"extra", b"--output=a"):
+            with self.assertRaises(SystemExit):
+                handoff.recipient(data)
+        with self.assertRaises(SystemExit):
+            handoff.seal(None, None, [], {}, ["same","same"])

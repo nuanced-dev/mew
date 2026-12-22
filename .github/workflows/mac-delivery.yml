@@ -54,12 +54,10 @@ jobs:
     needs: select
     if: needs.select.outputs.published == 'false'
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 45
     permissions:
       actions: read
       contents: read
-    outputs:
-      binding: ${{ steps.probe.outputs.binding }}
     env:
       MEW_REVISION: ${{ needs.select.outputs.revision }}
       MEW_RELEASE_VERSION: ${{ needs.select.outputs.version }}
@@ -76,10 +74,30 @@ jobs:
         with:
           node-version: 26.12.1
           package-manager-cache: false
-      - name: Match the protected signing receipt and download the checked draft
+      - name: Match the original signer and receipt without draft access
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -B tools/mac-release/publish.py download
+        run: python3 -B tools/mac-release/publish.py proof
+      - name: Require the approved signed 0.1.1 fixture
+        env:
+          MEW_LEGACY_URL: ${{ vars.MEW_LEGACY_URL }}
+          MEW_LEGACY_SHA256: ${{ vars.MEW_LEGACY_SHA256 }}
+        run: python3 -B tools/mac-release/verify.py fixture
+      - name: Create a one-use recipient for this runner
+        run: python3 -B tools/mac-release/handoff.py enroll
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: recipient-${{ github.job }}
+          path: out/recipient.txt
+          if-no-files-found: error
+          retention-days: 1
+      - name: Receive only the sealed signed files from this delivery
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/handoff.py receive
+      - name: Discard the runner's temporary identity
+        if: always()
+        run: python3 -I -B -c 'import os, pathlib; (pathlib.Path(os.environ["RUNNER_TEMP"]) / "mew-verifier.identity").unlink(missing_ok=True)'
       - name: Verify all four files, signatures, notarization tickets and Gatekeeper
         run: python3 -B tools/mac-release/publish.py inspect
       - name: Prepare the pinned test driver outside the signed application
@@ -90,17 +108,21 @@ jobs:
           MEW_LEGACY_URL: ${{ vars.MEW_LEGACY_URL }}
           MEW_LEGACY_SHA256: ${{ vars.MEW_LEGACY_SHA256 }}
         run: python3 -B tools/mac-release/verify.py native-migration
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: result-${{ github.job }}
+          path: out/qualification.txt
+          if-no-files-found: error
+          retention-days: 90
 
   deployed-cloud:
     needs: select
     if: needs.select.outputs.published == 'false'
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 45
     permissions:
       actions: read
       contents: read
-    outputs:
-      binding: ${{ steps.probe.outputs.binding }}
     env:
       MEW_REVISION: ${{ needs.select.outputs.revision }}
       MEW_RELEASE_VERSION: ${{ needs.select.outputs.version }}
@@ -117,10 +139,33 @@ jobs:
         with:
           node-version: 26.12.1
           package-manager-cache: false
-      - name: Match the protected signing receipt and download the checked draft
+      - name: Match the original signer and receipt without draft access
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -B tools/mac-release/publish.py download
+        run: python3 -B tools/mac-release/publish.py proof
+      - name: Require the dedicated deployed verifier input
+        env:
+          PROVISIONED: ${{ secrets.MEW_CLOUD_PROBE != '' }}
+        run: |
+          if [ "$PROVISIONED" != true ]; then
+            echo "Missing the dedicated non-dispatch Cloud verification identity. Keep the draft."
+            exit 1
+          fi
+      - name: Create a one-use recipient for this runner
+        run: python3 -B tools/mac-release/handoff.py enroll
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: recipient-${{ github.job }}
+          path: out/recipient.txt
+          if-no-files-found: error
+          retention-days: 1
+      - name: Receive only the sealed signed files from this delivery
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/handoff.py receive
+      - name: Discard the runner's temporary identity
+        if: always()
+        run: python3 -I -B -c 'import os, pathlib; (pathlib.Path(os.environ["RUNNER_TEMP"]) / "mew-verifier.identity").unlink(missing_ok=True)'
       - name: Verify all four files, signatures, notarization tickets and Gatekeeper
         run: python3 -B tools/mac-release/publish.py inspect
       - name: Verify deployed-cloud
@@ -128,15 +173,22 @@ jobs:
         env:
           MEW_CLOUD_PROBE: ${{ secrets.MEW_CLOUD_PROBE }}
         run: python3 -B tools/mac-release/verify.py deployed-cloud
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: result-${{ github.job }}
+          path: out/qualification.txt
+          if-no-files-found: error
+          retention-days: 90
 
   publish:
-    needs: [select, native-migration, deployed-cloud]
+    # The existing writer can read the unpublished draft. The independent
+    # jobs have read-only tokens and never receive the writer credential.
+    needs: select
     if: >-
       github.ref_protected && github.ref == 'refs/heads/main' && github.repository == 'nuanced-dev/mew' &&
-      needs.select.outputs.published == 'false' && needs.native-migration.result == 'success' &&
-      needs.deployed-cloud.result == 'success'
+      needs.select.outputs.published == 'false'
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 45
     permissions:
       actions: read
       contents: write
@@ -146,8 +198,6 @@ jobs:
       MEW_SOURCE_RUN: ${{ needs.select.outputs.run }}
       MEW_SOURCE_ATTEMPT: ${{ needs.select.outputs.attempt }}
       MEW_CANDIDATE_RUN: ${{ needs.select.outputs.candidate }}
-      MEW_NATIVE: ${{ needs.native-migration.outputs.binding }}
-      MEW_CLOUD: ${{ needs.deployed-cloud.outputs.binding }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -168,16 +218,33 @@ jobs:
         run: |
           node test/mac-release.cts out/Mew-darwin-arm64 --signed-archive
           node tools/mac-release/readers.cts
+      - name: Seal only verified assets to both independent jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/handoff.py seal
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sealed-delivery
+          path: out/checked.age
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+      - name: Require both completed independent jobs and exact archive bindings
+        id: gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/publish.py ready
       - name: Recheck source, qualifications, draft and history before one promotion
+        if: success() && steps.gates.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B tools/mac-release/publish.py publish
 
   public:
-    needs: [select, publish]
+    needs: [select, publish, native-migration, deployed-cloud]
     if: >-
       !cancelled() && needs.select.result == 'success' &&
-      (needs.publish.result == 'success' ||
+      ((needs.publish.result == 'success' && needs.native-migration.result == 'success' && needs.deployed-cloud.result == 'success') ||
        (needs.select.outputs.published == 'true' && needs.publish.result == 'skipped'))
     runs-on: macos-15
     timeout-minutes: 25

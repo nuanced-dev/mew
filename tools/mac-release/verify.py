@@ -14,7 +14,7 @@ import time
 from package import APP, digest, read_json, tree_hash
 from policy import REVISION, VERSION, require, trusted
 from publish import FILES, GATES, SIGNED, binding
-from route import output
+from handoff import RESULT
 from sign import CREDENTIALS, run, security
 
 
@@ -148,11 +148,15 @@ def main(job):
         require(probe, "Missing the dedicated non-dispatch Cloud verification identity. Keep the draft.")
         driver("deployed", probe=probe)
         print("Personal Cloud, deployed destination checks, retries and access loss passed")
-    output(binding=binding(receipt))
+    with RESULT.open("x") as stream:
+        print(binding(receipt), file=stream)
 
 
 if __name__ == "__main__":
     try:
-        main(sys.argv[1])
+        if sys.argv[1] == "fixture":
+            legacy_source(os.environ.get("MEW_LEGACY_URL"), os.environ.get("MEW_LEGACY_SHA256"))
+        else:
+            main(sys.argv[1])
     except Exception:
         raise SystemExit("Verification stopped. No account, service or Keychain diagnostics retained.") from None

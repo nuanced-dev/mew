@@ -32,7 +32,11 @@ The signer checks nested Developer ID signatures, secure timestamps, hardened ru
 
 ## Independent delivery checks
 
-[Mac delivery](../.github/workflows/mac-delivery.yml) starts automatically after the successful release workflow. It accepts only a protected main dispatch in this repository at the current workflow revision. It verifies the original signing job and receipt. Two independent hosted Macs run in parallel with read-only repository access. Each must download the exact draft, verify all hashes and recheck signing, notarization and Gatekeeper. Neither job has signing credentials or permission to publish or post statuses.
+[Mac delivery](../.github/workflows/mac-delivery.yml) starts automatically after the successful release workflow. It accepts only a protected main dispatch in this repository at the current workflow revision. It verifies the original signing job and receipt. Two independent hosted Macs run in parallel with read-only repository access. Each must match the signing receipt and have its required test inputs before transfer. Neither job has signing credentials or permission to publish or post statuses.
+
+GitHub restricts draft access. The existing publisher downloads the exact four files, checks hashes, signatures, notarization and Gatekeeper, and uses [pinned age tools](../tools/mac-release/handoff.py) to seal the files to two one-use recipients. Each verifier keeps its identity in runner temporary storage and deletes it after receipt. The run can share only public recipients, a one-day encrypted transfer and the result digests. Plaintext binaries, personal data, signing material and temporary identity files stay out of Actions artifacts.
+
+Each verifier checks the archive against the original signing receipt and repeats the platform checks. The publisher waits for both successful GitHub jobs, their actual verification steps and matching result digests from that same delivery attempt. Missing, duplicate, expired or unrelated artifacts stop delivery. A failed verifier cannot authorize promotion.
 
 ### Native migration
 
@@ -50,7 +54,7 @@ The validator is a **service prerequisite**. Its contract uses a separate same-o
 
 ## Publication and recovery
 
-The existing publisher requires both exact successful jobs, their archive bindings, successful original signing, green source, current protected main, an unchanged draft and no competing version or tag. It redownloads the files and repeats platform and updater checks before one promotion to Latest. No workflow moves a tag. A fresh read-only Mac downloads the public tag, release, Latest, DMG, ZIP, manifest and checksums anonymously. It verifies the actual downloads, previous-version discovery and no reoffer to the installed version.
+The existing publisher requires both exact successful jobs, their archive bindings, successful original signing, green source, current protected main, an unchanged draft and no competing version or tag. It rechecks the uploaded hashes, downloaded files and updater before one promotion to Latest. No workflow moves a tag. A fresh read-only Mac downloads the public tag, release, Latest, DMG, ZIP, manifest and checksums anonymously. It verifies the actual downloads, previous-version discovery and no reoffer to the installed version.
 
 For an already authorized interrupted release, check both workflow histories, the draft, tags and public Latest first. Allow active runs to finish. After reconciling the failure, use the same command with the resume option from clean reviewed main.
 

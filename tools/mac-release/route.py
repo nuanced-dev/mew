@@ -13,7 +13,7 @@ CONTROL = frozenset({
     ".github/workflows/mac.yml", ".github/workflows/mac-release.yml", ".github/workflows/mac-delivery.yml",
     ".agents/skills/mew-release/SKILL.md", "docs/mac-release.md", "docs/development.md", "tools/shared.md",
     *("tools/mac-release/" + name for name in (
-        "release.py", "route.py", "policy.py", "publish.py", "test_release.py", "test_delivery.py",
+        "release.py", "route.py", "handoff.py", "policy.py", "publish.py", "test_release.py", "test_delivery.py",
         "native.cts", "deployed.cts", "verify.py", "readers.cts", "test_probes.cts")),
 })
 

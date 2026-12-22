@@ -9,6 +9,7 @@ import sys
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
+from handoff import results
 from draft import TAG, assets, verify_release, verify_upload
 from package import APP, PROOF, digest, read_json, runtime, tree_hash
 from policy import REPO, REVISION, VERSION, check_history, github, pages, protected, require
@@ -87,7 +88,7 @@ def read_receipt(api, pin):
     return json.loads(raw)
 
 
-def admit():
+def signed_proof():
     env = os.environ
     pin = resolve(env, delivery=True)
     require(pin["revision"] == REVISION and pin["version"] == VERSION and
@@ -98,6 +99,16 @@ def admit():
     trigger(github, env["GITHUB_SHA"], dispatch, pin["candidate"])
     completed = successful_candidate(github, REVISION, pin["candidate"])
     receipt = read_receipt(github, pin)
+    require(receipt["revision"] == REVISION and receipt["version"] == VERSION and
+            receipt["sourceRun"] == int(pin["run"]) and receipt["sourceAttempt"] == int(pin["attempt"]) and
+            receipt["run"] == pin["candidate"] and receipt["attempt"] == 1 and
+            set(receipt["assets"]) == {f.name for f in FILES}, "Signing proof does not match this delivery")
+    return receipt, completed
+
+
+def admit():
+    receipt, completed = signed_proof()
+    env = os.environ
     data = github(f"/releases/{int(receipt['draft'])}")
     verify_release(data, published=not data["draft"])
     match_receipt(receipt, data, env)
@@ -138,24 +149,29 @@ def match_receipt(receipt, data, env):
             "Draft assets changed since signing")
 
 
-def qualified():
+def checked_draft():
     require(os.environ["GITHUB_JOB"] == "publish", "Publication requires the independent delivery workflow")
     data, receipt, completed = admit()
     protected(github, github("/branches/main"), os.environ)
     require(data["draft"] and check_history(github, VERSION, REVISION)["id"] == data["id"],
             "Expected a single unpublished candidate")
-    jobs = github(f"/actions/runs/{int(os.environ['GITHUB_RUN_ID'])}/attempts/1/jobs?per_page=100")
-    qualifications(jobs, os.environ, receipt, completed)
+    return data, receipt, completed
+
+
+def qualified(*, wait=False):
+    data, receipt, completed = checked_draft()
+    jobs, evidence = results(GATES, wait=wait)
+    qualifications(jobs, {**os.environ, **evidence}, receipt, completed)
     return data, receipt
 
 
+def ready():
+    qualified(wait=True)
+    output(ready="true")
+
+
 def download():
-    if os.environ["GITHUB_JOB"] == "publish":
-        data, receipt = qualified()
-    else:
-        require(os.environ["GITHUB_JOB"] in GATES, "Only verification jobs may inspect the draft")
-        data, receipt, _ = admit()
-        require(data["draft"], "Candidate has already been published")
+    data, receipt, _ = checked_draft()
     DELIVERY.mkdir()
     for item in data["assets"]:
         file = DELIVERY / item["name"]
@@ -252,5 +268,5 @@ def public():
 
 
 if __name__ == "__main__":
-    {"select": select, "download": download, "inspect": inspect, "publish": publish,
+    {"select": select, "proof": signed_proof, "download": download, "inspect": inspect, "ready": ready, "publish": publish,
      "published": published, "public": public}[sys.argv[1]]()
