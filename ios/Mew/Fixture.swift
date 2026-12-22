@@ -10,20 +10,41 @@
     var cancelled = false
     var offline = false
     var requestID: String?
+    let sharedProject = UUID().uuidString.lowercased()
+    private let ownedProject = UUID().uuidString.lowercased()
+
     func handle(_ request: URLRequest) throws -> Object {
       let base = "https://app.nuanced.dev/api/mew/v1"
       guard let url = request.url?.absoluteString, url.hasPrefix(base) else {
         throw Failure.invalid
       }
       let path = String(url.dropFirst(base.count))
-      if path == "/sessions", CommandLine.arguments.contains("-pinnedProject") {
+      if path == "/sessions" {
         guard !offline, request.httpMethod == "POST",
           request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture",
+          request.value(forHTTPHeaderField: "Content-Type") == "application/json",
           let bytes = request.httpBody,
-          let data = try JSONSerialization.jsonObject(with: bytes) as? Object,
-          data["op"] as? String == "project",
-          (data["request"] as? Object)?["task"] as? String == "recover"
+          let data = try JSONSerialization.jsonObject(with: bytes) as? Object
         else { throw Failure.invalid }
+        switch data["op"] as? String {
+        case "projects":
+          return [
+            "projects": [
+              ["projectId": sharedProject, "name": "Weather stations", "role": "member"],
+              ["projectId": ownedProject, "name": "Tide charts", "role": "owner"],
+            ]
+          ]
+        case "list":
+          guard let id = data["projectId"] as? String, id == sharedProject || id == ownedProject
+          else { throw Failure.invalid }
+          return ["sessions": []]
+        case "project":
+          guard CommandLine.arguments.contains("-pinnedProject"),
+            data["projectId"] as? String == sharedProject,
+            (data["request"] as? Object)?["task"] as? String == "recover"
+          else { throw Failure.invalid }
+        default: throw Failure.invalid
+        }
         return [
           "history": [
             [
@@ -136,7 +157,7 @@
         save()
       }
       if CommandLine.arguments.contains("-pinnedProject") {
-        sharedPin = UUID().uuidString.lowercased() + ":" + UUID().uuidString.lowercased()
+        sharedPin = cloud.mock.sharedProject + ":" + UUID().uuidString.lowercased()
         await refreshSharedProject()
       }
       let report =

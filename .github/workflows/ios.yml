@@ -1,10 +1,10 @@
 name: iOS source checks
 on:
   pull_request:
-    paths: ['ios/**', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'shared/sessions.js', 'shared/sessions.css', 'shared/run-review.js', 'shared/run-review.css', '.github/workflows/ios.yml']
   push:
     branches: [main]
-    paths: ['ios/**', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'shared/sessions.js', 'shared/sessions.css', 'shared/run-review.js', 'shared/run-review.css', '.github/workflows/ios.yml']
   workflow_dispatch:
 
 permissions:

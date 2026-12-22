@@ -14,7 +14,7 @@ The bearer token lives in device-only Keychain storage. A protected local timeli
 
 ## Shared sessions
 
-Open Shared sessions from navigation to use a Docs project on a compatible server. Home stays private. The session view uses the bundled web interface and the native cloud client. Messages go to people by default. Asking an agent can share recent session messages with a cloud worker and incur usage.
+Open Shared sessions from navigation to choose a Docs project on a compatible server. Members can open available sessions and owners can create them. Home stays private. The session view uses the bundled web interface and the native cloud client. Messages go to people by default. Asking an agent can share recent session messages with a cloud worker and incur usage.
 
 The shared project shortcut appears above an idle Home composer. It yields to the keyboard, active runs and delivery or connection issues. The Shared sessions button stays available in navigation. Home drafts and pending requests persist locally. A shared session's unsent text and retry ID last only while its view is open.
 

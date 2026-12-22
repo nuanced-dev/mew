@@ -104,6 +104,43 @@ final class MewUITests: XCTestCase {
     capture("pinnedCancelled")
   }
 
+  @MainActor func testSharedSessionsOpensWithoutMovingTheHomeDraft() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["-fixture", "-exercise", "-interactive"]
+    app.launch()
+    let field = app.textFields["composer"]
+    XCTAssertTrue(field.waitForExistence(timeout: 12))
+    let draft = "Keep this Home draft"
+    field.tap()
+    field.typeText(draft)
+    app.buttons["Dismiss keyboard"].tap()
+    open("Shared sessions", in: app)
+    let lobby = app.webViews.firstMatch
+    XCTAssertTrue(lobby.waitForExistence(timeout: 8))
+    let done = lobby.buttons["Done"].firstMatch
+    XCTAssertTrue(done.waitForExistence(timeout: 6))
+    let project = lobby.buttons["Weather stations · member"]
+    XCTAssertTrue(project.waitForExistence(timeout: 6))
+    XCTAssertTrue(lobby.buttons["Tide charts · owner"].exists)
+    XCTAssertFalse(lobby.descendants(matching: .any)[draft].firstMatch.exists)
+    capture("sharedSessions")
+    project.tap()
+    XCTAssertTrue(lobby.staticTexts["No sessions or invitations yet."].waitForExistence(timeout: 6))
+    XCTAssertFalse(lobby.buttons["Create session"].exists)
+    capture("memberProject")
+    lobby.buttons["All projects"].tap()
+    let owned = lobby.buttons["Tide charts · owner"]
+    XCTAssertTrue(owned.waitForExistence(timeout: 6))
+    owned.tap()
+    XCTAssertTrue(lobby.buttons["Create session"].waitForExistence(timeout: 6))
+    capture("ownedProject")
+    done.tap()
+    XCTAssertTrue(lobby.waitForNonExistence(timeout: 6))
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
+    XCTAssertEqual(field.value as? String, draft)
+  }
+
   @MainActor func testFirstUseAndInterruptedSend() {
     continueAfterFailure = false
     let app = XCUIApplication()
