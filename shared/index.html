@@ -10,6 +10,8 @@
 <link rel="icon" href="mark.png">
 <title>Mew</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="sessions.css">
+<link rel="stylesheet" href="review.css">
 <body>
 <div id="drag"></div>
 <section id="welcome" class="mew-welcome">
@@ -48,6 +50,8 @@
       <button id="close" aria-label="Close" title="Close (Esc)">×</button>
     </div>
     <section id="Projects">
+      <button id="openSessions">Shared sessions</button>
+      <button hidden id="pinnedSession"></button>
       <div id="projectList"><div id="localProjects"></div><div id="repos"></div></div>
       <details id="addProject"><summary>Add project</summary>
         <button class="secondary" id="folder">Choose local folder…</button>
@@ -165,5 +169,8 @@
 <script defer src="home.js"></script>
 <script defer src="passages.js"></script>
 <script defer src="writing.js"></script>
+<script defer src="sessions.js"></script>
+<script defer src="review-project.js"></script>
+<script defer src="review.js"></script>
 </body>
 </html>

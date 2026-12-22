@@ -66,6 +66,8 @@ try {
   require('./runtime.cjs').init()
   if (pkg.localOnly) {
     // A local build never opens the installed product's session or Codex home.
+    const isolated = process.argv.includes('--local-sessions')
+    if (isolated) app.setPath('appData', fs.mkdtempSync(path.join(app.getPath('temp'), 'mew-test-')))
     const directory = path.join(app.getPath('appData'), 'Mew Local')
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
     if (

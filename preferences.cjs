@@ -25,16 +25,29 @@ function advance(previous, session) {
     }
     sendingDraft = undefined
   }
-  return { composerDrafts, sendingDraft, preferences }
+  return { composerDrafts, sendingDraft, preferences, sessionCache: previous.sessionCache }
 }
 function composer(store, action, args) {
   const session = store.read()
   if (!session) throw Error('Sign in first')
+  if (action === 'sessionCache' || action === 'saveSessionCache') {
+    const { key, value } = args
+    if (typeof key !== 'string' || !/^[a-f0-9-]{36}:[a-f0-9-]{36}$/.test(key)) throw Error()
+    const cache = { ...session.sessionCache }
+    if (action === 'sessionCache') return cache[key] ?? null
+    if (value === null) delete cache[key]
+    else cache[key] = value
+    if (Buffer.byteLength(JSON.stringify(cache)) > 2000000) throw Error('Draft storage full')
+    store.write({ ...session, sessionCache:cache })
+    return true
+  }
   if (action === 'preferences') return session.preferences ?? {}
   if (action === 'preference') {
     const { key, value } = args
     if (typeof key !== 'string' || typeof value !== 'string') throw Error()
-    if (key === 'size') {
+    if (key === 'sharedProject') {
+      if (value && !/^[a-f0-9-]{36}:[a-f0-9-]{36}$/.test(value)) throw Error()
+    } else if (key === 'size') {
       if (!['Default', 'Compact', 'Large'].includes(value)) throw Error()
     } else if (key === 'model') {
       if (!/^[\w.-]{0,200}$/.test(value)) throw Error()

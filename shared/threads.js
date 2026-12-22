@@ -209,6 +209,7 @@ async function enter(existing) {
     $('account').textContent = 'Signed in'
     $('hint').textContent = 'Opening Home…'
     applyPreferences(await call('preferences'))
+    window.restoreShared?.(settings.sharedProject)
     await syncHome()
     for (const run of state.history) show(run)
     await workspaceHost.mount()

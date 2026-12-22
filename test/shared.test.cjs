@@ -98,3 +98,17 @@ test('confirmed cloud retry preserves edited drafts and cannot clear another des
   assert.throws(() => composer(store, 'preference', { key: 'size', value: 'invalid' }))
   assert.deepEqual(session, before)
 })
+
+test('session outbox stays local to one account and conversation until cleared', () => {
+  let state = { token: 'first', history: [] }
+  const store = { read: () => state, write: value => { state = value } }
+  const key = randomUUID() + ':' + randomUUID()
+  const value = { draft: 'local draft', body: { requestId: randomUUID() } }
+  composer(store, 'saveSessionCache', { key, value })
+  assert.equal(composer(store, 'sessionCache', { key: randomUUID() + ':' + randomUUID() }), null)
+  assert.equal(advance(state, { token: 'second' }).sessionCache, undefined)
+  assert.deepEqual(advance(state, { token: 'first', history: [] }).sessionCache[key], value)
+  assert.throws(() => composer(store, 'saveSessionCache', { key: '__proto__', value }))
+  composer(store, 'saveSessionCache', { key, value: null })
+  assert.equal(composer(store, 'sessionCache', { key }), null)
+})

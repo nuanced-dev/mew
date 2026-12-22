@@ -73,6 +73,8 @@ function cloud(store, open, transport = fetch) {
     }
     if (!owner) throw Error()
     switch (action) {
+      case 'session':
+        return request('/sessions', args.body, owner)
       case 'list': return (await request('/runs', undefined, owner)).runs
       case 'get': return request(pathFor(args.id), undefined, owner)
       case 'cancel': return request(pathFor(args.id) + '/cancel', {}, owner)

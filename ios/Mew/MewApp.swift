@@ -106,6 +106,7 @@ struct Workspace: View {
   @State private var menu = false
   @State private var afterMenu: (() -> Void)?
   @State private var writing = false
+  @State private var sessions = false
   @State private var settings = false
   @State private var project = false
   @State private var work = false
@@ -170,6 +171,15 @@ struct Workspace: View {
       }
     }
     .animation(motion, value: writing)
+    .task(id: sessions) {
+      while !sessions && !Task.isCancelled {
+        await home.refreshSharedProject()
+        try? await Task.sleep(for: .seconds(15))
+      }
+    }
+    .fullScreenCover(isPresented: $sessions) {
+      SharedSessions(home: home) { sessions = false }
+    }
     .sheet(isPresented: $settings) { Settings(home: home) }
     .sheet(isPresented: $history) {
       NavigationStack {
@@ -326,6 +336,8 @@ struct Workspace: View {
         }.labelStyle(AdaptiveSidebarLabelStyle(compact: size.isAccessibilitySize))
       }
       Section {
+        Button("Shared sessions", systemImage: "person.2") { navigate { sessions = true } }
+          .labelStyle(AdaptiveSidebarLabelStyle(compact: size.isAccessibilitySize))
         projectRows
         Button("Add project", systemImage: "plus") {
           navigate {
@@ -473,6 +485,13 @@ struct Workspace: View {
         } label: {
           Label(problem, systemImage: "arrow.clockwise").font(.footnote).frame(minHeight: 44)
         }.accessibilityHint("Refresh cloud runs")
+      }
+      if let summary = home.sharedSummary {
+        Button { focused = false; sessions = true } label: {
+          Label(summary, systemImage: "person.2")
+            .font(.subheadline).multilineTextAlignment(.leading)
+            .lineLimit(size.isAccessibilitySize ? 3 : 2).frame(minHeight: 44)
+        }.accessibilityHint("Open shared project")
       }
       if !active.isEmpty {
         if width == .regular {

@@ -6,7 +6,12 @@ targets:
   Mew:
     type: application
     platform: iOS
-    sources: [Mew]
+    sources:
+      - Mew
+      - path: ../shared/sessions.js
+        buildPhase: resources
+      - path: ../shared/sessions.css
+        buildPhase: resources
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: dev.nuanced.mew.ios
       MARKETING_VERSION: "0.1.0"

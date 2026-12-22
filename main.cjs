@@ -33,6 +33,8 @@ if (!app.requestSingleInstanceLock()) app.quit()
 else app.whenReady().then(async () => {
   if (!checkingPackage && !pkg.localOnly) require('./updater.cjs').installUpdates(require('electron'))
   if (!app.isPackaged && app.dock) app.dock.setIcon(path.join(__dirname, 'assets', 'Mew.png'))
+  const isolated = shared && pkg.localOnly && process.argv.includes('--local-sessions')
+    ? require('./loopback.cjs')(JSON.parse(fs.readFileSync(3, 'utf8'))) : null
   const file = path.join(root, 'session.bin')
   function check() {
     if (!safeStorage.isEncryptionAvailable() ||
@@ -117,6 +119,7 @@ else app.whenReady().then(async () => {
         delete session.composerDrafts
         delete session.sendingDraft
         delete session.preferences
+        delete session.sessionCache
       }
       return session
     },
@@ -148,8 +151,10 @@ else app.whenReady().then(async () => {
     if (event.senderFrame !== win.webContents.mainFrame || typeof action !== 'string' ||
         (runtime && event.senderFrame.url !== runtime.start)) return { error: true }
     try {
+      if (isolated) return { value: await isolated(action, args) }
+      if (action === 'sessionDirectory') return { value: null }
       api ??= cloud(sessionStore, url => shell.openExternal(url))
-      if (runtime && ['preferences', 'preference', 'composerDrafts', 'saveComposerDraft', 'saveComposerDrafts'].includes(action)
+      if (runtime && ['preferences', 'preference', 'composerDrafts', 'saveComposerDraft', 'saveComposerDrafts', 'sessionCache', 'saveSessionCache'].includes(action)
           && (await api('state')).connected)
         return { value: preferences.composer(store, action, args) }
       if (runtime && action === 'start') {

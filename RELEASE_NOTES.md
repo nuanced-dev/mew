@@ -2,6 +2,8 @@
 
 ## v0.1.2 - 2026-12-22
 
+- Open Shared sessions from Projects with a compatible server. Talk to people by default, choose an agent explicitly and inspect worker receipts. Review includes a separate synthetic Git example.
+
 - Start in the redesigned Home. Open Projects, Recent and Writing from the top corners, and follow tasks and priorities above the composer.
 - Write beside the conversation or expand the document. Review suggested edits in place and compare external file changes before saving.
 - Keep unsent messages with their conversations. Retry an unconfirmed cloud request without losing a newer draft.

@@ -39,7 +39,7 @@ struct Session: Codable {
   }
 }
 
-enum Failure: Error { case invalid, storage, expired }
+enum Failure: Error, Equatable { case invalid, storage, expired, http(Int) }
 typealias Object = [String: Any]
 
 final class NoRedirect: NSObject, URLSessionTaskDelegate {
@@ -69,7 +69,7 @@ final class Cloud {
     return "/runs/" + id.replacingOccurrences(of: ":", with: "%3A")
   }
 
-  func request(_ path: String, _ body: [String: String]? = nil, token: String? = nil) async throws
+  func request(_ path: String, _ body: Object? = nil, token: String? = nil) async throws
     -> Object
   {
     guard let url = URL(string: origin + "/api/mew/v1" + path) else { throw Failure.invalid }
@@ -79,7 +79,7 @@ final class Cloud {
     if let body {
       request.httpMethod = "POST"
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-      request.httpBody = try JSONEncoder().encode(body)
+      request.httpBody = try JSONSerialization.data(withJSONObject: body)
     }
     #if DEBUG
       if fixture { return try mock.handle(request) }
@@ -87,7 +87,7 @@ final class Cloud {
     let (data, response) = try await http.data(for: request)
     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
     if status == 401 { throw Failure.expired }
-    guard (200..<300).contains(status) else { throw Failure.invalid }
+    guard (200..<300).contains(status) else { throw Failure.http(status) }
     if status == 204 { return [:] }
     guard let value = try JSONSerialization.jsonObject(with: data) as? Object else {
       throw Failure.invalid

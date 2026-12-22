@@ -5,6 +5,7 @@ final class Home {
   let cloud = Cloud()
   private let store = TimelineStore()
   @ObservationIgnored private var writes: [TimelineStore.Field: DispatchWorkItem] = [:]
+  var sharedSummary: String?
   var session: Session?
   // Keep the Codable snapshot as a value. In-place edits should only invalidate
   // their editor, while project switches, sends and restores update all readers.
@@ -90,6 +91,7 @@ final class Home {
     do {
       if let session {
         try store.clear(at: session.url)
+        sharedPin = ""
         try session.clearToken(cloud.fixture)
       }
       writes.removeAll()

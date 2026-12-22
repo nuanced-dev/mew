@@ -1,8 +1,10 @@
 import { createRoot } from 'react-dom/client'
 import { createPortal, flushSync } from 'react-dom'
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import {
   HomeThreads,
+  ThreadUiRoot,
+  ChatComposer,
   BackToHome,
   createHomeSelection,
   GLOBAL_HOME_WORKSPACE_ID,
@@ -59,6 +61,29 @@ function Header({ adapter }) {
   )
 }
 
+function ResumeProject({ container }) {
+  const [summary, setSummary] = useState(() => window.sharedSummary)
+  useLayoutEffect(() => {
+    const update = () => setSummary(window.sharedSummary)
+    window.addEventListener('sharedProject', update)
+    update()
+    return () => window.removeEventListener('sharedProject', update)
+  }, [])
+  const [slot, setSlot] = useState(null)
+  useLayoutEffect(() => {
+    const locate = () => setSlot(container.querySelector('.active-work.priorities'))
+    const observer = new MutationObserver(locate)
+    observer.observe(container, { childList: true, subtree: true })
+    locate()
+    return () => observer.disconnect()
+  }, [container])
+  return summary && slot ? createPortal(
+    <button className="shared-resume" onClick={() => window.resumeShared()} title={summary}>
+      <strong>Shared project</strong> · {summary}
+    </button>, slot
+  ) : null
+}
+
 function mountHome(container, adapter) {
   const selection = createHomeSelection(adapter.target())
   const host = { ...adapter.host, selection }
@@ -100,6 +125,8 @@ function mountHome(container, adapter) {
     }
     const header = <Header adapter={adapter} />
     root.render(
+      <>
+      <ResumeProject container={container} />
       <HomeThreads
         host={host}
         appName="Mew"
@@ -109,6 +136,7 @@ function mountHome(container, adapter) {
         composer={composer}
         openThread={adapter.navigate}
       />
+      </>
     )
   }
   return { paint, current: selection.current }
@@ -393,4 +421,50 @@ function groupSettings(container, open) {
   })
 }
 
-window.MewUI = Object.freeze({ home, mountHome, mountFile, chrome, groupSettings })
+// Separate from the personal thread host, including its drafts, tools and attachments.
+function sessionComposer(container, change, submit, recipient) {
+  const root = createRoot(container)
+  const none = () => {}
+  return state => {
+    const destination = (
+      <div className="recipients" role="group" aria-label="Send to">
+        {state.choices.map(({ value, label, disabled }) =>
+          <CommandButton key={value} variant="embedded" aria-pressed={state.mode === value}
+            disabled={state.locked || disabled} onClick={() => recipient(value)}>
+            {label}
+          </CommandButton>)}
+      </div>
+    )
+    root.render(<ThreadUiRoot options={{ attachments:false, skills:false, settings:[], destination }}>
+      <ChatComposer key={state.session} chatDraft={state.text} onChatDraftChange={change}
+        imageAttachments={[]} fileAttachments={[]} onImageAttachmentsChange={none} onFileAttachmentsChange={none}
+        composerPlaceholder={state.placeholder} availableModels={[]} effectiveReasoningOptions={[]}
+        canEditModelSelection={false} canEditReasoningSelection={false} canEditServiceTierSelection={false}
+        isModelRefreshing={false} isLoggedIn hasSelectedWorkspace canSend={state.canSend}
+        isStreaming={false} isSubmitPending={false} isInputLocked={state.locked}
+        onSubmit={submit} onCancelStream={none} />
+    </ThreadUiRoot>)
+  }
+}
+
+function reviewNavigation(container, pages, open) {
+  const root = createRoot(container)
+  const groups = [['checkpoint','spec-v2','decision-4','diff'], [...pages.keys()].slice(4)]
+  return id => {
+    const selected = id === 'spec-v1' ? 'spec-v2' : id
+    const group = groups[1].includes(selected) ? 1 : 0
+    root.render(<>
+      <div className="recipients" role="group" aria-label="Review">
+        {['Project','Evidence'].map((label,i) =>
+          <CommandButton key={label} variant="embedded" aria-pressed={group === i}
+            onClick={() => open(groups[i][0])}>{label}</CommandButton>)}
+      </div>
+      <div className="review-pages" role="group" aria-label="Section">
+        {groups[group].map(key => <CommandButton variant="quiet" key={key} data-reference={key}
+          aria-pressed={key === selected} onClick={() => open(key)}>{pages.get(key)}</CommandButton>)}
+      </div>
+    </>)
+  }
+}
+
+window.MewUI = Object.freeze({ sessionComposer, reviewNavigation, home, mountHome, mountFile, chrome, groupSettings })

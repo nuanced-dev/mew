@@ -1,5 +1,5 @@
 /* Limit Mew controls to the account, project and file panels. */
-@scope (:root) to (#homeView,#fileEditor,#divider,#fileTools,#fileFacts,.beside-toolbar,.home-divider,#browseActions) {
+@scope (:root) to (#sessions,#homeView,#fileEditor,#divider,#fileTools,#fileFacts,.beside-toolbar,.home-divider,#browseActions) {
 * {box-sizing:border-box}
 [hidden]{display:none!important}
 body {margin:0;color:var(--text-primary);background:var(--surface-app);font:14px/1.55 system-ui}
