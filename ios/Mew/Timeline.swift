@@ -6,7 +6,7 @@ struct Submission: Codable {
   var requestId = UUID().uuidString
 }
 
-struct Run: Identifiable, Codable {
+struct Run: Identifiable, Codable, Equatable {
   var id: String
   var project: String
   var prompt: String
@@ -27,6 +27,28 @@ struct Run: Identifiable, Codable {
   var active: Bool {
     failure == nil && !cancelled
       && !["completed", "complete", "succeeded", "success", "done"].contains(status.lowercased())
+  }
+
+  // Repeated polls often return the same snapshot. Publish a change only
+  // when there is new content to display and persist.
+  func update(status: String, events: [[String: Any]], result: Any?) throws -> Run? {
+    var next = self
+    next.status = status
+    var lines = [Int: String]()
+    for event in events {
+      lines[event["seq"] as? Int ?? lines.count] =
+        event["text"] as? String ?? event["type"] as? String
+    }
+    next.progress = lines.keys.sorted().compactMap { lines[$0] }.joined(separator: "\n")
+    if let result, !(result is NSNull) {
+      next.result =
+        try result as? String
+        ?? String(
+          decoding: JSONSerialization.data(
+            withJSONObject: result, options: [.prettyPrinted, .sortedKeys, .fragmentsAllowed]),
+          as: UTF8.self)
+    }
+    return next == self ? nil : next
   }
 }
 

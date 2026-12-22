@@ -169,6 +169,7 @@ final class MewUITests: XCTestCase {
     retry.tap()
     let active = app.buttons["activeWork"]
     XCTAssertTrue(active.waitForExistence(timeout: 4))
+    XCTAssertEqual(app.buttons.matching(identifier: "activeWork").count, 1)
     XCTAssertTrue(
       app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Reading README.md'")).firstMatch
         .exists)
@@ -177,9 +178,15 @@ final class MewUITests: XCTestCase {
     XCTAssertGreaterThanOrEqual(cancel.frame.width, 44)
     capture("running")
     active.tap()
+    let workItem = app.buttons.matching(
+      NSPredicate(format: "label CONTAINS 'Review the README'")
+    ).firstMatch
+    XCTAssertTrue(workItem.waitForExistence(timeout: 5))
     capture("work")
-    app.buttons["Done"].firstMatch.tap()
-    app.buttons["Cancel"].firstMatch.tap()
+    workItem.tap()
+    XCTAssertTrue(workItem.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(cancel.isHittable)
+    cancel.tap()
     XCTAssertTrue(active.waitForNonExistence(timeout: 5))
     capture("finished")
     app.buttons["projectPicker"].tap()

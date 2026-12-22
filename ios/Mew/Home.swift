@@ -208,22 +208,11 @@ final class Home {
             let i = timeline.runs.firstIndex(where: { $0.id == run.id }),
             let status = data["status"] as? String
           else { throw Failure.invalid }
-          updated = true
-          var events = [Int: String]()
-          for event in data["events"] as? [Object] ?? [] {
-            events[event["seq"] as? Int ?? events.count] =
-              event["text"] as? String ?? event["type"] as? String
-          }
-          timeline.runs[i].progress = events.keys.sorted().compactMap { events[$0] }.joined(
-            separator: "\n")
-          timeline.runs[i].status = status
-          if let result = data["result"], !(result is NSNull) {
-            timeline.runs[i].result =
-              try result as? String
-              ?? String(
-                decoding: try JSONSerialization.data(
-                  withJSONObject: result, options: [.prettyPrinted, .fragmentsAllowed]),
-                as: UTF8.self)
+          if let next = try run.update(
+            status: status, events: data["events"] as? [Object] ?? [], result: data["result"])
+          {
+            timeline.runs[i] = next
+            updated = true
           }
         } catch { failed = true }
       }

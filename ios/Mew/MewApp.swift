@@ -365,6 +365,7 @@ struct Workspace: View {
                 await home.refresh()
               }
             }
+            .equatable()
             .padding(.top, topFade)  // Keep a History jump below the fade.
           }
         }.frame(maxWidth: 720).padding(.horizontal, 20).padding(.top, 10)
@@ -396,7 +397,8 @@ struct Workspace: View {
       .refreshable { await home.refresh() }
       .onChange(of: jump) { _, value in
         if let value {
-          withAnimation(motion) { reader.scrollTo(value, anchor: .top) }
+          // Avoid animating through a long history when selecting a distant run.
+          reader.scrollTo(value, anchor: .top)
           jump = nil
         }
       }
@@ -736,10 +738,15 @@ struct RunDetails: View {
   }
 }
 
-struct Entry: View {
+private struct Entry: View, Equatable {
   let run: Run
   let review: () -> Void
   let cancel: () -> Void
+
+  // The actions always target this run in the owning workspace. Rebuilding
+  // the tray or updating a different run leaves this reply unchanged.
+  static func == (lhs: Self, rhs: Self) -> Bool { lhs.run == rhs.run }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       Text(run.prompt).padding(12).background(

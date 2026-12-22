@@ -1,5 +1,36 @@
 import XCTest
 
+final class RunUpdateTests: XCTestCase {
+  private let run = Run(id: "1", project: "A", prompt: "Read", status: "running")
+
+  func testIdenticalPollIsIgnoredButNewProgressAndCancellationArrive() throws {
+    XCTAssertNil(try run.update(status: "running", events: [], result: nil))
+    let events: [[String: Any]] = [
+      ["seq": 2, "text": "Read"], ["seq": 1, "type": "Open"],
+    ]
+    let reading = try XCTUnwrap(run.update(status: "running", events: events, result: nil))
+    XCTAssertEqual(reading.progress, "Open\nRead")
+    XCTAssertNil(try reading.update(status: "running", events: events.reversed(), result: nil))
+    let stopped = try XCTUnwrap(reading.update(status: "cancelled", events: events, result: nil))
+    XCTAssertTrue(stopped.cancelled)
+    XCTAssertFalse(stopped.active)
+    XCTAssertEqual(stopped.progress, reading.progress)
+  }
+
+  func testPartialAndFinalResultsSurviveRepeatedPolls() throws {
+    let partial = try XCTUnwrap(run.update(status: "running", events: [], result: "Partial"))
+    XCTAssertNil(try partial.update(status: "running", events: [], result: NSNull()))
+    XCTAssertNil(try partial.update(status: "running", events: [], result: "Partial"))
+    let finished = try XCTUnwrap(
+      partial.update(status: "completed", events: [], result: ["b": 2, "a": 1]))
+    XCTAssertFalse(finished.active)
+    XCTAssertNil(try finished.update(status: "completed", events: [], result: ["a": 1, "b": 2]))
+    XCTAssertEqual(
+      try JSONDecoder().decode([String: Int].self, from: Data(finished.result.utf8)),
+      ["a": 1, "b": 2])
+  }
+}
+
 final class TimelineStoreTests: XCTestCase {
   private let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
   private var url: URL { folder.appending(path: "fixture") }
