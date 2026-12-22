@@ -226,6 +226,13 @@ class Handoff(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "^Timed out during native seed: profile$"):
                 verify.driver("native", "seed", "/private/profile")
         self.assertEqual(verify.checkpoint(None), "driver")
+        for record in ("session","document"):
+            for operation in ("availability","encrypt","decrypt","persist"):
+                stage = record + "-" + operation
+                data = diagnostic + b"\nnative-check:" + stage.encode() + b"\nnative-prompt:private data"
+                self.assertEqual(verify.checkpoint(data),stage)
+                self.assertEqual(verify.checkpoint(data + b"\nnative-prompt:visible"),
+                                 stage + ", SecurityAgent window visible")
 
     def test_delivery_is_independent_of_external_fixtures(self):
         delivery = Path(".github/workflows/mac-delivery.yml").read_text()

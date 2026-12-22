@@ -70,14 +70,36 @@ async function call(page:Page, action:string, args?:object) {
   assert(!result.error)
   return result.value
 }
-async function encrypt(app:App, target:string, data:object) {
-  const value = await app.evaluate(({safeStorage}, input) => {
-    if (!safeStorage.isEncryptionAvailable()) throw Error()
-    const bytes = safeStorage.encryptString(input)
-    if (safeStorage.decryptString(bytes) !== input) throw Error()
-    return [...bytes]
-  }, JSON.stringify(data))
-  fs.writeFileSync(target,Buffer.from(value),{mode:0o600,flag:'wx'})
+// A blocked main process cannot report its own dialogs. Sample only the
+// presence of an on-screen SecurityAgent window, never its title or contents.
+function promptStatus() {
+  const { spawnSync }:typeof import('node:child_process') = require('node:child_process')
+  const result = spawnSync('/usr/bin/swift', ['-e', `
+    import AppKit
+    guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+      kCGNullWindowID) as? [[String: Any]] else { exit(2) }
+    let visible = windows.contains { window in
+      guard let pid = window[kCGWindowOwnerPID as String] as? Int32 else { return false }
+      return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.SecurityAgent"
+    }
+    exit(visible ? 41 : 42)
+  `], {stdio:'ignore', timeout:15000, env:{PATH:'/usr/bin:/bin',HOME:home,TMPDIR:folder+'/'}})
+  console.log('native-prompt:'+(result.status === 41 ? 'visible' : result.status === 42 ? 'not-observed' : 'unknown'))
+}
+async function encrypt(app:App, target:string, data:object, record:'session'|'document') {
+  const input = JSON.stringify(data)
+  const timer = setTimeout(promptStatus, 15000)
+  try {
+    checkpoint(record+'-availability')
+    assert(await app.evaluate(({safeStorage}) => safeStorage.isEncryptionAvailable()))
+    checkpoint(record+'-encrypt')
+    const bytes = await app.evaluate(({safeStorage}, text) => [...safeStorage.encryptString(text)], input)
+    checkpoint(record+'-decrypt')
+    assert(await app.evaluate(({safeStorage}, {bytes,input}) =>
+      safeStorage.decryptString(Buffer.from(bytes)) === input, {bytes,input}))
+    checkpoint(record+'-persist')
+    fs.writeFileSync(target,Buffer.from(bytes),{mode:0o600,flag:'wx'})
+  } finally { clearTimeout(timer) }
 }
 async function initialize() {
   const seed = fixture()
@@ -92,10 +114,8 @@ async function initialize() {
     // the renderer generation only after decryption succeeds.
     const profile = join(home,'Library','Application Support','dev.nuanced.mew')
     assert.equal(root,profile)
-    checkpoint('encryption')
-    await encrypt(app,join(folder,'session.bin'),seed.session)
-    checkpoint('document')
-    await encrypt(app,join(folder,'writing-'+seed.session.library+'-'+seed.document.key+'.bin'),seed.document)
+    await encrypt(app,join(folder,'session.bin'),seed.session,'session')
+    await encrypt(app,join(folder,'writing-'+seed.session.library+'-'+seed.document.key+'.bin'),seed.document,'document')
     checkpoint('closing')
   } finally { await app.close() }
   fs.rmSync(join(root,'renderer-generation'),{force:true})

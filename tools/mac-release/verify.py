@@ -34,10 +34,17 @@ def driver(name, *arguments):
 
 def checkpoint(output):
     # Never print arbitrary output from Electron, Playwright or the OS.
-    stages = ("launch", "window", "identity", "profile", "preload", "fixture", "encryption", "document", "closing",
+    stages = ("launch", "window", "identity", "profile", "preload", "fixture", "closing",
               "read", "drafts", "settings", "welcome")
+    stages += tuple(f"{record}-{step}" for record in ("session", "document")
+                    for step in ("availability", "encrypt", "decrypt", "persist"))
     allowed = {("native-check:" + stage).encode(): stage for stage in stages}
-    return next((allowed[line] for line in reversed((output or b"").splitlines()) if line in allowed), "driver")
+    lines = (output or b"").splitlines()
+    stage = next((allowed[line] for line in reversed(lines) if line in allowed), "driver")
+    for status in ("visible", "not-observed", "unknown"):
+        if ("native-prompt:" + status).encode() in lines:
+            return f"{stage}, SecurityAgent window {status}"
+    return stage
 
 
 def seed_storage(keychain, executable, unlock):
@@ -67,7 +74,9 @@ def select_profile_keychain(home, current):
     for setting in ("list-keychains", "default-keychain"):
         profile_security(setting, "-d", "user", "-s", current)
         selected = shlex.split(profile_security(setting, "-d", "user"))
-        require([Path(p).resolve() for p in selected] == [current.resolve()], "Profile Keychain isolation failed")
+        reason = "empty" if not selected else "multiple" if len(selected) > 1 else "mismatch"
+        require([Path(p).resolve() for p in selected] == [current.resolve()],
+                f"Profile Keychain isolation failed ({setting}, {reason})")
     profile_security("find-generic-password", "-s", "Mew Safe Storage", "-a", "Mew")
 
 
@@ -123,7 +132,10 @@ def native(receipt):
         run("copy signed candidate", "/usr/bin/ditto", APP, copy)
         require(tree_hash(copy) == receipt["signedBundleSha256"], "Candidate copy changed")
         run("candidate signature", "/usr/bin/codesign", "--verify", "--deep", "--strict", copy)
-        (folder / "home").mkdir(mode=0o700)
+        # Security stores the user search list under Library/Preferences.
+        # These directories must exist before the first security invocation.
+        for relative in ("home", "home/Library", "home/Library/Preferences", "home/Library/Keychains"):
+            (folder / relative).mkdir(mode=0o700)
         with keychains(folder) as (use, original, unavailable):
             use(original)
             driver("native", "seed", root)
