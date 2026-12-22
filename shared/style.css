@@ -342,6 +342,10 @@ aside:has(#Writing:not([hidden])) {background:var(--surface-app)}
 /* Keep the whole review to the left of the marker column at high zoom. */
 #fileEditor .sg-thread.is-popover{max-width:calc(100cqi - 44px);max-height:calc(100cqb - 16px);overflow:auto}
 #fileEditor .is-creating>.sg-thread.is-popover{max-width:calc(100cqi - 72px)}
+/* A wrapped selection can end several lines below its thread marker. */
+#fileEditor .selection-comment ~ .sg-layer .sg-thread.is-popover{
+  right:48px;max-width:calc(100cqi - 72px)
+}
 /* Leave separate space for the selected passage action and the thread marker.
    Both can be on the same line, even with overlay scrollbars. */
 #fileEditor .document{padding-inline:20px 36px}

@@ -285,6 +285,15 @@ function markerPositions(tops) {
 }
 
 function watchCommentMarkers(editor) {
+  // Returning to the passage by keyboard must not leave the focused action
+  // under a review. Use the shared toggle so its reply and expanded state
+  // follow the same path as a pointer dismissal.
+  editor.addEventListener('focusin', ({ target, relatedTarget }) => {
+    const fromReview = relatedTarget?.closest?.('.sg-dot-row')
+    if (target.closest('.selection-comment,.sg-edit-controls,.sg-layer.is-creating') ||
+        (fromReview && target.matches('.cm-content')))
+      editor.querySelector('.sg-dot-row>.sg-dot[aria-expanded=true]')?.click()
+  })
   // Fit an open review without scrolling the marker out from under the
   // pointer. A growing reply can change which side has enough room.
   let popup

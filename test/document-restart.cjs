@@ -169,6 +169,37 @@ async function openNotes() {
   await notes.waitFor()
   if (!await notes.evaluate(n => n.open)) await notes.locator('summary').click()
 }
+async function checkReturnToPassage(marker,add) {
+  // Reversing through a tall reply used to put keyboard focus behind
+  // the dialog, including on an actionable inline edit.
+  const visibleTarget = node => {
+    const box = node.getBoundingClientRect()
+    return node.contains(document.elementFromPoint(box.x + box.width/2,box.y + box.height/2))
+  }
+  const message = 'Check the return path.\nInclude the keyboard.\nKeep this reply.'
+  await marker.evaluate(node => node.scrollIntoView({block:'center'}))
+  await marker.press('Enter')
+  await replyInput().fill(message)
+  await saved(1)
+  assert(await add.evaluate(visibleTarget))
+  for (let i = 0; i < 10 && !await add.evaluate(node => node === document.activeElement); i++)
+    await page.keyboard.press('Shift+Tab')
+  assert(await add.evaluate(node => node.matches(':focus-visible')))
+  await replyInput().waitFor({state:'hidden'})
+  for (const action of ['reject','accept']) {
+    await page.keyboard.press('Shift+Tab')
+    const button = editor().locator('button.sg-edit-' + action)
+    assert(await button.evaluate(node => node.matches(':focus-visible')))
+    assert(await button.evaluate(visibleTarget))
+  }
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Tab')
+  assert(await marker.evaluate(node => node.matches(':focus-visible')))
+  await page.keyboard.press('Enter')
+  assert.equal(await replyInput().inputValue(),message)
+  await replyInput().fill('')
+  await saved(0)
+  await marker.press('Escape')
+}
 async function checkCommentTargets() {
   // The original selection is still active when the suggestion arrives.
   // Click both gutter controls, then open each thread on this same line.
@@ -178,10 +209,10 @@ async function checkCommentTargets() {
   const extra = 'Check the wording too.'
   await add.waitFor()
   const original = await page.evaluate(() => selection())
-  await page.locator('#homeView .composer-textarea').focus()
   // The selection ends beside the replacement, even as it wraps. A stale
   // comment button here would appear to belong to an earlier occurrence.
   for (const [width,height] of [[544,448],[1080,760]]) {
+    await page.locator('#homeView .composer-textarea').focus()
     await page.setViewportSize({width,height})
     await page.waitForFunction(() => {
       const box = document.querySelector('.selection-comment')?.getBoundingClientRect()
@@ -190,6 +221,7 @@ async function checkCommentTargets() {
     })
     assert.deepEqual(await page.evaluate(() => selection()),original)
     assert(await page.locator('#homeView .composer-textarea:focus').isVisible())
+    if (width === 544) await checkReturnToPassage(marker(suggestion),add)
   }
   await marker(suggestion).click()
   await replyInput().waitFor()
@@ -450,7 +482,7 @@ async function run() {
   console.log(JSON.stringify({ revision:require(path.join(app,'package.json')).revision,
     hosts:hosts.size, browsers:browsers.size, isolatedStorage:true, restored:['comment','suggestion reply'],
     storageFailureRecovered:true, composerRetryFocus:true, explicitRetries:['pointer','keyboard'],
-    staleAcceptBlocked:true, keyboardReject:true, distinctCommentTargets:true, forcedColorMarkers:true, crlfPreserved:true,
+    staleAcceptBlocked:true, keyboardReject:true, reverseReviewFocus:true, distinctCommentTargets:true, forcedColorMarkers:true, crlfPreserved:true,
     transcriptGrowth:true, reducedMotion:true, readingSizes:[12,13,17],
     exactOccurrence:6, total:11, signOutCleared:true, errors }))
 }
