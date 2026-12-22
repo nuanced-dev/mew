@@ -111,6 +111,28 @@ extension DynamicTypeSize {
   fileprivate var editorSpacing: CGFloat { self >= .xxxLarge && !needsCompactControls ? 10 : 0 }
 }
 
+// On iPad, starting the scroll and closing the popover can cause two expensive
+// layouts in one frame. Start the scroll immediately and close on the next refresh.
+@MainActor
+private final class WorkDismissal: NSObject {
+  private let presented: Binding<Bool>
+
+  init(_ presented: Binding<Bool>) {
+    self.presented = presented
+  }
+
+  func schedule() -> CADisplayLink {
+    let link = CADisplayLink(target: self, selector: #selector(dismiss(_:)))
+    link.add(to: .main, forMode: .common)
+    return link
+  }
+
+  @objc private func dismiss(_ link: CADisplayLink) {
+    link.invalidate()
+    presented.wrappedValue = false
+  }
+}
+
 struct Workspace: View {
   private enum Transcript { case end }
   private struct ReadingPosition: Equatable {
@@ -136,6 +158,7 @@ struct Workspace: View {
   @State private var settings = false
   @State private var project = false
   @State private var work = false
+  @State private var workDismissal: CADisplayLink?
   @State private var history = false
   @State private var failure: Run?
   @State private var repo = ""
@@ -381,9 +404,8 @@ struct Workspace: View {
     if runs.isEmpty { Text("No active runs").foregroundStyle(.secondary) }
     ForEach(runs) { run in
       Button {
-        work = false
-        menu = false
         jump = run.id
+        if !twoColumns { work = false }
       } label: {
         RunSummary(run: run)
       }
@@ -508,6 +530,10 @@ struct Workspace: View {
           // Avoid animating through a long history when selecting a distant run.
           reader.scrollTo(value, anchor: .top)
           jump = nil
+          if twoColumns && work {
+            workDismissal?.invalidate()
+            workDismissal = WorkDismissal($work).schedule()
+          }
         }
       }
       .onChange(of: home.timeline.runs.last?.id) { _, id in
@@ -626,6 +652,10 @@ struct Workspace: View {
         .toolbarBackground(Color(uiColor: .systemGroupedBackground), for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbar { Button("Done") { work = false } }
+    }
+    .onDisappear {
+      workDismissal?.invalidate()
+      workDismissal = nil
     }
     .presentationBackground(Color(uiColor: .systemGroupedBackground))
   }
