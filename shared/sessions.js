@@ -342,18 +342,19 @@
     node.onclick = action
     parent.append(node)
   }
+  let evidenceKey
   function evidence(states) {
     const current = states.find(s => s.unresolved) || states.find(s => s.status === 'running') ||
       states.find(s => s.lastConfirmed) || states[0]
     show('proof', current)
     if (!current) {
       el('effect').textContent = el('receipts').textContent = ''
-      delete el('receipts').dataset.key
+      evidenceKey = undefined
       return
     }
-    const signature = JSON.stringify([states, events.at(-1)?.seq])
-    if (signature === el('receipts').dataset.key) return
-    el('receipts').dataset.key = signature
+    const signature = JSON.stringify([states.map(({proof, ...state}) => state), events.at(-1)?.seq])
+    if (signature === evidenceKey) return
+    evidenceKey = signature
     el('proof').classList.toggle('uncertain', !!current.unresolved)
     el('effect').textContent = current.unresolved
       ? 'Step ' + current.unresolved.step + ' unconfirmed · Check effects before retrying'
@@ -386,7 +387,9 @@
         if (!receipt || item.type !== 'output') continue
         const pre = document.createElement('pre')
         const stream = key => key + (receipt[key+'Truncated'] ? ' (truncated)' : '') +
-          (receipt[key+'Redacted'] ? ' (redacted)' : '') + '\n' + (receipt[key] ?? 'Missing')
+          (receipt[key+'Redacted'] ? ' (redacted)' : '') +
+          (typeof receipt[key] === 'string' && receipt[key+'Truncated'] === false &&
+            receipt[key+'Redacted'] === false ? '' : ' · Full stream unavailable') + '\n' + (receipt[key] ?? 'Missing')
         pre.textContent = (receipt.reconciled ? 'Recovered receipt' : 'Receipt') + ' · Exit ' +
           (receipt.exitCode ?? 'unknown') + '\n' + stream('stdout') + '\n' + stream('stderr')
         group.append(pre)

@@ -33,11 +33,32 @@ function streamFlags(data, name) {
   else if (!value.length) flags.push('empty')
   if (data[name+'Truncated']) flags.push('truncated')
   if (data[name+'Redacted']) flags.push('redacted')
-  if (data[name+'Truncated'] == null || data[name+'Redacted'] == null) flags.push('completeness unknown')
+  if (typeof data[name+'Truncated'] !== 'boolean' || typeof data[name+'Redacted'] !== 'boolean') flags.push('completeness unknown')
   return flags
 }
 
-if (typeof module !== 'undefined') module.exports = { reviewRuns, streamFlags }
+// A snapshot identifies file bytes at one confirmed output, never a verdict.
+async function checkSnapshot({ state, point, outputs }) {
+  const proof = state.proof
+  if (!proof) return 'Unavailable'
+  if (state.unresolved || !point.proofPath || point.proofPath !== proof.path ||
+      typeof point.pin !== 'string' || !state.revision || point.pin.split('@')[1] !== state.revision ||
+      !Number.isSafeInteger(proof.step) || proof.step < 1 ||
+      outputs.at(-1)?.data?.seq !== proof.step) return 'Checkpoint or output mismatch'
+  if (typeof proof.text !== 'string' || !proof.text || proof.text.length > 16384 ||
+      /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ud800-\udfff]/u.test(proof.text)) return 'Invalid text or size'
+  const bytes = new TextEncoder().encode(proof.text)
+  if (bytes.length > 16384 || bytes.length !== proof.bytes) return 'Invalid byte count'
+  try {
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+    const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('')
+    return hex === proof.sha256 ? null : 'Digest mismatch'
+  } catch {
+    return 'Digest check unavailable'
+  }
+}
+
+if (typeof module !== 'undefined') module.exports = { reviewRuns, streamFlags, checkSnapshot }
 else window.addEventListener('DOMContentLoaded', () => {
   function element(parent, tag, text, click) {
     const item = document.createElement(tag)
@@ -62,10 +83,15 @@ else window.addEventListener('DOMContentLoaded', () => {
   function stream(parent, data, name) {
     const value = data[name]
     const flags = streamFlags(data, name)
-    const title = element(parent, 'small', name + ' · ' + (flags.join(' · ') || 'captured'))
-    if (flags.some(flag => flag !== 'empty')) title.dataset.tone = 'warn'
+    const incomplete = flags.some(flag => flag !== 'empty')
+    const title = element(parent, 'small', name + ' · ' + (flags.join(' · ') || 'complete') +
+      (incomplete ? ' · Full stream unavailable' : ''))
+    if (incomplete) title.dataset.tone = 'warn'
     if (typeof value === 'string' && value.length) {
-      element(parent, 'pre', value).dataset.stream = name
+      const excerpt = element(parent, 'pre', value)
+      excerpt.dataset.stream = name
+      excerpt.tabIndex = 0
+      excerpt.setAttribute('aria-label', name)
     }
   }
   function receipt(parent, { seq, data, command, kind }) {
@@ -87,8 +113,30 @@ else window.addEventListener('DOMContentLoaded', () => {
       element(exact, 'pre', JSON.stringify({stdout:data.stdout, stderr:data.stderr}, null, 2))
     }
   }
+  async function snapshot(box, run) {
+    const label = element(box, 'small', 'Checking proof file…')
+    const issue = await checkSnapshot(run)
+    // Access changes and later refreshes can remove the row during hashing.
+    if (!label.isConnected) return
+    if (issue) {
+      label.textContent = 'Proof file · ' + issue
+      if (run.state.proof) label.dataset.tone = 'warn'
+      return
+    }
+    const proof = run.state.proof
+    const row = document.createElement('details')
+    label.replaceWith(row)
+    element(row, 'summary', 'Proof file · ' + proof.path + ' · Step ' + proof.step + ' · Event ' + run.outputs.at(-1).seq)
+    element(row, 'p', 'Verdict unavailable. This file may predate the command or accompany a failure.')
+    element(row, 'small', proof.bytes + ' bytes · SHA-256 ' + proof.sha256)
+    element(row, 'pre', proof.text)
+  }
   function draw(scope, project, states, events) {
-    if (panel.hidden) return
+    if (panel.hidden) {
+      signature = undefined
+      panel.replaceChildren()
+      return
+    }
     const runs = reviewRuns(scope, project, states, events)
     const latest = kind => project?.projectId === scope.projectId &&
       project.history.findLast(item => item.record.kind === kind)
@@ -117,11 +165,12 @@ else window.addEventListener('DOMContentLoaded', () => {
           e.kind === 'worker' && e.data.type === 'command' && e.data.seq === state.unresolved.step)
         element(box, 'pre', command?.data.text || 'Command unavailable')
       }
+      snapshot(box, { state, point, outputs })
       if (!outputs.length) element(box, 'p', 'Command receipts unavailable')
       for (const output of outputs) receipt(box, output)
       for (const kind of ['Git diff','Proof output']) {
         if (!outputs.some(o => o.kind === kind && (kind === 'Git diff' ? o.data.stdout : o.data.stdout || o.data.stderr)))
-          element(box, 'small', kind + ' unavailable')
+          element(box, 'small', (kind === 'Proof output' ? 'Proof command output' : kind) + ' unavailable')
       }
     }
     element(panel, 'p', 'Proof scope, verdict and cost unavailable. Exit status alone does not verify a proof.')

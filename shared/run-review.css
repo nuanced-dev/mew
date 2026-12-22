@@ -10,3 +10,4 @@
 @media(max-width:850px) {
   #workspace aside:has(#RunReview:not([hidden])) {position:absolute;inset:40px 0 0;width:100%;z-index:6}
 }
+#RunReview pre[data-stream] {max-height:16em;overflow:auto}

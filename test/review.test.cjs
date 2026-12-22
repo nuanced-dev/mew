@@ -57,3 +57,44 @@ test('preserve exact clipped streams, distinguish empty, unavailable and unknown
   assert.deepEqual(streamFlags(data, 'stdout'), ['unavailable'])
   assert.deepEqual(streamFlags({stderr:'ok'}, 'stderr'), ['completeness unknown'])
 })
+
+const { checkSnapshot } = require('../shared/run-review.js')
+const { createHash } = require('node:crypto')
+function example(text = 'Δ\r\n🧪\n') {
+  const { project, state, read } = sample()
+  state.revision = 'a'.repeat(40)
+  project.history[0].record.proofPath = 'review/doc.md'
+  state.proof = { path:'review/doc.md', text, step:3, bytes:Buffer.byteLength(text),
+    sha256:createHash('sha256').update(text).digest('hex') }
+  return read()[0]
+}
+
+test('snapshot integrity binds exact UTF-8 bytes to the designated pin and latest output, including failed commands', async () => {
+  const run = example()
+  run.outputs[0].data.exitCode = 7
+  assert.equal(await checkSnapshot(run), null)
+  assert.equal(await checkSnapshot(example('Δ'.repeat(8192))), null)
+  for (const change of [
+    r => { r.state.proof = null },
+    r => { delete r.point.proofPath },
+    r => { r.state.proof.path = 'different.md' },
+    r => { r.state.proof.bytes++ },
+    r => { r.state.proof.sha256 = '0'.repeat(64) },
+    r => { r.state.proof.text = r.state.proof.text.replace('Δ','β') },
+    r => { r.state.proof.step++ },
+    r => { r.state.unresolved = { step:4 } },
+    r => { r.state.revision = 'b'.repeat(40) },
+    r => { r.outputs.push({ seq:16 }) }
+  ]) {
+    const other = example()
+    change(other)
+    assert.ok(await checkSnapshot(other))
+  }
+  for (const text of ['', 'a\0b', '\ud800', 'Δ'.repeat(8193), 'a'.repeat(16385)])
+    assert.ok(await checkSnapshot(example(text)))
+})
+
+test('only explicit false flags permit a complete stream', () => {
+  for (const flag of [null, undefined, 0, 'false', true])
+    assert.ok(streamFlags({stdout:'body',stdoutRedacted:false,stdoutTruncated:flag}, 'stdout').length)
+})
