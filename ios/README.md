@@ -12,6 +12,12 @@ Open History for a run’s project, status, identifier and progress. Completed r
 
 The bearer token lives in device-only Keychain storage. A protected local timeline and its draft files are excluded from backup. Each edit queues an atomic write of just the changed field off the UI thread. Pending writes for that field can coalesce. After a full save, an older draft cannot supersede the new timeline. A hard stop before a queued write finishes can still lose that edit. Sign out in Settings clears this session locally. There is no local agent, desktop profile access, worktree management, automation, cloud steering, shared thread context or background progress notification.
 
+## Shared sessions
+
+Open Shared sessions from navigation to use a Docs project on a compatible server. Home stays private. The session view uses the bundled web interface and the native cloud client. Messages go to people by default. Asking an agent can share recent session messages with a cloud worker and incur usage.
+
+The shared project shortcut appears above an idle Home composer. It yields to the keyboard, active runs and delivery or connection issues. The Shared sessions button stays available in navigation. Home drafts and pending requests persist locally. A shared session's unsent text and retry ID last only while its view is open.
+
 ## Documents
 
 Open Documents from navigation to edit UTF-8 Markdown. In regular width, Home and the editor share the screen. Use the formatting toolbar on selected text or at the cursor. Preview supports inline formatting, headings, lists, tasks, quotes, rules and fenced code. It does not implement all CommonMark or GitHub extensions.

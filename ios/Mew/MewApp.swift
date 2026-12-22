@@ -337,7 +337,7 @@ struct Workspace: View {
       }
       Section {
         Button("Shared sessions", systemImage: "person.2") { navigate { sessions = true } }
-          .labelStyle(AdaptiveSidebarLabelStyle(compact: size.isAccessibilitySize))
+          .labelStyle(AdaptiveSidebarLabelStyle(compact: size.isAccessibilitySize, lines: 2))
         projectRows
         Button("Add project", systemImage: "plus") {
           navigate {
@@ -486,11 +486,17 @@ struct Workspace: View {
           Label(problem, systemImage: "arrow.clockwise").font(.footnote).frame(minHeight: 44)
         }.accessibilityHint("Refresh cloud runs")
       }
-      if let summary = home.sharedSummary {
-        Button { focused = false; sessions = true } label: {
+      // Keep the shortcut out of the way of typing, progress and recovery.
+      // The Shared sessions button stays available in navigation.
+      if let summary = home.sharedSummary, !focused, home.timeline.pending == nil,
+        active.isEmpty, home.problem == nil
+      {
+        Button { sessions = true } label: {
           Label(summary, systemImage: "person.2")
             .font(.subheadline).multilineTextAlignment(.leading)
-            .lineLimit(size.isAccessibilitySize ? 3 : 2).frame(minHeight: 44)
+            // Match the Active Work row height at large sizes so its replacement
+            // cannot cover the cancellation confirmation.
+            .lineLimit(size.isAccessibilitySize ? 1 : 2).frame(minHeight: 44)
         }.accessibilityHint("Open shared project")
       }
       if !active.isEmpty {
@@ -722,9 +728,10 @@ private struct ProjectActionStyle: ButtonStyle {
 
 private struct AdaptiveSidebarLabelStyle: LabelStyle {
   let compact: Bool
+  var lines = 1
   func makeBody(configuration: Configuration) -> some View {
     if compact {
-      configuration.title.lineLimit(1).minimumScaleFactor(0.8)
+      configuration.title.lineLimit(lines).minimumScaleFactor(0.8)
     } else {
       Label(configuration)
     }

@@ -16,6 +16,30 @@
         throw Failure.invalid
       }
       let path = String(url.dropFirst(base.count))
+      if path == "/sessions", CommandLine.arguments.contains("-pinnedProject") {
+        guard !offline, request.httpMethod == "POST",
+          request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture",
+          let bytes = request.httpBody,
+          let data = try JSONSerialization.jsonObject(with: bytes) as? Object,
+          data["op"] as? String == "project",
+          (data["request"] as? Object)?["task"] as? String == "recover"
+        else { throw Failure.invalid }
+        return [
+          "history": [
+            [
+              "record": [
+                "kind": "goal", "text": "Compare weather station readings from the past decade",
+              ]
+            ],
+            [
+              "record": [
+                "kind": "decision", "text": "Include the Arctic and Pacific Northwest samples",
+              ]
+            ],
+            ["record": ["kind": "checkpoint", "command": "Quarterly report"]],
+          ]
+        ]
+      }
       let body = try request.httpBody.map {
         try JSONDecoder().decode([String: String].self, from: $0)
       }
@@ -110,6 +134,10 @@
         cloud.mock.cancelled = false
         cloud.mock.requestID = nil
         save()
+      }
+      if CommandLine.arguments.contains("-pinnedProject") {
+        sharedPin = UUID().uuidString.lowercased() + ":" + UUID().uuidString.lowercased()
+        await refreshSharedProject()
       }
       let report =
         "MEW PASS pairing, list, result, timeout, Keychain restore, reconnect, retry, progress, cancel"

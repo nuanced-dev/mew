@@ -61,6 +61,49 @@ final class MewUITests: XCTestCase {
     XCTAssertTrue((field.value as? String)?.contains("next draft") == true)
   }
 
+  @MainActor func testPinnedProjectLeavesRoomForRecoveryAndCancel() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = [
+      "-fixture", "-exercise", "-interactive", "-pinnedProject", "-longProject", "-largeDark",
+    ]
+    app.launch()
+    let summary = app.buttons.matching(
+      NSPredicate(format: "label CONTAINS 'Compare weather station readings'")
+    ).firstMatch
+    XCTAssertTrue(summary.waitForExistence(timeout: 12))
+    XCTAssertTrue(summary.label.contains("Quarterly report"))
+    capture("pinned")
+
+    let field = app.textFields["composer"]
+    field.tap()
+    field.typeText("Review the climate data")
+    XCTAssertFalse(summary.exists)
+    app.buttons["Send cloud run"].tap()
+    let retry = app.buttons["Retry submission"]
+    XCTAssertTrue(retry.waitForExistence(timeout: 5))
+    XCTAssertFalse(summary.exists)
+    XCTAssertTrue(
+      app.staticTexts["Delivery unconfirmed. Retry uses the same request."].isHittable)
+    XCTAssertTrue(retry.isHittable && app.buttons["Dismiss"].isHittable)
+    capture("pinnedRetry")
+    retry.tap()
+    let cancel = app.buttons["Cancel"].firstMatch
+    XCTAssertTrue(cancel.waitForExistence(timeout: 6))
+    XCTAssertTrue(cancel.isHittable)
+    XCTAssertTrue(app.buttons["activeWork"].isHittable)
+    XCTAssertFalse(summary.exists)
+    capture("pinnedRunning")
+    cancel.tap()
+    XCTAssertTrue(summary.waitForExistence(timeout: 6))
+    XCTAssertTrue(summary.isHittable)
+    XCTAssertFalse(app.buttons["activeWork"].exists)
+    let confirmation = app.staticTexts["Cancelled"]
+    XCTAssertTrue(confirmation.waitForExistence(timeout: 4))
+    XCTAssertLessThanOrEqual(confirmation.frame.maxY, summary.frame.minY)
+    capture("pinnedCancelled")
+  }
+
   @MainActor func testFirstUseAndInterruptedSend() {
     continueAfterFailure = false
     let app = XCUIApplication()
