@@ -32,3 +32,7 @@ Mew retains its name and `dev.nuanced.mew` identifier. The glossy lowercase n is
 - `ui/mark.png` is the transparent Nuanced brand mark for welcome, sign-in, the empty workspace and the preview favicon.
 
 To build without installing, run `bash package-mac.sh node_modules/electron/dist /path/to/new/Mew.app` from a clean checkout with dependencies available. The bundle includes the committed app files from HEAD.
+
+### iPhone and iPad
+
+Open [ios/Mew.xcodeproj](ios/Mew.xcodeproj) to build the native SwiftUI cloud client. See [iOS setup and limitations](ios/README.md) for pairing, offline checks and artwork credits.

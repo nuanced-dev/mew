@@ -1,0 +1,94 @@
+#if DEBUG
+  import Foundation
+
+  @MainActor
+  final class Fixture {
+    let repo = "https://github.com/octocat/Hello-World"
+    var cancelled = false
+    var offline = false
+    var requestID: String?
+    func handle(_ request: URLRequest) throws -> Object {
+      let base = "https://app.nuanced.dev/api/mew/v1"
+      guard let url = request.url?.absoluteString, url.hasPrefix(base) else {
+        throw Failure.invalid
+      }
+      let path = String(url.dropFirst(base.count))
+      let body = try request.httpBody.map {
+        try JSONDecoder().decode([String: String].self, from: $0)
+      }
+      let post = path.hasPrefix("/pair/") || path.hasSuffix("/cancel") || body != nil
+      guard request.httpMethod == (post ? "POST" : "GET"),
+        !post || request.value(forHTTPHeaderField: "Content-Type") == "application/json"
+      else { throw Failure.invalid }
+      let token = request.value(forHTTPHeaderField: "Authorization")
+      if offline { throw URLError(.notConnectedToInternet) }
+      switch path {
+      case "/pair/start":
+        return [
+          "code": "MEW-123", "pollToken": "poll", "verificationUrl": "https://app.nuanced.dev/",
+        ]
+      case "/pair/poll" where body?["pollToken"] == "poll":
+        return ["status": "ready", "token": "fixture"]
+      default: guard token == "Bearer fixture" else { throw Failure.invalid }
+      }
+      switch path {
+      case "/runs" where body != nil:
+        guard body?["project"] == repo, body?["prompt"] != nil, let id = body?["requestId"] else {
+          throw Failure.invalid
+        }
+        if requestID == nil {
+          requestID = id
+          throw URLError(.timedOut)
+        }
+        guard id == requestID else { throw Failure.invalid }
+        return ["id": "new:1"]
+      case "/runs":
+        return ["runs": [["id": "old", "project": repo, "prompt": "What does the README say?"]]]
+      case "/runs/old":
+        return ["status": "completed", "result": "The README contains one line, **Hello World!**"]
+      case "/runs/new%3A1":
+        return [
+          "status": cancelled ? "cancelled" : "running",
+          "events": [["seq": 1, "text": "Reading README.md…"]],
+        ]
+      case "/runs/new%3A1/cancel":
+        cancelled = true
+        return [:]
+      default: throw Failure.invalid
+      }
+    }
+  }
+
+  extension Home {
+    func exercise() async {
+      guard cloud.fixture else { return }
+      if session != nil { logout() }
+      await pair()
+      await refresh()
+      precondition(session != nil && timeline.runs.first?.status == "completed")
+      timeline.draft = "Suggest a short introduction for this project."
+      await send()
+      precondition(timeline.pending != nil)
+      let recovered = Home()
+      recovered.restore()
+      precondition(recovered.timeline.pending?.requestId == timeline.pending?.requestId)
+      timeline = recovered.timeline
+      cloud.mock.offline = true
+      await refresh()
+      precondition(problem == "Reconnecting…")
+      cloud.mock.offline = false
+      await refresh()
+      precondition(problem == nil)
+      await send()
+      await refresh()
+      precondition(timeline.pending == nil && timeline.runs.last?.progress == "Reading README.md…")
+      await cancel("new:1")
+      await refresh()
+      precondition(timeline.runs.last?.status == "cancelled")
+      let report =
+        "MEW PASS pairing, list, result, timeout, Keychain restore, reconnect, retry, progress, cancel"
+      try! report.write(
+        to: URL.cachesDirectory.appending(path: "exercise.txt"), atomically: true, encoding: .utf8)
+    }
+  }
+#endif
