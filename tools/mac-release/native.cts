@@ -81,7 +81,7 @@ async function encrypt(app:App, target:string, data:object) {
 }
 async function initialize() {
   const seed = fixture()
-  fs.mkdirSync(home,{mode:0o700})
+  assert.equal(fs.realpathSync(home),home)
   const {app,root,page} = await launch(manifest.version)
   try {
     assert.deepEqual(JSON.parse(JSON.stringify(await call(page,'state'))),{connected:false,history:[]})

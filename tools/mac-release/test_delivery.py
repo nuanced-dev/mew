@@ -195,15 +195,29 @@ class Handoff(unittest.TestCase):
     def test_storage_items_are_distinct_and_bound_to_the_test_app(self):
         executable = Path("fixture/Mew.app/Contents/MacOS/Mew")
         paths = [Path("original.keychain-db"), Path("unavailable.keychain-db")]
-        with patch.object(verify, "security") as security:
+        with patch.object(verify, "security") as security, patch.object(
+                verify, "run", return_value=b"TeamIdentifier=ABCDEFGHIJ"):
             for path in paths:
-                verify.seed_storage(path, executable)
-        self.assertEqual(security.call_count, 2)
-        first, second = (call.args for call in security.call_args_list)
+                verify.seed_storage(path, executable, "temporary")
+        self.assertEqual(security.call_count, 4)
+        first, second = (call.args for call in security.call_args_list[::2])
+        for call, path in zip(security.call_args_list[1::2], paths):
+            self.assertEqual(call.args, ("set-generic-password-partition-list", "-s", "Mew Safe Storage",
+                                         "-a", "Mew", "-S", "teamid:ABCDEFGHIJ", "-k", "temporary", path))
         self.assertNotEqual(first[6], second[6])
         for args, path in zip((first, second), paths):
             self.assertEqual(args[:6], ("add-generic-password","-s","Mew Safe Storage","-a","Mew","-w"))
             self.assertEqual(args[7:], ("-T", executable, path))
+
+    def test_profile_rejects_an_extra_keychain(self):
+        home = Path("fixture/home").resolve()
+        key = home.parent / "original.keychain-db"
+        with patch.object(verify.subprocess, "run") as command:
+            command.return_value.returncode = 0
+            command.return_value.stdout = f'"{key}" "unexpected.keychain-db"'.encode()
+            with self.assertRaisesRegex(SystemExit, "Profile Keychain isolation failed"):
+                verify.select_profile_keychain(home, key)
+            self.assertEqual(command.call_args.kwargs["env"]["CFFIXED_USER_HOME"], str(home))
 
     def test_native_timeout_reports_only_fixed_checkpoints(self):
         diagnostic = b"private data\nnative-check:launch\nnative-check:profile\nnative-check:private data"

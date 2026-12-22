@@ -3,6 +3,7 @@ import base64
 from contextlib import contextmanager
 import os
 from pathlib import Path
+import re
 import secrets
 import shlex
 import subprocess
@@ -39,12 +40,35 @@ def checkpoint(output):
     return next((allowed[line] for line in reversed((output or b"").splitlines()) if line in allowed), "driver")
 
 
-def seed_storage(keychain, executable):
+def seed_storage(keychain, executable, unlock):
+    details = run("verify test identity", "/usr/bin/codesign", "-dv", executable)
+    team = re.search(rb"(?m)^TeamIdentifier=([A-Z0-9]{10})$", details)
+    require(team, "Missing signing team on verified test executable")
     # Avoid first-use consent UI on headless Macs. Each newly created test
     # keychain has its own random Safe Storage item for this signed app only.
     password = base64.b64encode(secrets.token_bytes(16)).decode("ascii")
     security("add-generic-password", "-s", "Mew Safe Storage", "-a", "Mew",
              "-w", password, "-T", executable, keychain)
+    # The creating CLI and the Developer ID app have different partitions.
+    # Keep the executable ACL and restrict this one synthetic item to its team.
+    security("set-generic-password-partition-list", "-s", "Mew Safe Storage", "-a", "Mew",
+             "-S", "teamid:" + team[1].decode("ascii"), "-k", unlock, keychain)
+
+
+def select_profile_keychain(home, current):
+    # Electron uses a disposable preferences domain. Check the search list
+    # and default there as well as in the runner's security session.
+    env = dict(HOME=str(home), CFFIXED_USER_HOME=str(home), PATH="/usr/bin:/bin", TMPDIR=str(home.parent) + "/")
+    def profile_security(*args):
+        result = subprocess.run(["/usr/bin/security", *args], env=env, capture_output=True,
+                                stdin=subprocess.DEVNULL, timeout=20)
+        require(result.returncode == 0, "Could not select disposable profile Keychain")
+        return result.stdout.decode()
+    for setting in ("list-keychains", "default-keychain"):
+        profile_security(setting, "-d", "user", "-s", current)
+        selected = shlex.split(profile_security(setting, "-d", "user"))
+        require([Path(p).resolve() for p in selected] == [current.resolve()], "Profile Keychain isolation failed")
+    profile_security("find-generic-password", "-s", "Mew Safe Storage", "-a", "Mew")
 
 
 @contextmanager
@@ -63,7 +87,7 @@ def keychains(folder):
             security("create-keychain", "-p", password, path)
             passwords[path] = password
             security("unlock-keychain", "-p", password, path)
-            seed_storage(path, folder / "Mew.app/Contents/MacOS/Mew")
+            seed_storage(path, folder / "Mew.app/Contents/MacOS/Mew", password)
         def use(current):
             security("list-keychains", "-d", "user", "-s", current)
             security("default-keychain", "-d", "user", "-s", current)
@@ -75,6 +99,7 @@ def keychains(folder):
             require([Path(path).resolve() for path in paths] == [current.resolve()], "Keychain isolation failed")
             selected = shlex.split(security("default-keychain", "-d", "user").decode())
             require([Path(p).resolve() for p in selected] == [current.resolve()], "Unexpected default Keychain")
+            select_profile_keychain(folder / "home", current)
         yield use, *passwords
     finally:
         security("list-keychains", "-d", "user", "-s", *previous)
@@ -98,6 +123,7 @@ def native(receipt):
         run("copy signed candidate", "/usr/bin/ditto", APP, copy)
         require(tree_hash(copy) == receipt["signedBundleSha256"], "Candidate copy changed")
         run("candidate signature", "/usr/bin/codesign", "--verify", "--deep", "--strict", copy)
+        (folder / "home").mkdir(mode=0o700)
         with keychains(folder) as (use, original, unavailable):
             use(original)
             driver("native", "seed", root)
