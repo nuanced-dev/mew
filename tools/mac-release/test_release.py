@@ -1,6 +1,8 @@
 """Credential-free regression cases for the public release boundaries."""
 from pathlib import Path
 import tempfile
+from unittest.mock import patch
+import release
 import unittest
 
 import package
@@ -56,6 +58,52 @@ class Admission(unittest.TestCase):
         self.jobs[0]["run_attempt"] = 2
         self.branch["commit"]["sha"] = "8" * 40
         self.rejects()
+
+    def test_preserved_predecessor_never_becomes_the_candidate(self):
+        old = dict(id=11, draft=True, prerelease=False, published_at=None, tag_name="v0.1.4",
+                   target_commitish="1" * 40, name="Mew 0.1.4", body="Earlier notes",
+                   assets=[dict(id=i, name=str(i), state="uploaded", size=10, digest=str(i)*64) for i in range(4)])
+        api = self.api.__getitem__
+        check = lambda: policy.check_history(api, "0.1.5")
+        self.releases.append(old)
+        with self.assertRaises(SystemExit):
+            check()
+        with patch.object(policy, "PRESERVED", policy.preserved_digest(old)):
+            release.check_predecessor(api, "0.1.4")
+            with self.assertRaises(SystemExit):
+                policy.check_history(api, "0.1.4", old["target_commitish"])
+            check()
+            old["assets"].reverse()
+            check()
+            for obj, key, value in [(old, "id", 12), (old, "draft", False), (old, "body", "Changed"),
+                                    (old, "target_commitish", "2"*40), (old, "published_at", "today"),
+                                    (old["assets"][0], "digest", "other"), (old["assets"][0], "id", 99),
+                                    (old, "assets", old["assets"][:-1])]:
+                original = obj[key]
+                obj[key] = value
+                with self.assertRaises(SystemExit):
+                    check()
+                obj[key] = original
+            self.tags.append(dict(name="v0.1.4"))
+            with self.assertRaises(SystemExit):
+                check()
+            self.tags.clear()
+            self.releases.append(dict(old))
+            with self.assertRaises(SystemExit):
+                check()
+            self.releases.pop()
+            sha = "3" * 40
+            new = dict(id=22, draft=True, tag_name="v0.1.5", target_commitish=sha, prerelease=False)
+            self.releases.append(new)
+            with self.assertRaises(SystemExit):
+                check()
+            self.assertIs(policy.check_history(api, "0.1.5", sha), new)
+            new["draft"] = False
+            self.tags.append(dict(name="v0.1.5", commit=dict(sha=sha)))
+            self.assertIs(policy.check_history(api, "0.1.5", sha, published=True), new)
+            self.releases.append(dict(old, tag_name="v0.1.2"))
+            with self.assertRaises(SystemExit):
+                policy.check_history(api, "0.1.5", sha, published=True)
 
     def test_duplicate_release_or_version(self):
         self.signing()

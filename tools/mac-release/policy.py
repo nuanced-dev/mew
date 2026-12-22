@@ -1,4 +1,5 @@
 """Bind every release operation to one green public push on protected main."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -72,9 +73,38 @@ def manifests(candidate):
     notes(candidate)
 
 
+# The original signing receipt pins one unpublished predecessor. Compare the
+# complete identity and uploaded asset set without exposing the draft in logs.
+PRESERVED = "bf6db30dfc4dd251fd94f16d1aa7a2121e904caba8a91acdfeb1c4f1f7f841bf"
+
+
+def preserved_digest(item):
+    fields = ("id", "draft", "published_at", "prerelease", "tag_name", "target_commitish", "name", "body")
+    asset_fields = ("id", "name", "digest", "size", "state")
+    if not all(key in item for key in fields) or not isinstance(item.get("assets"), list):
+        return None
+    record = {key: item[key] for key in fields}
+    record["assets"] = sorted([json.dumps([asset.get(key) for key in asset_fields])
+                               for asset in item["assets"]])
+    return hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
+
+
+def preserved(item):
+    return (item.get("tag_name") == "v0.1.4" and item.get("draft") is True and
+            item.get("published_at") is None and item.get("prerelease") is False and
+            preserved_digest(item) == PRESERVED)
+
+
 def check_history(api, candidate, selected=None, *, published=False):
     drafts, releases, tags = [], [], []
+    predecessor = False
     for item in pages(api, "/releases"):
+        if candidate == "0.1.4":
+            require(not preserved(item), "The superseded draft cannot be selected")
+        if item.get("tag_name") == "v0.1.4" and version(candidate) > version("0.1.4"):
+            require(not predecessor and preserved(item), "Reconcile the preserved draft")
+            predecessor = True
+            continue
         if item["draft"]:
             drafts.append(item)
             continue
@@ -84,7 +114,11 @@ def check_history(api, candidate, selected=None, *, published=False):
         require(item["tag_name"] != "v" + candidate, "Release already exists")
         if not item["prerelease"] and re.fullmatch(r"v\d+\.\d+\.\d+", item["tag_name"]):
             require(version(item["tag_name"][1:]) < version(candidate), "Version does not upgrade every release")
+    if candidate == "0.1.5":
+        require(predecessor, "Missing preserved draft")
     for item in pages(api, "/tags"):
+        if predecessor:
+            require(item["name"].removeprefix("v") != "0.1.4", "Unexpected tag for the preserved draft")
         if published and item["name"] == "v" + candidate:
             tags.append(item)
             continue
