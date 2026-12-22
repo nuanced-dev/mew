@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 import WebKit
 
@@ -5,6 +6,11 @@ import WebKit
 struct SharedSessions: UIViewRepresentable {
   let home: Home
   let close: () -> Void
+
+  static func snapshotDigest(_ text: String) -> String? {
+    guard !text.isEmpty, text.utf8.count <= 16_384 else { return nil }
+    return SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+  }
 
   @MainActor final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
     let home: Home
@@ -24,6 +30,10 @@ struct SharedSessions: UIViewRepresentable {
       guard message.frameInfo.isMainFrame, let data = message.body as? Object,
         let session = home.session, session.file == owner
       else { replyHandler(["status": 401], nil); return }
+      if let text = data["snapshotText"] as? String {
+        replyHandler(SharedSessions.snapshotDigest(text), nil)
+        return
+      }
       if data["restore"] as? Bool == true {
         replyHandler(home.sharedPin, nil)
         return

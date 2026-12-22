@@ -105,3 +105,18 @@ test('checkout labels preserve full revisions and distinguish unavailable worker
   for (const hash of ['a'.repeat(40), '0B'.repeat(32)])
     assert.equal(checkoutLabel(hash), 'Checkout · ' + hash)
 })
+
+test('mobile snapshot hashing stays local and fails closed when the bridge cannot verify bytes', async () => {
+  const context = { module:{}, TextEncoder }
+  require('node:vm').runInNewContext(require('node:fs').readFileSync(require.resolve('../shared/run-review.js'),'utf8'), context)
+  const check = context.module.exports.checkSnapshot
+  const run = example()
+  assert.equal(await check(run), 'Digest check unavailable')
+  const sessions = { postMessage:({ snapshotText }) => createHash('sha256').update(snapshotText).digest('hex') }
+  context.webkit = { messageHandlers:{ sessions } }
+  assert.equal(await check(run), null)
+  run.state.proof.sha256 = '0'.repeat(64)
+  assert.equal(await check(run), 'Digest mismatch')
+  sessions.postMessage = () => ({ status:401 })
+  assert.equal(await check(run), 'Digest check unavailable')
+})

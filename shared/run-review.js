@@ -50,8 +50,16 @@ async function checkSnapshot({ state, point, outputs }) {
   const bytes = new TextEncoder().encode(proof.text)
   if (bytes.length > 16384 || bytes.length !== proof.bytes) return 'Invalid byte count'
   try {
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
-    const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('')
+    let hex
+    if (globalThis.crypto?.subtle) {
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+      hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('')
+    } else {
+      // Bundled WKWebView documents can lack a secure Web Crypto context.
+      const bridge = globalThis.webkit?.messageHandlers?.sessions
+      hex = await bridge?.postMessage({ snapshotText:proof.text })
+      if (typeof hex !== 'string' || !/^[a-f0-9]{64}$/.test(hex)) return 'Digest check unavailable'
+    }
     return hex === proof.sha256 ? null : 'Digest mismatch'
   } catch {
     return 'Digest check unavailable'
