@@ -65,8 +65,7 @@
   #sessions textarea{height:65px}
   #sessions .people{max-height:16%}
 }
-#sessions #record input{flex:1 1 135px}
-#sessions #record select{flex:0 0 auto}
+#sessions #record #projectNote{flex:1 1 135px}
 #sessions #projectPane[open]{max-height:42%}
 @media(max-height:500px){#sessions #projectPane[open]{max-height:24%}}
 
@@ -80,7 +79,7 @@
 #sessions button:not(.send){color:var(--ink);font-weight:500;background:color-mix(in srgb,var(--ink) 5%,transparent)}
 #sessions button:enabled:not(.send):hover{background:color-mix(in srgb,var(--ink) 10%,transparent)}
 #sessions button.danger{background:color-mix(in srgb,#e35449 10%,transparent);color:light-dark(#a02926,#ffaaa7)}
-#sessions :focus-visible,#Review :focus-visible{outline:2px solid color-mix(in srgb,var(--accent,#7373de) 45%,transparent);outline-offset:1px}
+#sessions :focus-visible,#Review :focus-visible{outline:2px solid color-mix(in srgb,var(--accent,#7373de) 45%,transparent);outline-offset:-3px}
 #sessions :is(textarea,input):focus{outline:none;box-shadow:inset 0 0 0 1px var(--rule)}
 #sessions select{appearance:none;padding-right:22px;background:linear-gradient(45deg,transparent 50%,currentColor 50%) right 12px center/4px 4px no-repeat,linear-gradient(135deg,currentColor 50%,transparent 50%) right 8px center/4px 4px no-repeat}
 :is(#sessions,#Review,#RunReview) summary{list-style:none}
@@ -119,7 +118,7 @@
 
 /* The session rail owns the gutters, including when the Docs host is split. */
 #workspace #sessions .composer-wrap{padding:0;background:transparent}
-#workspace #sessions .composer-shell{width:100%;max-width:none;margin:0;border-radius:17px}
+#workspace #sessions .composer-shell{width:100%;max-width:none;margin:0;border-radius:17px;border-color:var(--rule)}
 #workspace #sessions .composer-destination{padding:8px 10px 0}
 #workspace #sessions .composer-textarea{padding-inline:12px}
 #workspace #sessions .compose{padding:10px;background:var(--sidebar);border-radius:24px}
@@ -148,23 +147,19 @@
 #sessions #candidates button{text-align:left}
 #sessions #candidates [aria-pressed=true]::after{content:' ✓'}
 #sessions #candidates:empty~*,#sessions #candidates:not(:has(button))~*{display:none}
-dialog#sessions .recipients{display:flex;flex-wrap:wrap;background:color-mix(in srgb,var(--ink) 6%,transparent);padding:3px;border-radius:12px;gap:2px}
-dialog#sessions .recipients button{flex:1 1 auto;background:none;padding:6px 4px;min-height:36px;font-size:.85em}
 dialog#sessions :is(.recipients,.review-pages) [aria-pressed=true]{background:var(--paper);box-shadow:0 1px 3px #0002;border-radius:9px}
 dialog#sessions .compose{padding:9px;max-height:56%}
-dialog#sessions .compose textarea{min-height:2.6em;border:0;box-shadow:none;padding:8px 5px;line-height:1.45;overflow:auto}
+dialog#sessions .compose textarea{max-height:8em;min-height:2.6em;border:0;box-shadow:none;padding:8px 5px;line-height:1.45;overflow:auto}
 dialog#sessions #send{border-radius:50%;width:44px;height:44px;font-size:22px;background:var(--ink);color:var(--paper);padding:0}
 dialog#sessions.reviewing>:not(#RunReview){display:none!important}
 dialog#sessions #RunReview{height:100%;overflow:auto;padding:8px 5px 30px;--surface-app:color-mix(in srgb,var(--ink) 5%,transparent);--docs-text:var(--ink)}
 @media(max-height:520px){
   dialog#sessions .compose{max-height:52%;padding:5px}
   dialog#sessions:has(#compose textarea:focus) #members:not(:has(details[open])),dialog#sessions:has(#compose textarea:focus) #projectPane:not([open]){display:none}
-  dialog#sessions .compose textarea{max-height:5.4em}
+  dialog#sessions .compose textarea{max-height:calc(4.35em + 18px)}
   dialog#sessions header.row{max-height:50px;flex-wrap:nowrap}
   dialog#sessions #heading{flex:1;order:0}
 }
-dialog#sessions .recipients button:not(.send){background:none;border-radius:9px}
-dialog#sessions .recipients button[aria-pressed=true]{background:var(--paper)}
 dialog#sessions .run-row{font-size:.87em}
 dialog#sessions .run-row button{white-space:nowrap;padding:6px}
 dialog#sessions #running:not(:empty){margin-bottom:5px}
@@ -177,3 +172,21 @@ dialog#sessions #RunReview article{white-space:normal}
 dialog#sessions #RunReview small{display:block;margin:10px 0;color:var(--muted)}
 dialog#sessions #RunReview summary{font-weight:600;color:var(--ink)}
 dialog#sessions #RunReview pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface-app)}
+
+#sessions :is(.recipients,.segments){
+  display:inline-flex;flex-wrap:wrap;gap:2px;padding:3px;border-radius:12px;
+  background:light-dark(#eaeaf0,#303138)
+}
+#sessions :is(.recipients button:not(.send),.segments label){
+  position:relative;display:flex;align-items:center;justify-content:center;
+  background:transparent;color:var(--muted);border:none;border-radius:9px;
+  padding:6px 9px;font-size:.9em;cursor:pointer
+}
+#sessions .segments input{position:absolute;inset:0;width:100%;height:100%;min-height:0;opacity:0;cursor:inherit}
+#sessions .segments label:has(:focus-visible){outline:2px solid var(--link);outline-offset:-2px}
+#sessions .segments label:has(:disabled){opacity:.55;cursor:default}
+#sessions :is(.recipients button[aria-pressed=true],.segments label:has(:checked)){
+  background:light-dark(white,#50515b);color:var(--ink);box-shadow:0 1px 3px #0002
+}
+dialog#sessions .recipients{display:flex}
+dialog#sessions :is(.recipients button:not(.send),.segments label){flex:auto;padding:6px 4px;min-height:36px;font-size:.85em}

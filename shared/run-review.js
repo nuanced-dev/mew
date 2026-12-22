@@ -42,7 +42,7 @@ async function checkSnapshot({ state, point, outputs }) {
   const proof = state.proof
   if (!proof) return 'Unavailable'
   if (state.unresolved || !point.proofPath || point.proofPath !== proof.path ||
-      typeof point.pin !== 'string' || !state.revision || point.pin.split('@')[1] !== state.revision ||
+      typeof point.pin !== 'string' || !validRevision(state.revision) || point.pin.split('@')[1] !== state.revision ||
       !Number.isSafeInteger(proof.step) || proof.step < 1 ||
       outputs.at(-1)?.data?.seq !== proof.step) return 'Checkpoint or output mismatch'
   if (typeof proof.text !== 'string' || !proof.text || proof.text.length > 16384 ||
@@ -58,7 +58,15 @@ async function checkSnapshot({ state, point, outputs }) {
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { reviewRuns, streamFlags, checkSnapshot }
+function validRevision(revision) {
+  return typeof revision === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(revision)
+}
+
+function checkoutLabel(revision) {
+  return validRevision(revision) ? 'Checkout · ' + revision : 'Checkout revision unavailable'
+}
+
+if (typeof module !== 'undefined') module.exports = { reviewRuns, streamFlags, checkSnapshot, checkoutLabel }
 else window.addEventListener('DOMContentLoaded', () => {
   function element(parent, tag, text, click) {
     const item = document.createElement(tag)
@@ -153,11 +161,13 @@ else window.addEventListener('DOMContentLoaded', () => {
     for (const {state, point, outputs} of runs) {
       const box = element(panel, 'article', '')
       element(box, 'h3', 'Run ' + state.run.slice(0,8) + ' · ' + state.status)
-      element(box, 'code', point.pin)
+      const [repository, pin] = point.pin.split('@')
+      element(box, 'small', 'Repository · ' + repository)
+      const checkout = element(box, 'code', checkoutLabel(state.revision))
+      if (!validRevision(state.revision)) checkout.dataset.tone = 'warn'
+      else if (pin !== state.revision) element(box, 'p', 'Requested revision · ' + pin).dataset.tone = 'warn'
       element(box, 'small', 'Checkpoint ' + point.checkpointId)
       if (state.workspaceDigest) element(box, 'small', 'Workspace digest · ' + state.workspaceDigest)
-      if (!state.revision || state.revision !== point.pin.split('@')[1])
-        element(box, 'p', state.revision ? 'Checkout differs from pin · ' + state.revision : 'Checkout revision unavailable').dataset.tone = 'warn'
       if (state.unresolved) {
         element(box, 'p', 'Step ' + state.unresolved.step +
           ' unconfirmed. Check effects before retrying.').dataset.tone = 'warn'
@@ -176,6 +186,7 @@ else window.addEventListener('DOMContentLoaded', () => {
     element(panel, 'p', 'Proof scope, verdict and cost unavailable. Exit status alone does not verify a proof.')
   }
   window.runReview = {
+    checkoutLabel,
     open(...args) {
       if (mobile) {
         panel.parentElement.classList.add('reviewing')

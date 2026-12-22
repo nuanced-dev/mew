@@ -86,6 +86,10 @@ final class Cloud {
     #endif
     let (data, response) = try await http.data(for: request)
     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+    // A missing route on older servers must not clear a saved session like a JSON revocation.
+    if path == "/sessions", status == 404, response.mimeType == "text/html" {
+      throw Failure.http(501)
+    }
     if status == 401 { throw Failure.expired }
     guard (200..<300).contains(status) else { throw Failure.http(status) }
     if status == 204 { return [:] }

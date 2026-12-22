@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { reviewRuns, streamFlags } = require('../shared/run-review.js')
+const { reviewRuns, streamFlags, checkoutLabel } = require('../shared/run-review.js')
 
 function sample() {
   const scope = { projectId:'project', sessionId:'session' }
@@ -97,4 +97,11 @@ test('snapshot integrity binds exact UTF-8 bytes to the designated pin and lates
 test('only explicit false flags permit a complete stream', () => {
   for (const flag of [null, undefined, 0, 'false', true])
     assert.ok(streamFlags({stdout:'body',stdoutRedacted:false,stdoutTruncated:flag}, 'stdout').length)
+})
+
+test('checkout labels preserve full revisions and distinguish unavailable worker state', () => {
+  for (const value of [null, undefined, '', 'unknown', '1234', 'x'.repeat(40)])
+    assert.equal(checkoutLabel(value), 'Checkout revision unavailable')
+  for (const hash of ['a'.repeat(40), '0B'.repeat(32)])
+    assert.equal(checkoutLabel(hash), 'Checkout · ' + hash)
 })

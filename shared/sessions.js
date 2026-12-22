@@ -31,7 +31,10 @@
       <button id="resumePoint">Check resume access</button>
       <div id="resumeResult" role="status"></div>
       <form id="record" class="row">
-        <select aria-label="Project update" id="kind"><option value="decision">Decision</option><option value="goal">Goal</option></select>
+        <div class="segments" role="radiogroup" aria-label="Project update">
+          <label><input type="radio" name="kind" value="decision" checked>Decision</label>
+          <label><input type="radio" name="kind" value="goal">Goal</label>
+        </div>
         <input required maxlength="2000" id="projectNote" placeholder="Share with the project" aria-label="Project update text">
         <button>Save to project</button>
       </form>
@@ -41,7 +44,10 @@
         <div id="roster"></div>
         <form id="invite" class="row">
           <div id="candidates" role="group" aria-label="Project members"></div>
-          <select id="role" aria-label="Session role"><option value="member">Member</option><option value="viewer">Viewer</option></select>
+          <div class="segments" role="radiogroup" aria-label="Session role">
+            <label><input type="radio" name="role" value="member" checked>Member</label>
+            <label><input type="radio" name="role" value="viewer">Viewer</label>
+          </div>
           <button type="submit">Invite</button>
         </form>
       </details>
@@ -109,9 +115,15 @@
         target.disabled = state.locked || choice.disabled
         target.setAttribute('aria-pressed',String(choice.value === state.mode))
       })
-      input.style.height = 'auto'
-      input.style.height = Math.min(input.scrollHeight + 2, 138) + 'px'
+      fitDraft()
     }
+    function fitDraft() {
+      if (!input.clientWidth) return
+      input.style.height = 'auto'
+      input.style.height = input.scrollHeight + 2 + 'px'
+    }
+    // The recipient row tracks both available width and scaled text.
+    new ResizeObserver(fitDraft).observe(targets)
     const viewport = window.visualViewport
     viewport?.addEventListener('resize', () => { dialog.style.height = viewport.height + 'px' })
   }
@@ -200,7 +212,6 @@
     el('projectNotes').textContent = lines.slice(1).join('\n') || 'No decisions yet.'
     show('resumePoint', point)
     show('record', room.role !== 'viewer')
-    el('kind').options[1].disabled = room.role !== 'owner'
     publish(lines.join(' · '))
   }
   el('resumePoint').onclick = async () => {
@@ -227,7 +238,7 @@
   form('record', () => {
     const text = el('projectNote').value.trim()
     if (text && project) write({ op:'project', ...scope(), request:{ task:'append', revision:project.revision,
-      entry:{ kind:el('kind').value, text }, requestId:requestId() } }, () => { el('projectNote').value = '' })
+      entry:{ kind:el('record').elements.kind.value, text }, requestId:requestId() } }, () => { el('projectNote').value = '' })
   })
   function show(id, visible) { el(id).hidden = !visible }
   function status(text) {
@@ -237,6 +248,7 @@
   function controls() {
     const locked = busy || !!pending
     for (const node of dialog.querySelectorAll('button,input,select')) if (!node.closest('#docsComposer')) node.disabled = locked
+    el('record').elements.kind[1].disabled = locked || room?.role !== 'owner'
     el('leave').disabled = false
     if (!mobile) el('leave').disabled = busy
     if (!pending && el('leave').textContent !== 'Discard draft') el('leave').textContent = 'Done'
@@ -290,7 +302,7 @@
     if (mobile && el('RunReview')) el('RunReview').hidden = true
     el('proof').open = false
     el('leave').textContent = 'Done'
-    el('kind').value = 'decision'
+    el('record').elements.kind.value = 'decision'
     el('projectPane').open = false
     el('resumeResult').removeAttribute('title')
     el('members').querySelector('details').open = false
@@ -373,7 +385,7 @@
       const title = document.createElement('strong')
       title.textContent = 'Run ' + state.run.slice(0,8) + ' · ' + state.status
       const detail = document.createElement('div')
-      detail.textContent = 'Checkout ' + (state.revision || 'unconfirmed') +
+      detail.textContent = window.runReview.checkoutLabel(state.revision) +
         (state.lastConfirmed ? ' · Last confirmed step ' + state.lastConfirmed : ' · No step confirmed')
       group.append(title, detail)
       if (state.unresolved) {
@@ -486,7 +498,7 @@
   // encrypted outbox, hide shared content and retry only on an explicit open.
   let unavailable = false
   function unsupported(error) {
-    return !mobile && (error.unsupported || error.status === 405 || error.status === 501)
+    return error.unsupported || error.status === 405 || error.status === 501
   }
   function failed(error) {
     clearEvidence()
@@ -802,7 +814,7 @@
   form('invite', () => {
     const userId = memberId
     if (!userId || currentPeople.has(userId)) return
-    write({ op:'invite', ...scope(), userId, role:el('role').value }, () => {
+    write({ op:'invite', ...scope(), userId, role:el('invite').elements.role.value }, () => {
       memberId = null
       el('candidates').textContent = 'Invitation sent.'
       status('Invitation sent.')

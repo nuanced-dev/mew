@@ -17,7 +17,7 @@ const objectives = [1,2].map(() => ({kind:'checkpoint',runId:randomUUID(),checkp
   pin:'octocat/hello-world@' + '2'.repeat(40),command:'mew-agent',credential:'mew-openai'}))
 history.push(...objectives.map(record=>({record})))
 const second = randomUUID()
-let legacy, nextTitle, saved = '', title, invited, joined, revoked, drop, offline
+let missingRoute, legacy, nextTitle, saved = '', title, invited, joined, revoked, drop, offline
 const service = http.createServer(async (req,res) => {
   const index = req.headers.authorization === 'Bearer sam' ? 0 : 1
   assert.equal(req.headers.authorization, index ? 'Bearer lee' : 'Bearer sam')
@@ -28,6 +28,7 @@ const service = http.createServer(async (req,res) => {
 
   assert.equal(req.method,'POST')
   assert.equal(req.headers['content-type'],'application/json')
+  if (missingRoute) return res.writeHead(404, {'Content-Type':'text/html'}).end('Not found')
   requests.push(data)
   const send = (response, code = 200) => {
     if (data.requestId && code === 200) receipts.set(data.requestId, response)
@@ -132,7 +133,7 @@ async function client(engine, width, height, mobile) {
     if (args.restore) return saved
     if (Object.hasOwn(args,'pin')) { saved = args.pin; return true }
     try { return {value:await invoke('session',args)} }
-    catch(e) { return {status:e.status || 0} }
+    catch(e) { return {status:e.status || 0, unsupported:e.unsupported} }
   })
   if (mobile) {
     await page.setContent(`<meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;font:17px system-ui}${read(ios+'/run-review.css')}${read(ios+'/sessions.css')}</style><body>
@@ -210,6 +211,7 @@ async function run() {
   await a.click('#create button')
   await a.click('#names')
   await a.getByText('@Lee',{exact:true}).click()
+  assert(await a.getByRole('radio',{name:'Member',exact:true}).isChecked())
   await capture(a,'invite')
   await a.click('#invite button[type=submit]')
   await a.click('#names')
@@ -300,6 +302,10 @@ async function run() {
   await b.setViewportSize({width:430,height:900})
   await b.emulateMedia({colorScheme:'dark',reducedMotion:'reduce'})
   await b.addStyleTag({content:'body{font-size:23px}'})
+  await b.waitForFunction(() => {
+    const field = document.querySelector('#compose textarea')
+    return field.clientHeight >= field.scrollHeight && !field.scrollTop
+  })
   await capture(b,'large-dark')
   assert(!JSON.stringify(requests).match(/Private draft|Personal note|longer message/))
   await returned.click('#back')
@@ -337,6 +343,10 @@ async function run() {
   assert(await returned.getByRole('button',{name:'Ask agent'}).isDisabled())
   assert(await returned.locator('#projectPane').isHidden())
   await capture(returned,'legacy')
+  missingRoute = true
+  await returned.locator('#lobbyStatus').getByText(/unavailable on this server/).waitFor()
+  assert(await returned.locator('#feed').isHidden())
+  await capture(returned,'unsupported')
   assert.equal(requests.filter(x=>x.op==='invoke').length,2)
   assert.equal(requests.filter(x=>x.op==='message').length,4)
   if (process.argv.includes('--compare-stdin')) {
