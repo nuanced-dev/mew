@@ -231,7 +231,12 @@ function showSuggestion() {
 }
 click('discuss', () => discuss(false))
 click('suggest', () => discuss(true))
-click('reject', () => { clearReview(); checkpoint() })
+click('reject', () => {
+  clearReview()
+  checkpoint()
+  showSource()
+  draft.focus({ preventScroll: true })
+})
 click('replace', () => {
   if (!passage?.reply) return
   focusPassage(passage)

@@ -107,7 +107,12 @@ async function syncHome(action = 'homeState', args) {
     if (!view) {
       view = card(run.prompt, run.at)
       view.details.hidden = true
-      view.cancel = element(view.box, 'button', 'Cancel local task', () => syncHome('homeCancel', { id: run.id }))
+      view.cancel = element(view.box, 'button', 'Cancel local task', async () => {
+        if (view.cancel.ariaBusy === 'true') return
+        view.cancel.ariaBusy = 'true'
+        try { await syncHome('homeCancel', { id: run.id }) }
+        finally { view.cancel.ariaBusy = 'false' }
+      })
       view.link = element($('runs'), 'button', run.name + ' · ' + run.prompt.slice(0, 40), () => openRun(view))
       localViews.set(run.id, view)
     }
@@ -118,6 +123,7 @@ async function syncHome(action = 'homeState', args) {
     if (view.label.dataset.tone !== tone) view.label.dataset.tone = tone
     updateText(view.label, run.name + ' · Local · ' + run.status)
     updateText(view.result, run.output || run.progress || '')
+    if (!run.active && document.activeElement === view.cancel) $('prompt').focus({ preventScroll: true })
     view.cancel.hidden = !run.active
     showQuestion(view, run, state.questions?.[run.id])
     reviewReply(run)

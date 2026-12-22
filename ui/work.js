@@ -5,7 +5,7 @@ function expandWork(open) {
   $('workToggle').setAttribute('aria-expanded', String(open))
   if (!open) $('workToggle').focus()
 }
-click('workToggle', () => expandWork(panel.hidden))
+$('workToggle').onclick = () => expandWork(panel.hidden)
 $('work').onkeydown = event => {
   event.stopPropagation()
   if (event.key === 'Escape' && !event.defaultPrevented) expandWork(false)

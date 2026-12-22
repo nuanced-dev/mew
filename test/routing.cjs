@@ -54,6 +54,17 @@ async function check() {
         el.getBoundingClientRect().left === document.querySelector('#messages').getBoundingClientRect().left]),
       ['0px', colorScheme === 'light' ? 'rgb(245, 246, 250)' : 'rgb(15, 16, 20)', true])
     }
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const toggle = page.locator('#workToggle')
+    await toggle.press('Space')
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
+    assert.equal(await toggle.evaluate(el => document.activeElement === el), true)
+    assert.equal(await toggle.evaluate(el => getComputedStyle(el, '::after').transitionDuration), '0s')
+    await toggle.press('Escape')
+    await prompt.press('Control+,')
+    await page.locator('#close:focus').waitFor()
+    await page.keyboard.press('Enter')
+    await page.locator('#prompt:focus').waitFor()
     await send('Plan today')
     await page.getByText('Home · Local · Running').waitFor()
     await page.locator('#messages .question').first().selectText()

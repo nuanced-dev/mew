@@ -43,12 +43,17 @@ function pane(name) {
   if (name === 'Recent') reconnect().catch(report)
 }
 for (const button of document.querySelectorAll('[data-pane]')) button.onclick = () => pane(button.dataset.pane)
-click('close', () => pane(''))
+function closePane() {
+  pane('')
+  $('prompt').focus({ preventScroll: true })
+}
+$('close').onclick = closePane
 document.onkeydown = e => {
-  if (e.key === 'Escape' && !aside.hidden) { pane(''); $('prompt').focus() }
+  if (e.defaultPrevented || e.isComposing) return
+  if (e.key === 'Escape' && !aside.hidden) return closePane()
   if ($('workspace').hidden || !(e.metaKey || e.ctrlKey)) return
-  if (e.key === ',') pane('Settings')
-  if (e.shiftKey && e.key.toLowerCase() === 'y') pane('Recent')
+  if (e.key === ',') { e.preventDefault(); pane('Settings'); $('close').focus() }
+  if (e.shiftKey && e.key.toLowerCase() === 'y') { e.preventDefault(); pane('Recent'); $('runSearch').focus() }
   if (e.key === 'Enter' && e.target === $('prompt') && !e.isComposing) { e.preventDefault(); $('composer').requestSubmit() }
 }
 
