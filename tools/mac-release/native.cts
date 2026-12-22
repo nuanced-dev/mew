@@ -94,7 +94,9 @@ async function initialize() {
     assert.equal(root,profile)
     checkpoint('encryption')
     await encrypt(app,join(folder,'session.bin'),seed.session)
+    checkpoint('document')
     await encrypt(app,join(folder,'writing-'+seed.session.library+'-'+seed.document.key+'.bin'),seed.document)
+    checkpoint('closing')
   } finally { await app.close() }
   fs.rmSync(join(root,'renderer-generation'),{force:true})
   for (const file of ['session.bin','writing-'+seed.session.library+'-'+seed.document.key+'.bin']) {

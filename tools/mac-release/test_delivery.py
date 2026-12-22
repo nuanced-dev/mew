@@ -192,6 +192,19 @@ class Handoff(unittest.TestCase):
             self.assertIn("PATCH",post.call_args.args[0])
             self.assertEqual(json.loads(post.call_args.kwargs["input"])["make_latest"],"true")
 
+    def test_storage_items_are_distinct_and_bound_to_the_test_app(self):
+        executable = Path("fixture/Mew.app/Contents/MacOS/Mew")
+        paths = [Path("original.keychain-db"), Path("unavailable.keychain-db")]
+        with patch.object(verify, "security") as security:
+            for path in paths:
+                verify.seed_storage(path, executable)
+        self.assertEqual(security.call_count, 2)
+        first, second = (call.args for call in security.call_args_list)
+        self.assertNotEqual(first[6], second[6])
+        for args, path in zip((first, second), paths):
+            self.assertEqual(args[:6], ("add-generic-password","-s","Mew Safe Storage","-a","Mew","-w"))
+            self.assertEqual(args[7:], ("-T", executable, path))
+
     def test_native_timeout_reports_only_fixed_checkpoints(self):
         diagnostic = b"private data\nnative-check:launch\nnative-check:profile\nnative-check:private data"
         timeout = verify.subprocess.TimeoutExpired(["node"], 120, output=diagnostic)

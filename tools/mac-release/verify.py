@@ -1,4 +1,5 @@
 """Run the two independent post-signing checks on fresh, unprivileged Macs."""
+import base64
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -32,11 +33,18 @@ def driver(name, *arguments):
 
 def checkpoint(output):
     # Never print arbitrary output from Electron, Playwright or the OS.
-    stages = ("launch", "window", "identity", "profile", "preload", "fixture", "encryption",
+    stages = ("launch", "window", "identity", "profile", "preload", "fixture", "encryption", "document", "closing",
               "read", "drafts", "settings", "welcome")
     allowed = {("native-check:" + stage).encode(): stage for stage in stages}
     return next((allowed[line] for line in reversed((output or b"").splitlines()) if line in allowed), "driver")
 
+
+def seed_storage(keychain, executable):
+    # Avoid first-use consent UI on headless Macs. Each newly created test
+    # keychain has its own random Safe Storage item for this signed app only.
+    password = base64.b64encode(secrets.token_bytes(16)).decode("ascii")
+    security("add-generic-password", "-s", "Mew Safe Storage", "-a", "Mew",
+             "-w", password, "-T", executable, keychain)
 
 
 @contextmanager
@@ -54,6 +62,8 @@ def keychains(folder):
             password = secrets.token_hex(24)
             security("create-keychain", "-p", password, path)
             passwords[path] = password
+            security("unlock-keychain", "-p", password, path)
+            seed_storage(path, folder / "Mew.app/Contents/MacOS/Mew")
         def use(current):
             security("list-keychains", "-d", "user", "-s", current)
             security("default-keychain", "-d", "user", "-s", current)
@@ -63,6 +73,8 @@ def keychains(folder):
                     security("lock-keychain", path)
             paths = shlex.split(security("list-keychains", "-d", "user").decode())
             require([Path(path).resolve() for path in paths] == [current.resolve()], "Keychain isolation failed")
+            selected = shlex.split(security("default-keychain", "-d", "user").decode())
+            require([Path(p).resolve() for p in selected] == [current.resolve()], "Unexpected default Keychain")
         yield use, *passwords
     finally:
         security("list-keychains", "-d", "user", "-s", *previous)
@@ -89,7 +101,7 @@ def native(receipt):
         with keychains(folder) as (use, original, unavailable):
             use(original)
             driver("native", "seed", root)
-            security("find-generic-password", "-s", "Mew Safe Storage", original)
+            security("find-generic-password", "-s", "Mew Safe Storage", "-a", "Mew", original)
             before = records(folder)
             use(unavailable)
             driver("native", "denied", root)
