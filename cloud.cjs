@@ -35,6 +35,24 @@ function cloud(store, open, transport = fetch) {
       // A JSON 404 from the sessions API still means access is unavailable.
       if (path === '/sessions' && response.status === 404 &&
           !/[/+]json$/i.test(response.headers?.get?.('content-type')?.split(';')[0].trim() || '')) error.unsupported = true
+      if (owner && store.revoke && !error.unsupported && [401,403,404].includes(response.status)) {
+        let detail
+        try { detail = (await response.json()).error } catch {}
+        if (session?.token !== owner.token) throw Error()
+        if (response.status === 401 && ['Session is invalid.', 'Pair Mew to continue.'].includes(detail)) store.revoke()
+        else if (path === '/sessions' && body.projectId &&
+            ((response.status === 404 && detail === 'Session unavailable.') ||
+             (response.status === 403 && detail === 'Permission denied.'))) {
+          const { projectId, sessionId, op } = body
+          if (op === 'list' && response.status === 404) store.revoke(projectId)
+          else if (sessionId && [403,404].includes(response.status) &&
+              (op === 'read' || (op === 'project' && body.request?.task === 'recover'))) {
+            store.revoke(projectId, sessionId)
+            // Room denial alone cannot establish loss of the entire project.
+            await request('/sessions', { op:'list', projectId }, owner).catch(() => {})
+          }
+        }
+      }
       throw error
     }
     const data = response.status === 204 ? {} : await response.json()

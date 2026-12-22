@@ -215,7 +215,7 @@
   async function api(body) {
     const data = { body }
     const result = await (mobile ? mobile.postMessage(data) : window.mew('session', data))
-    if (!result?.value) throw Object.assign(Error(), { status: result?.status, unsupported: result?.unsupported })
+    if (!result?.value) throw Object.assign(Error(), { body, status: result?.status, unsupported: result?.unsupported })
     return result.value
   }
   // Prefer the Mew-scoped directory. Older servers may only support
@@ -609,15 +609,22 @@
   function unsupported(error) {
     return error.unsupported || error.status === 405 || error.status === 501
   }
+  // Native storage handles revocation even after the sheet is dismissed.
+  // Drop the in-memory pointer only for a matching access check.
+  function forgetDeniedPin({ status, body }) {
+    if (status === 401 || (body?.op === 'list' && status === 404 && pin.startsWith(body.projectId + ':')) ||
+        ((body?.op === 'read' || (body?.op === 'project' && body.request?.task === 'recover')) &&
+          pin === body.projectId + ':' + body.sessionId)) {
+      pin = ''
+      homeRead++
+    }
+  }
   function failed(error) {
     clearEvidence()
     const missing = unsupported(error)
     if (missing || [401,403,404].includes(error.status)) {
       unavailable = missing
-      if (!missing) {
-        forget(room ? cacheKey() : pin)
-        remember('')
-      }
+      if (!missing) forgetDeniedPin(error)
       clearDirectory()
       show('findProjects', !missing)
       publish('')
@@ -721,10 +728,11 @@
   }
   // Persist the exact request before delivery. Restoring never sends it.
   const cacheKey = () => projectId + ':' + room.sessionId
-  async function storeDraft(key, value) {
+  let writer
+  async function storeDraft(key, value, discard = false) {
     try {
-      const reply = await (mobile ? mobile.postMessage({ sessionCache:key, value:JSON.parse(JSON.stringify(value)) })
-        : window.mew('saveSessionCache', { key, value }))
+      const reply = await (mobile ? mobile.postMessage({ sessionCache:key, writer, discard, value:JSON.parse(JSON.stringify(value)) })
+        : window.mew('saveSessionCache', { key, writer, discard, value }))
       return reply?.value === true
     } catch { return false }
   }
@@ -750,7 +758,7 @@
     if (event.target === field()) rememberSelection()
   }, true)
   function forget(key) {
-    if (key) storeDraft(key, null).then(ok => {
+    if (key) storeDraft(key, null, true).then(ok => {
       if (!ok) status('Could not clear the private session draft. Check secure storage or sign out.')
     })
   }
@@ -791,7 +799,8 @@
       controls()
       let result
       try {
-        result = mobile ? await mobile.postMessage({ sessionCache:key }) : await window.mew('sessionCache', { key })
+        writer = requestId()
+        result = mobile ? await mobile.postMessage({ sessionCache:key, writer }) : await window.mew('sessionCache', { key, writer })
       } catch {}
       if (ticket !== generation) return
       busy = false
@@ -819,7 +828,17 @@
       const [id,session] = pin.split(':')
       const available = projects.filter(p => uuid.test(p.id) && ['member','owner'].includes(p.role))
       const previous = available.find(p => p.id === id)
-      if (pin && !previous) { forget(pin); remember(''); publish('') }
+      if (pin && !previous) {
+        publish('')
+        // Discovery can be filtered. Check the project's own grant before pruning.
+        try { await api({ op:'list', projectId:id }) }
+        catch (error) {
+          if (ticket !== generation) return
+          if (error.status === 401) return failed(error)
+          if (!unsupported(error) && error.status === 404) forgetDeniedPin(error)
+        }
+        if (ticket !== generation) return
+      }
       status(available.length ? '' : 'No accessible projects. Join a shared project in Docs first.')
       function choose(item, target) {
         projectId = item.id
@@ -836,7 +855,7 @@
       if (ticket !== generation) return
       if (unsupported(e)) return failed(e)
       if ([401,403,404].includes(e.status)) {
-        forget(pin); remember(''); publish('')
+        forgetDeniedPin(e); publish('')
         status('Project access unavailable. This account needs Docs project access.')
       } else status('Could not load projects. Refresh to check access.')
     }
@@ -853,7 +872,7 @@
       if (ticket !== generation) return
       const selected = result.sessions.find(item => item.accepted && item.sessionId === resumeId)
       if (selected) return open(selected)
-      if (resumeId) {
+      if (resumeId && result.sessions.every(item => uuid.test(item.sessionId) && typeof item.accepted === 'boolean')) {
         forget(pin)
         remember('')
         publish('')
@@ -1148,7 +1167,7 @@
         if (unsupported(e)) {
           unavailable = true
           publish('')
-        } else if ([401,403,404].includes(e.status)) { forget(pin); remember(''); publish('') }
+        } else if ([401,403,404].includes(e.status)) { forgetDeniedPin(e); publish('') }
         else publish('Reconnect to shared project')
       }
     }

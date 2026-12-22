@@ -1,13 +1,14 @@
 // Local candidate only. The test parent supplies disposable credentials over
 // a private pipe. No user profile, keychain, personal runs or provider tools.
 const { cloud } = require('./cloud.cjs')
-const { composer } = require('./preferences.cjs')
+const { composer, revoke } = require('./preferences.cjs')
 
 module.exports = function loopback({ port, token }) {
   if (!Number.isInteger(port) || port < 1024 || port > 65535 || typeof token !== 'string' || !token)
     throw Error('Invalid local session')
   const profile = { token, history: [] }
   const store = { read: () => profile, write: value => Object.assign(profile, value) }
+  store.revoke = (project, room) => revoke(store, project, room)
   const invoke = cloud(store, null, (url, options) => {
     const { origin, pathname } = new URL(url)
     if (origin !== 'https://app.nuanced.dev' ||

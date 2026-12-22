@@ -6,7 +6,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const { pin, inventory, verifySource, sha } = require('../tools/ui.cjs')
 const { eligible, componentSource } = require('../channel.cjs')
-const { advance, composer } = require('../preferences.cjs')
+const { advance, composer, revoke } = require('../preferences.cjs')
 const { archive } = require('../release.cjs')
 
 test('shared channel refuses standalone, older UI, changed version pins and incomplete provenance', () => {
@@ -104,12 +104,14 @@ test('session outbox stays local to one account and conversation until cleared',
   const store = { read: () => state, write: value => { state = value } }
   const key = randomUUID() + ':' + randomUUID()
   const value = { draft: 'local draft', body: { requestId: randomUUID() } }
-  composer(store, 'saveSessionCache', { key, value })
+  const writer = randomUUID()
+  composer(store, 'sessionCache', { key, writer })
+  composer(store, 'saveSessionCache', { key, writer, value })
   assert.equal(composer(store, 'sessionCache', { key: randomUUID() + ':' + randomUUID() }), null)
   assert.equal(advance(state, { token: 'second' }).sessionCache, undefined)
   assert.deepEqual(advance(state, { token: 'first', history: [] }).sessionCache[key], value)
   assert.throws(() => composer(store, 'saveSessionCache', { key: '__proto__', value }))
-  composer(store, 'saveSessionCache', { key, value: null })
+  composer(store, 'saveSessionCache', { key, writer, value: null })
   assert.equal(composer(store, 'sessionCache', { key }), null)
 })
 
@@ -154,4 +156,48 @@ test('session routes use the paired cloud adapter and preserve individual runs o
   reply = Response.json({ sessions: [] })
   assert.deepEqual(await invoke('session', { body }), { sessions: [] })
   assert.deepEqual(profile, before)
+})
+
+test('session cleanup requires confirmed scope and fences stale saves across grants', async () => {
+  const projectId = randomUUID(), sessionId = randomUUID()
+  const keys = [projectId + ':' + sessionId, projectId + ':' + randomUUID(), randomUUID() + ':' + randomUUID()]
+  let profile = { token:randomUUID(), history:[], preferences:{ sharedProject:keys[1], size:'Large' },
+    composerDrafts:[['local','personal']] }
+  const store = { read:()=>profile, write:value=>{ profile=value },
+    revoke:(project,room)=>revoke(store,project,room) }
+  const writers = keys.map(() => randomUUID())
+  function save(i) {
+    composer(store,'saveSessionCache',{key:keys[i],writer:writers[i],value:{draft:'private',body:{requestId:randomUUID()}}})
+  }
+  keys.forEach((key,i) => { composer(store,'sessionCache',{key,writer:writers[i]}); save(i) })
+  let reply, list = Response.json({sessions:[]})
+  const invoke = require('../cloud.cjs').cloud(store,null,async (_,options) =>
+    JSON.parse(options.body).op === 'list' ? list.clone() : reply)
+  async function deny(op,status,error) {
+    reply = Response.json({error},{status})
+    await assert.rejects(invoke('session',{body:{op,projectId,sessionId}}),e=>e.status===status)
+  }
+  const unavailable = 'Session unavailable.'
+  for (const [op,status,error] of [['read',503],['read',401,'Proxy'],['read',404,'Unknown route'],
+    ['read',403],['checkpoint',404,unavailable],['invoke',403,'Permission denied.'],['projects',404,unavailable]]) {
+    await deny(op,status,error)
+    assert.deepEqual(Object.keys(profile.sessionCache),keys)
+  }
+  await deny('read',404,unavailable)
+  assert.deepEqual(Object.keys(profile.sessionCache),keys.slice(1))
+  assert.equal(profile.preferences.sharedProject,keys[1])
+  assert.throws(()=>save(0))
+  composer(store,'sessionCache',{key:keys[0],writer:randomUUID()})
+  assert.throws(()=>save(0))
+  list = Response.json({error:unavailable},{status:404})
+  await deny('read',404,unavailable)
+  assert.deepEqual(Object.keys(profile.sessionCache),[keys[2]])
+  assert.equal(profile.preferences.sharedProject,'')
+  assert.throws(()=>save(1))
+  save(2)
+  await deny('projects',401,'Session is invalid.')
+  assert.deepEqual(profile.sessionCache,{})
+  assert.throws(()=>save(2))
+  assert.equal(profile.preferences.size,'Large')
+  assert.deepEqual(profile.composerDrafts,[['local','personal']])
 })

@@ -39,7 +39,7 @@ struct Session: Codable {
   }
 }
 
-enum Failure: Error, Equatable { case invalid, storage, expired, http(Int) }
+enum Failure: Error, Equatable { case invalid, storage, expired, accessLost(Int), http(Int) }
 typealias Object = [String: Any]
 
 final class NoRedirect: NSObject, URLSessionTaskDelegate {
@@ -86,7 +86,17 @@ final class Cloud {
     #endif
     let (data, response) = try await http.data(for: request)
     let status = Self.status(for: path, response: response)
-    if status == 401 { throw Failure.expired }
+    // A proxy challenge or generic JSON error does not establish revocation.
+    if [401, 403, 404].contains(status),
+      let detail = (try? JSONSerialization.jsonObject(with: data) as? Object)?["error"] as? String {
+      if status == 401 && ["Session is invalid.", "Pair Mew to continue."].contains(detail) {
+        throw Failure.expired
+      }
+      if path == "/sessions" && ((status == 404 && detail == "Session unavailable.")
+        || (status == 403 && detail == "Permission denied.")) {
+        throw Failure.accessLost(status)
+      }
+    }
     guard (200..<300).contains(status) else { throw Failure.http(status) }
     if status == 204 { return [:] }
     guard let value = try JSONSerialization.jsonObject(with: data) as? Object else {

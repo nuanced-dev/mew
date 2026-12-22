@@ -55,8 +55,8 @@ const service = http.createServer(async (req,res) => {
     return send({you:person.userId,roster:users.map(u=>({id:u.userId,githubLogin:u.login}))})
   }
   assert.equal(req.url,'/api/mew/v1/sessions')
-  if (deniedRead && data.op === 'read') return send({},403)
-  if (index && revoked) return send({},404)
+  if (deniedRead && data.op === 'read') return send({error:'Permission denied.'},403)
+  if (index && revoked) return send({error:'Session unavailable.'},404)
   if (offline) return res.destroy()
   if (legacy && ['project','history'].includes(data.op)) return send({},400)
   if (data.op === 'project') {
@@ -228,7 +228,15 @@ async function client(engine, width, height, mobile) {
   const page = await context.newPage()
   page.setDefaultTimeout(9000)
   page.on('pageerror',e => { errors.push(e.message); console.error(e.message) })
-  const invoke = cloud({read:()=>({token:mobile?'lee':'sam',history:[]})}, null, (url,options) => {
+  const { composer, revoke } = require(require('node:path').resolve(mac,'preferences.cjs'))
+  let profile = { token:mobile?'lee':'sam', history:[] }
+  const store = { read:()=>profile, write:value=>{ profile=value }, revoke(project, room) {
+    if (!mobile) return revoke(store,project,room)
+    const matches = key => !project || (room ? key === project + ':' + room : key.startsWith(project + ':'))
+    for (const key of mobileCache.keys()) if (matches(key)) mobileCache.delete(key)
+    if (matches(saved)) saved = ''
+  } }
+  const invoke = cloud(store, null, (url,options) => {
     assert(url.startsWith('https://app.nuanced.dev/api/'))
     return fetch('http://127.0.0.1:' + service.address().port + new URL(url).pathname + new URL(url).search,options)
   })
@@ -248,9 +256,6 @@ async function client(engine, width, height, mobile) {
   if (mobile) {
     await page.setContent(mobileDocument())
   } else {
-    const { composer } = require(require('node:path').resolve(mac,'preferences.cjs'))
-    let profile = { history:[] }
-    const store = { read:()=>profile, write:value=>{ profile=value } }
     await page.exposeFunction('privateStorage',(action,args)=>composer(store,action,args))
     await page.addInitScript(() => {
       window.mew = async (action,args) => {
@@ -668,9 +673,13 @@ async function run() {
   const key = projectId + ':' + second
   const pointer = () => returned.evaluate(async () => (await window.privateStorage('preferences')).sharedProject)
   const draft = () => returned.evaluate(key => window.privateStorage('sessionCache',{key}),key)
-  await returned.evaluate(key => window.privateStorage('saveSessionCache', {
-    key, value:{draft:'Before the role change', recipient:{mode:'message'}}
-  }),key)
+  await returned.evaluate(async key => {
+    const writer = crypto.randomUUID()
+    await window.privateStorage('sessionCache',{key,writer})
+    return window.privateStorage('saveSessionCache', {
+      key, writer, value:{draft:'Before the role change', recipient:{mode:'message'}}
+    })
+  },key)
   viewOnly = true
   await returned.reload()
   await returned.locator('.shared-resume').click()
@@ -681,9 +690,13 @@ async function run() {
   await capture(returned,'view-only')
   await returned.click('#leave')
   viewOnly = false
-  await returned.evaluate(key => window.privateStorage('saveSessionCache', {
-    key, value:{draft:'An older draft without an address'}
-  }),key)
+  await returned.evaluate(async key => {
+    const writer = crypto.randomUUID()
+    await window.privateStorage('sessionCache',{key,writer})
+    return window.privateStorage('saveSessionCache', {
+      key, writer, value:{draft:'An older draft without an address'}
+    })
+  },key)
   await returned.reload()
   await returned.locator('.shared-resume').click()
   await returned.locator('#recipientWarning').getByText(/Choose a recipient/).waitFor()

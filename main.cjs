@@ -108,6 +108,7 @@ else app.whenReady().then(async () => {
     history = { ...value }
   }
   const sessionStore = {
+    revoke(project, room) { preferences?.revoke(store, project, room) },
     read() {
       const session = store.read()
       protectProfile()

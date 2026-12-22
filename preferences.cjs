@@ -27,6 +27,21 @@ function advance(previous, session) {
   }
   return { composerDrafts, sendingDraft, preferences, sessionCache: previous.sessionCache }
 }
+// A renderer may still have a save in flight when access is revoked.
+// Writers are process-local, bound to the current profile and never persisted.
+const writers = new WeakMap()
+function revoke(store, project, room) {
+  const session = store.read()
+  if (!session) return
+  const matches = key => !project || (room ? key === project + ':' + room : key.startsWith(project + ':'))
+  const active = writers.get(store)
+  if (active) for (const key of active.keys()) if (matches(key)) active.delete(key)
+  const cache = { ...session.sessionCache }
+  for (const key of Object.keys(cache)) if (matches(key)) delete cache[key]
+  const preferences = { ...session.preferences }
+  if (preferences.sharedProject && matches(preferences.sharedProject)) preferences.sharedProject = ''
+  store.write({ ...session, preferences, sessionCache:cache })
+}
 function composer(store, action, args) {
   const session = store.read()
   if (!session) throw Error('Sign in first')
@@ -34,7 +49,17 @@ function composer(store, action, args) {
     const { key, value } = args
     if (typeof key !== 'string' || !/^[a-f0-9-]{36}:[a-f0-9-]{36}$/.test(key)) throw Error()
     const cache = { ...session.sessionCache }
-    if (action === 'sessionCache') return cache[key] ?? null
+    if (!writers.has(store)) writers.set(store, new Map())
+    const active = writers.get(store)
+    if (action === 'sessionCache') {
+      if (args.writer) active.set(key, { token:session.token, writer:args.writer })
+      return cache[key] ?? null
+    }
+    if (args.discard && value === null) active.delete(key)
+    else {
+      const current = active.get(key)
+      if (!current || current.token !== session.token || current.writer !== args.writer) throw Error('Draft closed')
+    }
     if (value === null) delete cache[key]
     else cache[key] = value
     if (Buffer.byteLength(JSON.stringify(cache)) > 2000000) throw Error('Draft storage full')
@@ -91,4 +116,4 @@ function composer(store, action, args) {
     throw Error('Draft storage full')
   store.write({ ...session, composerDrafts })
 }
-module.exports = { advance, composer }
+module.exports = { advance, composer, revoke }

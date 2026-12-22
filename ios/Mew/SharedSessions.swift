@@ -11,6 +11,17 @@ extension Session {
     do { try FileManager.default.removeItem(at: outbox) } catch CocoaError.fileNoSuchFile {}
   }
 
+  func clearProjectOutbox(_ project: String) throws {
+    guard UUID(uuidString: project) != nil else { throw Failure.invalid }
+    let files: [URL]
+    do {
+      files = try FileManager.default.contentsOfDirectory(at: outbox, includingPropertiesForKeys: nil)
+    } catch CocoaError.fileReadNoSuchFile { return }
+    for file in files where file.lastPathComponent.hasPrefix(project.lowercased() + "_") {
+      try FileManager.default.removeItem(at: file)
+    }
+  }
+
   func sessionCache(_ key: String, write: Object? = nil) throws -> Object {
     let ids = key.split(separator: ":", omittingEmptySubsequences: false)
     guard ids.count == 2, ids.allSatisfy({ UUID(uuidString: String($0)) != nil }),
@@ -70,7 +81,7 @@ struct SharedSessions: UIViewRepresentable {
       else { replyHandler(["status": 401], nil); return }
       if let key = data["sessionCache"] as? String {
         do {
-          replyHandler(try session.sessionCache(key, write: data["value"] == nil ? nil : data), nil)
+          replyHandler(try home.sharedCache(session, key, data), nil)
         } catch { replyHandler(["error": true], nil) }
         return
       }
@@ -102,7 +113,7 @@ struct SharedSessions: UIViewRepresentable {
           let value: Object
           switch body["op"] as? String {
           case "discoverProjects":
-            let list = try await home.cloud.request("/api/canvas/projects", ["op": "list"], token: session.token)
+            let list = try await home.accountRequest("/api/canvas/projects", ["op": "list"], owner: session)
             guard let projects = list["projects"] as? [Object] else { throw Failure.invalid }
             value = ["projects": projects.map { item -> Object in
               let ref = (item["source"] as? Object)?["ref"] as? String
@@ -111,15 +122,15 @@ struct SharedSessions: UIViewRepresentable {
                       "name": name?.isEmpty == false ? name ?? "" : ref ?? "Shared project"]
             }]
           case "discoverMembers":
-            let list = try await home.cloud.request("/api/canvas/sharing",
-              ["op": "project-status", "projectId": body["projectId"] ?? ""], token: session.token)
+            let list = try await home.accountRequest("/api/canvas/sharing",
+              ["op": "project-status", "projectId": body["projectId"] ?? ""], owner: session)
             guard let roster = list["roster"] as? [Object], let you = list["you"] as? String else { throw Failure.invalid }
             value = ["members": roster.filter { $0["id"] as? String != you }.map { item -> Object in
               let handle = (item["githubLogin"] as? String).map { "@" + $0 }
               return ["id": item["id"] ?? "", "name": handle ?? (item["name"] as? String ?? "Member")]
             }]
           default:
-            value = try await home.cloud.request("/sessions", body, token: session.token)
+            value = try await home.accountRequest("/sessions", body, owner: session)
           }
           guard home.session?.file == owner else { throw Failure.expired }
           replyHandler(["value": value], nil)
@@ -162,6 +173,66 @@ struct SharedSessions: UIViewRepresentable {
 }
 
 extension Home {
+  // A sheet can outlive a Home refresh. Only its current read grants write access.
+  func sharedCache(_ owner: Session, _ key: String, _ data: Object) throws -> Object {
+    guard session?.file == owner.file else { throw Failure.expired }
+    if data["discard"] as? Bool == true {
+      sharedWriters[key] = nil
+      return try owner.sessionCache(key, write: ["value": NSNull()])
+    }
+    guard let writer = data["writer"] as? String, UUID(uuidString: writer) != nil else { throw Failure.invalid }
+    if data["value"] != nil {
+      guard sharedWriters[key] == writer else { throw Failure.invalid }
+      return try owner.sessionCache(key, write: data)
+    }
+    let result = try owner.sessionCache(key)
+    sharedWriters[key] = writer
+    return result
+  }
+
+  func revokeShared(_ owner: Session, project: String? = nil, room: String? = nil) {
+    guard session?.file == owner.file else { return }
+    func matches(_ key: String) -> Bool {
+      guard let project else { return true }
+      if let room { return key == project + ":" + room }
+      return key.hasPrefix(project + ":")
+    }
+    sharedWriters = sharedWriters.filter { !matches($0.key) }
+    if matches(sharedPin) { sharedPin = "" }
+    do {
+      if let project, let room {
+        _ = try owner.sessionCache(project + ":" + room, write: ["value": NSNull()])
+      } else if let project {
+        try owner.clearProjectOutbox(project)
+      } else {
+        try owner.clearOutbox()
+      }
+    } catch { problem = "Could not clear shared drafts. Check storage or sign out." }
+  }
+
+  func accountRequest(_ path: String, _ body: Object? = nil, owner: Session) async throws -> Object {
+    do {
+      return try await cloud.request(path, body, token: owner.token)
+    } catch Failure.expired {
+      revokeShared(owner)
+      throw Failure.expired
+    } catch Failure.accessLost(let status) {
+      guard path == "/sessions", session?.file == owner.file,
+        let project = body?["projectId"] as? String, UUID(uuidString: project) != nil,
+        let op = body?["op"] as? String else { throw Failure.http(status) }
+      // Only list checks project membership independently of room membership.
+      // A write, receipt or worker denial says nothing about access to the room.
+      if op == "list", status == 404 {
+        revokeShared(owner, project: project)
+      } else if (op == "read" || (op == "project" && (body?["request"] as? Object)?["task"] as? String == "recover")),
+        [403, 404].contains(status), let room = body?["sessionId"] as? String {
+        revokeShared(owner, project: project, room: room)
+        _ = try? await accountRequest("/sessions", ["op": "list", "projectId": project], owner: owner)
+      }
+      throw Failure.http(status)
+    }
+  }
+
   var sharedPin: String {
     get {
       guard let session else { return "" }
@@ -184,10 +255,10 @@ extension Home {
     let pair = pin.split(separator: ":").map(String.init)
     guard let owner = session, pair.count == 2 else { return }
     do {
-      let value = try await cloud.request("/sessions", [
+      let value = try await accountRequest("/sessions", [
         "op": "project", "sessionId": pair[1], "projectId": pair[0],
         "request": ["task": "recover"]
-      ], token: owner.token)
+      ], owner: owner)
       guard owner.file == session?.file, pin == sharedPin else { return }
       let records = (value["history"] as? [Object] ?? []).compactMap { $0["record"] as? Object }
       func latest(_ kind: String) -> Object? {
@@ -202,9 +273,7 @@ extension Home {
     } catch {
       guard owner.file == session?.file, pin == sharedPin else { return }
       switch error as? Failure {
-      case .expired, .http(403), .http(404):
-        _ = try? owner.sessionCache(pin, write: ["value": NSNull()])
-        sharedPin = ""
+      case .expired, .http(403), .http(404): sharedSummary = nil
       case .http(405), .http(501): sharedSummary = nil
       case .http(400): sharedSummary = "Shared sessions"
       default: sharedSummary = "Reconnect to shared project"

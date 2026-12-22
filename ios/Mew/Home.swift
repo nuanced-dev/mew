@@ -5,6 +5,7 @@ final class Home {
   let cloud = Cloud()
   private let store = TimelineStore()
   @ObservationIgnored private var writes: [TimelineStore.Field: DispatchWorkItem] = [:]
+  @ObservationIgnored var sharedWriters: [String: String] = [:]
   var sharedSummary: String?
   var session: Session?
   // Keep the Codable snapshot as a value. In-place edits should only invalidate
@@ -90,6 +91,7 @@ final class Home {
   func logout() {
     do {
       if let session {
+        sharedWriters.removeAll()
         try session.clearOutbox()
         try store.clear(at: session.url)
         sharedPin = ""
@@ -154,12 +156,12 @@ final class Home {
       return
     }
     do {
-      let response = try await cloud.request(
+      let response = try await accountRequest(
         "/runs",
         [
           "project": item.project, "prompt": item.prompt,
           "requestId": item.requestId,
-        ], token: owner.token)
+        ], owner: owner)
       guard let id = response["id"] as? String else { throw Failure.invalid }
       _ = try Cloud.path(id)
       if !timeline.runs.contains(where: { $0.id == id }) {
@@ -177,7 +179,7 @@ final class Home {
 
   func cancel(_ id: String) async {
     guard let owner = session else { return }
-    do { _ = try await cloud.request(Cloud.path(id) + "/cancel", [:], token: owner.token) } catch {
+    do { _ = try await accountRequest(Cloud.path(id) + "/cancel", [:], owner: owner) } catch {
       if session?.file == owner.file { problem = "Cancellation unconfirmed." }
     }
   }
@@ -187,7 +189,7 @@ final class Home {
     refreshing = true
     defer { refreshing = false }
     do {
-      let response = try await cloud.request("/runs", token: owner.token)
+      let response = try await accountRequest("/runs", owner: owner)
       guard session?.file == owner.file else { return }
       guard let rows = response["runs"] as? [Object] else { throw Failure.invalid }
       let initialCount = timeline.runs.count
@@ -206,7 +208,7 @@ final class Home {
       for run in timeline.runs.reversed() where run.active {
         guard session?.file == owner.file, !Task.isCancelled else { return }
         do {
-          let data = try await cloud.request(Cloud.path(run.id), token: owner.token)
+          let data = try await accountRequest(Cloud.path(run.id), owner: owner)
           guard session?.file == owner.file,
             let i = timeline.runs.firstIndex(where: { $0.id == run.id }),
             let status = data["status"] as? String

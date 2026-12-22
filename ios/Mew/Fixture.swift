@@ -9,6 +9,7 @@
       : "https://github.com/octocat/Hello-World"
     var cancelled = false
     var offline = false
+    var sessionErrors: [String: Failure] = [:]
     var requestID: String?
     let sharedProject = UUID().uuidString.lowercased()
     private let ownedProject = UUID().uuidString.lowercased()
@@ -26,6 +27,7 @@
           let bytes = request.httpBody,
           let data = try JSONSerialization.jsonObject(with: bytes) as? Object
         else { throw Failure.invalid }
+        if let op = data["op"] as? String, let failure = sessionErrors[op] { throw failure }
         if CommandLine.arguments.contains("-sessionRetry") {
           let project = "00000000-0000-4000-8000-000000000001"
           let room = "00000000-0000-4000-8000-000000000002"
@@ -141,9 +143,61 @@
   }
 
   extension Home {
+    private func exerciseOutbox() async throws {
+      let owner = Session(token: "fixture"), other = Session(token: "fixture")
+      session = owner
+      defer {
+        sharedPin = ""
+        try? owner.clearOutbox()
+        try? other.clearOutbox()
+      }
+      func id() -> String { UUID().uuidString.lowercased() }
+      let project = id(), room = id(), writer = id()
+      let keys = [project + ":" + room, project + ":" + id(), id() + ":" + id()]
+      let write: Object = ["writer": writer, "value": ["draft": "local", "body": ["requestId": id()]]]
+      for key in keys {
+        _ = try sharedCache(owner, key, ["writer": writer])
+        _ = try sharedCache(owner, key, write)
+        _ = try other.sessionCache(key, write: write)
+      }
+      func check(_ remaining: [Bool]) throws {
+        for (index, key) in keys.enumerated() {
+          let exists = try owner.sessionCache(key)["value"] is Object
+          let isolated = try other.sessionCache(key)["value"] is Object
+          precondition(exists == remaining[index] && isolated)
+        }
+      }
+      sharedPin = keys[1]
+      for failure in [Failure.http(501), .http(404), .http(503), .http(403), .invalid] {
+        cloud.mock.sessionErrors = ["project": failure]
+        await refreshSharedProject()
+        try check([true, true, true])
+        precondition(sharedPin == keys[1])
+      }
+      cloud.mock.sessionErrors = ["read": .accessLost(404)]
+      let read: Object = ["op": "read", "projectId": project, "sessionId": room]
+      _ = try? await accountRequest("/sessions", read, owner: owner)
+      try check([false, true, true])
+      precondition(sharedPin == keys[1])
+      precondition((try? sharedCache(owner, keys[0], write)) == nil)
+      _ = try sharedCache(owner, keys[0], ["writer": id()])
+      precondition((try? sharedCache(owner, keys[0], write)) == nil)
+      _ = try owner.sessionCache(keys[0], write: write)
+      cloud.mock.sessionErrors = ["project": .accessLost(404), "list": .accessLost(404)]
+      await refreshSharedProject()
+      try check([false, false, true])
+      precondition(sharedPin.isEmpty && (try? sharedCache(owner, keys[1], write)) == nil)
+      _ = try sharedCache(owner, keys[2], write)
+      cloud.mock.sessionErrors = ["projects": .expired]
+      _ = try? await accountRequest("/sessions", ["op": "projects"], owner: owner)
+      try check([false, false, false])
+      precondition((try? sharedCache(owner, keys[2], write)) == nil)
+    }
+
     func exercise() async {
       guard cloud.fixture else { return }
       if CommandLine.arguments.contains("-sessionRetry") {
+        try! await Home().exerciseOutbox()
         UserDefaults.standard.removeObject(forKey: "fixture.sessionRetry")
       }
       var projects = Timeline()
