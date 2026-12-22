@@ -4,6 +4,8 @@ const path = require('node:path')
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8')
 const files = new Map([
   ['/', ['text/html', read('ui/index.html').replace('<script', '<script src="fixture.js"></script><script')]],
+  ['/usage.js', ['text/javascript', read('ui/usage.js')]],
+  ['/writing.js', ['text/javascript', read('ui/writing.js')]],
   ['/app.js', ['text/javascript', read('ui/app.js')]],
   ['/welcome.css', ['text/css', read('ui/welcome.css')]],
   ['/style.css', ['text/css', read('ui/style.css')]],

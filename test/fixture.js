@@ -7,6 +7,8 @@ window.mew = async (action, args) => {
   let value
   switch (action) {
     case 'pair': value = { code: 'DEMO' }; break
+    case 'openMarkdown': value = { name: 'Example.md', original: 'Example document' }; break
+    case 'localState': value = { project: 'Home', status: 'Preview' }; break
     case 'state': break;
     case 'poll': state.connected = true; break
     case 'logout': sessionStorage.clear(); return {}

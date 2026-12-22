@@ -40,3 +40,10 @@ hr {border:0;border-top:1px solid #ddd;margin:24px 0}
 #notice,#retry {font-size:13px;margin:5px}
 :root {--space-2:8px;--space-3:12px;--space-4:16px;--text-primary:#232723;--text-secondary:#676f69;--sidebar-divider:#ddd}
 .mew-welcome footer {padding:0;width:100%}
+#usage {white-space:pre-line}
+#write {width:auto}
+aside.expanded {position:absolute;inset:44px 0 0;width:100%}
+aside:has(#Writing:not([hidden])) {min-width:46%}
+#draft {height:48dvh;background:white;font:14px/1.65 ui-monospace,monospace;resize:vertical}
+.tools {display:flex;flex-wrap:wrap}
+#comments {overflow-wrap:anywhere}

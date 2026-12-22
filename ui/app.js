@@ -33,6 +33,7 @@ function element(parent, tag, text, handler) {
 }
 const aside = document.querySelector('aside')
 function pane(name) {
+  aside.classList.remove('expanded')
   aside.hidden = !name
   $('title').textContent = name
   for (const item of aside.querySelectorAll('section')) item.hidden = item.id !== name
@@ -140,7 +141,8 @@ async function start(args) {
   $('send').disabled = true
   try {
     if (mode.value === 'Local' && !args.project) {
-      const state = await call('localStart', { prompt: args.prompt, model: $('model').value.trim() })
+      lastReply = undefined
+      const state = await call('localStart', { prompt: args.prompt, model: $('model').value.trim(), writable: $('write').checked })
       localCard = card(args.prompt)
       displayLocal(state)
     } else {
@@ -163,18 +165,47 @@ document.querySelector('form').onsubmit = e => {
   const prompt = $('prompt').value.trim()
   if (!prompt) return
   if (mode.value === 'Cloud' && !project) return pane('Projects')
-  if (mode.value === 'Local' && active) return report(Error('Finish or cancel your local task first.'))
+  if (mode.value === 'Local' && active) {
+    if (!localCard) return report(Error('Finish connecting first.'))
+    call('localSteer', { prompt }).then(() => {
+      element(localCard.box, 'div', prompt).className = 'question'
+      $('prompt').value = ''
+    }).catch(report)
+    return
+  }
   start({ prompt, project: mode.value === 'Cloud' ? project : '' }).catch(report)
 }
 
+let lastReply, usage
+function renderUsage() {
+  const lines = []
+  for (const limit of usage?.limits ?? []) {
+    lines.push(limit.limitName || limit.normalModelSlug || limit.limitId || 'Account')
+    for (const value of [limit.primary, limit.secondary]) {
+      if (!value) continue
+      const resetsAt = value.resetsAt == null ? undefined : value.resetsAt * 1000
+      const stale = outdated({ observedAt: usage.observed, resetsAt }, Date.now())
+      lines.push(usageWindowLabel(value, 'Window') + ' · ' + (stale ? 'Refresh usage' :
+        remaining(value) + ' left' + (resetsAt ? ' until ' + new Date(resetsAt).toLocaleString() : '')))
+    }
+    if (!limit.primary && !limit.secondary) lines.push('No window data')
+  }
+  $('usage').textContent = lines.join('\n') || 'Usage unavailable'
+}
+setInterval(renderUsage, 15000)
+click('cancelLogin', () => local('localCancel'))
 function displayLocal(state) {
+  usage = state.usage
+  renderUsage()
+  $('send').textContent = state.steering && mode.value === 'Local' ? 'Steer' : 'Send ↑'
   active = state.active
   $('connection').textContent = state.status
   if (mode.value === 'Local') $('project').textContent = state.project
   for (const id of ['login', 'check', 'folder']) $(id).disabled = active
   if (localCard) {
     localCard.label.textContent = state.project + ' · Local · ' + state.status
-    localCard.result.textContent = state.output
+    localCard.result.textContent = state.output || state.progress
+    if (!active && state.status === 'completed') lastReply = state.output
     localCard.cancel ??= element(localCard.box, 'button', 'Cancel local task', () => local('localCancel'))
     localCard.cancel.hidden = !active
     if (!active) localCard = undefined
@@ -182,6 +213,7 @@ function displayLocal(state) {
 }
 async function local(action) { displayLocal(await call(action)) }
 mode.onchange = () => {
+  $('send').textContent = 'Send ↑'
   if (mode.value === 'Local') local('localState').catch(report)
   else $('project').textContent = project.replace('https://github.com/', '') || 'Choose project'
 }

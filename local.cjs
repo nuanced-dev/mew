@@ -1,8 +1,9 @@
 const fs = require('node:fs')
 const path = require('node:path')
+const readline = require('node:readline')
 const { spawn } = require('node:child_process')
 
-function local(root, dialog) {
+function local(root, dialog, launch = spawn) {
   const home = path.join(root, 'codex')
   const scratch = path.join(root, 'Home')
   for (const dir of [home, scratch]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -11,55 +12,156 @@ function local(root, dialog) {
     PATH: '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:' + process.env.PATH
   }
   let folder = scratch
-  let child
-  let output = ''
-  let status = 'Idle'
-  let conversation = ''
+  let child, login, ready, turn, usage
+  let output = '', status = 'Idle', progress = '', active = false
+  let sequence = 0
+  const requests = new Map()
+  const threads = new Map()
+  const changes = new Map()
+
   function stop() {
+    login?.kill()
+    login = undefined
     child?.kill()
-    child = undefined
+    child = ready = turn = usage = undefined
+    for (const request of requests.values()) request.reject(Error())
+    requests.clear()
+    threads.clear()
+    changes.clear()
     folder = scratch
-    conversation = output = ''
+    output = progress = ''
     status = 'Idle'
+    active = false
   }
-  async function invoke(action, { prompt, model } = {}) {
-    if (action === 'localCancel') {
-      child?.kill()
-      child = undefined
-      status = 'Cancelled'
-    } else if (action === 'localFolder' && !child) {
-      const choice = await dialog.showOpenDialog({ properties: ['openDirectory'] })
-      if (!choice.canceled && !child) {
-        stop()
-        folder = choice.filePaths[0]
-      }
-    } else if (['localLogin', 'localStart', 'localCheck'].includes(action) && !child) {
-      const task = action === 'localStart'
-      const check = action === 'localCheck'
-      if (task && (!prompt?.trim() || (model && !/^[\w.-]+$/.test(model)))) throw Error()
-      const args = task ? ['exec', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config',
-        '--sandbox', 'read-only', ...(model ? ['--model', model] : []), '-'] :
-        ['login', ...(check ? ['status'] : [])]
-      output = ''
-      status = task ? 'Running' : check ? 'Checking' : 'Finish ChatGPT login in your browser'
-      const proc = child = spawn('codex', ['-c', 'cli_auth_credentials_store="keyring"', ...args],
-        { env, cwd: task ? folder : scratch, stdio: ['pipe', 'pipe', 'ignore'] })
-      proc.stdin.on('error', () => {})
-      proc.stdin.end(task ? conversation + '\nUser: ' + prompt : '')
-      proc.stdout.setEncoding('utf8').on('data', data => {
-        if (proc === child && task) output += data
-      })
-      proc.on('error', () => {
-        if (proc === child) { child = undefined; status = 'Install Codex CLI to continue' }
-      })
-      proc.on('close', code => {
-        if (proc !== child) return
-        child = undefined
-        status = code ? 'Codex failed. Check login and model.' : task ? 'Completed' : 'Connected'
-        if (task && !code) conversation = (conversation + '\nUser: ' + prompt + '\nAssistant: ' + output).slice(-24000)
-      })
+  function send(value) {
+    child.stdin.write(JSON.stringify(value) + '\n')
+  }
+  function rpc(method, params) {
+    const id = ++sequence
+    return new Promise((resolve, reject) => {
+      requests.set(id, { resolve, reject })
+      send({ id, method, params })
+    })
+  }
+  async function receive(proc, { id, method, params: p, error, result }) {
+    if (proc !== child) return
+    if (!method) {
+      const waiting = requests.get(id)
+      requests.delete(id)
+      if (error) waiting?.reject(Error())
+      else waiting?.resolve(result)
+      return
     }
-    return { project: path.basename(folder), output, status, active: !!child }
+    if (id !== undefined) {
+      const command = method === 'item/commandExecution/requestApproval'
+      if (!command && method !== 'item/fileChange/requestApproval') {
+        send({ id, error: { code: -32601, message: 'Unsupported request' } })
+        return
+      }
+      const detail = command ? [p.cwd, p.command, p.reason, p.additionalPermissions &&
+        JSON.stringify(p.additionalPermissions)].filter(Boolean).join('\n') :
+        [p.reason, p.grantRoot, changes.get(p.itemId)].filter(Boolean).join('\n')
+      let decision = 'decline'
+      if (detail && active && !p.grantRoot && (!command || p.command)) {
+        const response = await dialog.showMessageBox({
+          type: 'question', message: command ? 'Allow this command?' : 'Allow this file change?',
+          detail, buttons: ['Decline', 'Allow once'], defaultId: 0, cancelId: 0
+        })
+        if (response.response === 1 && active) decision = 'accept'
+      }
+      if (proc === child) send({ id, result: { decision } })
+      return
+    }
+    if (method === 'item/started' && p.item.type === 'fileChange')
+      changes.set(p.item.id, JSON.stringify(p.item.changes, null, 2))
+    if (method === 'item/started' && p.item.type === 'commandExecution') progress = p.item.command
+    if (method === 'item/agentMessage/delta') output += p.delta
+    if (method === 'item/completed' && p.item.type === 'agentMessage') output = p.item.text
+    if (method === 'turn/completed') {
+      status = p.turn.status
+      active = false
+      progress = ''
+      changes.clear()
+      turn = undefined
+    }
+  }
+  async function connect() {
+    if (ready) return ready
+    const proc = child = launch('codex', ['-c', 'cli_auth_credentials_store="keyring"', 'app-server'],
+      { env, cwd: scratch, stdio: ['pipe', 'pipe', 'ignore'] })
+    function disconnected() {
+      if (child !== proc) return
+      stop()
+      status = 'Codex disconnected. Check CLI installation and login.'
+    }
+    proc.on('error', disconnected).on('close', disconnected)
+    proc.stdin.on('error', disconnected)
+    readline.createInterface({ input: proc.stdout }).on('line', line => {
+      try { receive(proc, JSON.parse(line)).catch(disconnected) } catch { disconnected() }
+    })
+    ready = rpc('initialize', { clientInfo: { name: 'mew', version: '0.1.0' } })
+      .then(() => send({ method: 'initialized' }))
+    return ready
+  }
+
+  async function invoke(action, { prompt, model, writable } = {}) {
+    if (action === 'localCancel') {
+      if (turn) await rpc('turn/interrupt', turn)
+      else if (active) stop()
+    } else if (action === 'localFolder' && !active) {
+      const choice = await dialog.showOpenDialog({ properties: ['openDirectory'] })
+      if (!choice.canceled && !active) folder = choice.filePaths[0]
+    } else if (action === 'localLogin' && !active) {
+      const selected = folder
+      stop()
+      folder = selected
+      active = true
+      status = 'Finish ChatGPT login in your browser'
+      const proc = login = launch('codex', ['-c', 'cli_auth_credentials_store="keyring"', 'login'],
+        { cwd: scratch, env, stdio: 'ignore' })
+      function finish(code) {
+        if (proc !== login) return
+        active = false
+        login = undefined
+        status = code === 0 ? 'Connected' : 'Check Codex installation and login'
+      }
+      proc.on('error', () => finish(1)).on('close', finish)
+    } else if (action === 'localCheck' && !active) {
+      usage = undefined
+      await connect()
+      const { account } = await rpc('account/read', { refreshToken: false })
+      status = account ? 'Connected' : 'Connect ChatGPT'
+      if (account) {
+        const data = await rpc('account/rateLimits/read', {})
+        usage = { observed: Date.now(), limits: Object.values(data.rateLimitsByLimitId ?? { default: data.rateLimits }) }
+      }
+    } else if (action === 'localSteer') {
+      if (!turn) throw Error()
+      await rpc('turn/steer', { threadId: turn.threadId, expectedTurnId: turn.turnId,
+        input: [{ type: 'text', text: prompt }] })
+    } else if (action === 'localStart') {
+      if (active || !prompt?.trim() || (model && !/^[\w.-]+$/.test(model))) throw Error()
+      active = true
+      output = ''
+      status = 'Running'
+      try {
+        await connect()
+        const sandbox = writable && folder !== scratch ? 'workspace-write' : 'read-only'
+        const key = JSON.stringify([folder, model, sandbox])
+        if (!threads.has(key)) {
+          const { thread } = await rpc('thread/start', { cwd: folder, model: model || null,
+            sandbox, approvalPolicy: 'on-request', ephemeral: true })
+          threads.set(key, thread.id)
+        }
+        const threadId = threads.get(key)
+        const started = await rpc('turn/start', { threadId, input: [{ type: 'text', text: prompt }] })
+        if (active) turn = { threadId, turnId: started.turn.id }
+      } catch {
+        active = false
+        status = 'Could not start Codex. Check login and model.'
+      }
+    }
+    return { project: path.basename(folder), output, progress, status, active, usage, steering: !!turn }
   }
   return { invoke, stop }
 }

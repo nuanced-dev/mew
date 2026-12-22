@@ -29,6 +29,7 @@ else app.whenReady().then(() => {
     }
   }
   let api
+  const edit = require('./writing.cjs').writing(dialog)
   const agent = local(root, dialog)
   const win = new BrowserWindow({
     width: 1080, height: 760, minWidth: 680, minHeight: 500,
@@ -43,7 +44,9 @@ else app.whenReady().then(() => {
     if (event.senderFrame !== win.webContents.mainFrame) return { error: true }
     try {
       api ??= cloud(store, url => shell.openExternal(url))
-      if (action === 'logout') agent.stop()
+      if (action === 'logout') { agent.stop(); await edit('clear') }
+      if (action.endsWith('Markdown') && (await api('state')).connected)
+        return { value: await edit(action, args) }
       if (action.startsWith('local') && (await api('state')).connected)
         return { value: await agent.invoke(action, args) }
       return { value: await api(action, args) }

@@ -21,7 +21,7 @@
 <div id="workspace" hidden>
   <main>
     <nav><button data-pane="Projects">Projects</button><button data-pane="Recent">Recent</button>
-      <button data-pane="Settings" aria-label="Settings">⚙</button></nav>
+      <button data-pane="Writing">Writing</button><button data-pane="Settings" aria-label="Settings">⚙</button></nav>
     <div id="feed">
       <section id="empty"><div class="mark">✳</div><h1>What shall we work on?</h1></section>
       <section id="messages"></section>
@@ -48,19 +48,35 @@
       <div id="repos"></div>
       <hr>
       <button id="folder">Choose local folder…</button>
-      <p>Use a trusted folder. Codex runs read-only.</p>
+      <p>Choose a trusted folder. Enable editing in Settings.</p>
     </section>
     <section id="Recent"><button id="refresh">Reconnect</button><div id="runs"></div></section>
+    <section id="Writing">
+      <button id="openFile">Open Markdown…</button>
+      <strong id="filename"></strong>
+      <textarea id="draft" aria-label="Markdown"></textarea>
+      <div id="saved"></div>
+      <div class="tools"><button id="save">Save</button><button id="expand">Resize</button>
+      <button id="discuss">Discuss</button><button id="suggest">Suggest</button>
+      <button id="replace">Review last local reply</button></div>
+      <input id="note" placeholder="Note on selection">
+      <button id="comment">Comment</button><div id="comments"></div>
+    </section>
     <section id="Settings">
       <p>Local subscription</p>
       <button id="login">Connect ChatGPT</button><button id="check">Check connection</button>
       <p id="connection"></p>
       <label>Local model<input id="model" placeholder="Codex default"></label>
-      <p>Usage data unavailable</p>
+      <label><input type="checkbox" id="write"> Allow workspace edits</label>
+      <p>Codex can edit the selected folder. Requests for additional access require approval.</p>
+      <button id="cancelLogin">Cancel local operation</button>
+      <p id="usage">Check connection to refresh usage.</p>
       <hr><button id="out">Sign out of Nuanced</button>
     </section>
   </aside>
 </div>
+<script src="usage.js"></script>
 <script src="app.js"></script>
+<script src="writing.js"></script>
 </body>
 </html>
