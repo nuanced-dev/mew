@@ -100,6 +100,36 @@ const editor = () => page.locator('#fileEditor')
 const accept = () => editor().getByRole('button', {name:/^Accept( edit)?$/}).first()
 const commentInput = () => page.getByLabel('Comment on this passage')
 const replyInput = () => page.getByLabel('Reply in thread: Suggested revision',{exact:true})
+async function checkComposerRecovery() {
+  const field = page.locator('#homeView .composer-textarea')
+  const retry = page.getByRole('button',{name:'Retry draft save',exact:true})
+  const text = 'Keep this draft in Home.'
+  await host.call('failStorage',true)
+  await field.fill(text)
+  await retry.waitFor()
+  assert.equal(await retry.getAttribute('aria-describedby'),'notice')
+  assert(await retry.evaluate(button => {
+    const box = button.getBoundingClientRect()
+    return box.height >= 30 && box.bottom <= innerHeight - 12 && getComputedStyle(button).borderTopStyle === 'solid'
+  }))
+  await field.evaluate(node => node.setSelectionRange(2,10,'backward'))
+  await retry.click()
+  await page.waitForFunction(() => !$('retryDraft').ariaDisabled)
+  assert(await field.evaluate(node => node === document.activeElement))
+  for (let i = 0; i < 16 && !await retry.evaluate(node => node === document.activeElement); i++)
+    await page.keyboard.press('Tab')
+  assert(await retry.evaluate(node => node === document.activeElement && node.matches(':focus-visible')))
+  await capture('composer-storage-failed')
+  await host.call('failStorage',false)
+  await page.keyboard.press('Enter')
+  await retry.waitFor({state:'hidden'})
+  assert.deepEqual(await field.evaluate(node =>
+    [node === document.activeElement,node.value,node.selectionStart,node.selectionEnd,node.selectionDirection]),
+    [true,text,2,10,'backward'])
+  assert.deepEqual((await host.call('composerDrafts')).value.map(row => row.slice(1,3)),[[text,null]])
+  await field.fill('')
+  await page.waitForFunction(() => !workspaceHost.unsaved())
+}
 async function retryDraft(input, text, count, keyboard) {
   await host.call('failStorage',true)
   await input.fill(text)
@@ -270,6 +300,7 @@ async function run() {
   await checkTranscriptGrowth()
   const fileKey = await page.evaluate(() => file.key)
   await checkReadingPreferences()
+  await checkComposerRecovery()
   assert.equal(await page.evaluate(() => file.key),fileKey)
   await select(phrase,5)
   await page.click('#suggest')
@@ -370,7 +401,7 @@ async function run() {
   assert.deepEqual(errors,[])
   console.log(JSON.stringify({ revision:require(path.join(app,'package.json')).revision,
     hosts:hosts.size, browsers:browsers.size, isolatedStorage:true, restored:['comment','suggestion reply'],
-    storageFailureRecovered:true, explicitRetries:['pointer','keyboard'],
+    storageFailureRecovered:true, composerRetryFocus:true, explicitRetries:['pointer','keyboard'],
     staleAcceptBlocked:true, keyboardReject:true, distinctCommentTargets:true, forcedColorMarkers:true, crlfPreserved:true,
     transcriptGrowth:true, reducedMotion:true, readingSizes:[12,13,17],
     exactOccurrence:6, total:11, signOutCleared:true, errors }))

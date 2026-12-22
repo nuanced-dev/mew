@@ -33,8 +33,10 @@
   <main class="home-slot">
     <div id="homeView" class="project-home"></div>
     <footer>
-      <div id="notice" role="status"></div>
-      <button id="retryDraft" hidden>Retry draft save</button>
+      <div class="draft-recovery">
+        <div id="notice" role="status"></div>
+        <button id="retryDraft" class="secondary" aria-describedby="notice" hidden>Retry draft save</button>
+      </div>
       <div id="retry" hidden><span id="pendingLabel">Unconfirmed cloud request</span> <button id="again">Retry same request</button><button id="forget">Dismiss</button></div>
     </footer>
   </main>

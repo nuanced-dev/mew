@@ -5,15 +5,17 @@ function composerStorage(owner, publish) {
   let waiting = 0,
     returning
   const lastTarget = new Map()
-  const storageMessage = 'The message draft is still on screen. Retry storage or copy it before closing.'
+  const retry = $('retryDraft')
+  const storageMessage = 'Draft not saved. Retry or copy it before closing.'
   function storageFailed() {
     failedSave = true
-    $('retryDraft').hidden = false
+    retry.hidden = false
     report(Error(storageMessage))
   }
   function stored() {
+    if (failedSave && document.activeElement === retry) workspaceHost.focus()
     failedSave = false
-    $('retryDraft').hidden = true
+    retry.hidden = true
     if ($('notice').textContent === storageMessage) $('notice').textContent = ''
   }
   async function leave() {
@@ -86,7 +88,17 @@ function composerStorage(owner, publish) {
       records.set(key, entry)
       lastTarget.set(key, entry[2])
     }
-    $('retryDraft').onclick = () => leave().catch(report)
+    // A pointer retry can keep the draft selection in place. Keyboard users
+    // return to it only if they are still on Retry when storage recovers.
+    retry.onmousedown = event => {
+      if (event.button === 0 && $('homeView').contains(document.activeElement)) event.preventDefault()
+    }
+    retry.onclick = async () => {
+      if (retry.ariaDisabled === 'true') return
+      retry.ariaDisabled = 'true'
+      try { await leave() } catch (error) { report(error) }
+      finally { retry.ariaDisabled = null }
+    }
   }
   function retain(request) {
     returning = request

@@ -152,6 +152,9 @@ aside:has(#Writing:not([hidden])) {background:var(--surface-app)}
 }
 #workspace .home-slot>footer{margin:0 auto;width:min(720px,94%);overflow-wrap:anywhere;font-size:13px}
 #workspace .home-slot>footer:has(#notice:empty):has(#retryDraft[hidden]):has(#retry[hidden]){display:none}
+#workspace .home-slot>footer:has(#retryDraft:not([hidden])){
+ width:min(720px,100% - 40px);padding-bottom:calc(12px + env(safe-area-inset-bottom))
+}
 #notice:not(:empty),#retry:not([hidden]){padding:6px 10px}
 #notice[data-tone=error]{color:var(--docs-error)}
 #workspace .home-slot>footer:has(#retry:not([hidden])){max-height:30%;overflow:auto}
@@ -233,9 +236,9 @@ aside:has(#Writing:not([hidden])) {background:var(--surface-app)}
 #workspace .tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 #workspace aside :is(input:not([type=checkbox]),select,textarea):not(:where(#fileEditor *)){background:var(--panel);border-radius:8px;
  border:1px solid var(--line);padding:7px 10px;color:var(--strong);line-height:1.4;font-size:13px}
-#workspace aside :is(.secondary,#Settings button,#newJob,#dismissJob){color:var(--strong);background:var(--bg);
+#workspace :is(aside,footer) :is(.secondary,#Settings button,#newJob,#dismissJob){color:var(--strong);background:var(--bg);
  padding:6px 10px;font-size:12px;line-height:16px;min-height:30px;border:1px solid var(--line);border-radius:8px}
-#workspace aside :is(.secondary,#Settings button,#newJob,#dismissJob):enabled:hover{background:var(--surface-interactive-hover)}
+#workspace :is(aside,footer) :is(.secondary,#Settings button,#newJob,#dismissJob):enabled:hover{background:var(--surface-interactive-hover)}
 #workspace.full-settings>.home-slot,#workspace.full-document>.home-slot{display:none}
 #workspace.full-settings aside,#workspace.full-document aside{flex:1;position:relative;inset:auto}
 #workspace.full-settings #paneHeader,#workspace.full-document .beside-toolbar{padding-left:var(--mew-left,84px)}
@@ -310,10 +313,16 @@ aside:has(#Writing:not([hidden])) {background:var(--surface-app)}
 /* Reserve no space for successful background checkpoints. Keep failures in
    the layout so neither the text nor the action covers the editor. */
 #workspace .review-recovery:has(#retryReview[hidden]){display:none}
-#workspace .review-recovery{display:flex;gap:10px;align-items:center;padding:6px 12px;
- background:color-mix(in srgb,var(--warn) 8%,var(--bg));border-bottom:1px solid var(--line)}
-#workspace #checkpoint{margin:0;flex:1;color:var(--text);font-size:12px;line-height:1.4}
-#workspace #retryReview{flex:none;white-space:nowrap}
+#workspace .review-recovery,#workspace .draft-recovery:has(#retryDraft:not([hidden])){
+ display:flex;gap:10px;align-items:center;padding:6px 12px;background:color-mix(in srgb,var(--warn) 8%,var(--bg))
+}
+#workspace .review-recovery{border-bottom:1px solid var(--line)}
+#workspace .draft-recovery{flex-wrap:wrap;border-radius:10px}
+#workspace #checkpoint,#workspace .draft-recovery:has(#retryDraft:not([hidden])) #notice{
+ margin:0;padding:0;flex:1;color:var(--text);font-size:12px;line-height:1.4
+}
+#workspace .draft-recovery #notice{min-width:min(100%,104px);text-wrap:pretty}
+#workspace :is(#retryDraft,#retryReview){flex:none;white-space:nowrap;margin-left:auto}
 #workspace #conflict{background:color-mix(in srgb,var(--warn) 8%,var(--bg));padding:0 16px 0;font-size:12px}
 #workspace #conflict summary{min-height:40px;line-height:40px;list-style-position:inside;font-weight:500}
 #comparison pre,#disk{margin:3px 0 8px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;padding:5px 10px;background:var(--panel)}

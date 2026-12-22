@@ -41,6 +41,52 @@ test('a late cloud draft restore is still addressed to the original project', as
   assert.equal(saved[3].restore, 'unconfirmed')
 })
 
+test('draft retries stay with the original recipient and respect a later focus change', async () => {
+  const retry = { hidden:true }, input = {}, notice = {}
+  const document = { activeElement:input }
+  const writes = []
+  const destination = 'https://github.com/example/first'
+  let retryWrite = Promise.withResolvers()
+  const context = {
+    crypto:{ randomUUID }, document,
+    $:id => ({retryDraft:retry,notice})[id],
+    report:error => { notice.textContent = error.message },
+    workspaceHost:{ focus:() => { document.activeElement = input } },
+    call:async (name, args) => {
+      if (name === 'composerDrafts') return []
+      if (name === 'saveComposerDraft') throw Error('Storage unavailable')
+      assert.equal(name,'saveComposerDrafts')
+      writes.push(args.entries[0])
+      return retryWrite.promise
+    }
+  }
+  vm.runInNewContext(fs.readFileSync(require.resolve('../shared/drafts.js'),'utf8'),context)
+  const drafts = context.composerStorage(() => destination, () => {})
+  await drafts.load()
+  for (const move of [false,true]) {
+    const text = move ? 'Another edit' : 'First draft'
+    drafts.store.write('first',{text})
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(retry.hidden,false)
+    assert.match(notice.textContent,/not saved/)
+    document.activeElement = retry
+    const pending = retry.onclick()
+    await retry.onclick()
+    assert.equal(retry.ariaDisabled,'true')
+    const other = {}
+    if (move) document.activeElement = other
+    retryWrite.resolve()
+    await pending
+    assert.equal(document.activeElement,move ? other : input)
+    assert.equal(retry.hidden,true)
+    assert.equal(notice.textContent,'')
+    assert.equal(drafts.unsaved(),false)
+    assert.deepEqual(Array.from(writes.at(-1)).slice(0,3),['first',text,destination])
+    retryWrite = Promise.withResolvers()
+  }
+  assert.equal(writes.length,2)
+})
+
 test('review availability and final validation require the original occurrence, replacement and live file', () => {
   const source = '🍎\nReview\nReview'
   const from = source.lastIndexOf('Review')
