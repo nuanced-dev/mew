@@ -15,7 +15,7 @@ async function migration(app) {
     encryptString: text => Buffer.from('fixture:' + text),
     decryptString: bytes => { assert(bytes.toString().startsWith('fixture:')); return bytes.toString().slice(8) } }
   async function boot() {
-    let invoke, startup
+    let invoke, startup, loaded
     const frame = {}
     const electron = {
       app: { isPackaged: true, setName: name => assert.equal(name, 'Mew'),
@@ -29,7 +29,11 @@ async function migration(app) {
         webContents = { send() {}, mainFrame: frame, setWindowOpenHandler() {}, on() {},
           session: { setPermissionRequestHandler() {} } }
         isDestroyed() { return false }
-        loadFile() {}
+        constructor({ webPreferences }) {
+          assert.equal(webPreferences.preload, path.join(app, 'preload.cjs'))
+          assert(webPreferences.sandbox && webPreferences.contextIsolation && webPreferences.nodeIntegration === false)
+        }
+        loadFile(file) { loaded = file }
       }
     }
     const entry = path.join(app, 'main.cjs')
@@ -39,6 +43,7 @@ async function migration(app) {
       process, __dirname: app, setInterval() {}, clearInterval() {}
     })
     await startup
+    assert.equal(loaded, 'ui/index.html')
     return async (action, args = {}) => structuredClone((await invoke({ senderFrame: frame }, action, args)).value)
   }
   try {

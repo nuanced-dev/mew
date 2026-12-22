@@ -55,3 +55,15 @@ Each stable `vX.Y.Z` release includes `Mew-mac-arm64.dmg`, `Mew-mac-arm64.zip` c
 | sha256 | Lowercase hexadecimal digest of the finished ZIP |
 
 Mew selects the highest stable release, verifies the archive locally and passes it to the native Mac updater for signature verification. The manifest cannot redirect the app to another repository.
+
+### Verify the standalone renderer without signing
+
+The public build defaults to `MEW_RENDERER=standalone`. Other values fail. CI selects standalone explicitly. Review changes to the UI inventory in `tools/standalone.cjs` alongside renderer changes. From a clean checkout on Node 24, use an empty resources directory to reproduce the app payload without installing dependencies or running Electron.
+
+```sh
+resources=$(mktemp -d)
+MEW_RENDERER=standalone node tools/standalone.cjs "$resources" "$(git rev-parse HEAD)" 0.1.1
+node --test test/standalone.test.cjs
+```
+
+The digest covers the revision marker, icon and app files including the versioned package metadata. It excludes Electron, the outer bundle and signatures. The package test verifies against committed bytes before executing the disposable migration check. A standalone result only qualifies that renderer.

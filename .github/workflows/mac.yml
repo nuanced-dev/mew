@@ -13,6 +13,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 15
     env:
+      MEW_RENDERER: standalone
       MEW_RELEASE_VERSION: 0.1.1
     steps:
       - uses: actions/checkout@v4

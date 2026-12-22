@@ -1,6 +1,5 @@
 const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
-const fs = require('node:fs')
 const path = require('node:path')
 
 const bundle = path.resolve(process.argv[2] || 'out/Mew-darwin-arm64/Mew.app')
@@ -16,17 +15,8 @@ for (const [key, value] of Object.entries({
   CFBundleIdentifier: 'dev.nuanced.mew', CFBundleIconFile: 'Mew.icns',
   CFBundleVersion: version, CFBundleShortVersionString: version
 })) assert.equal(run('plutil', '-extract', key, 'raw', '-o', '-', path.join(contents, 'Info.plist')), value)
-assert.equal(require(path.join(app, 'package.json')).version, version)
-assert.equal(fs.readFileSync(path.join(resources, 'REVISION'), 'utf8').trim(), run('git', 'rev-parse', 'HEAD'))
-assert.deepEqual(fs.readFileSync(path.join(resources, 'Mew.icns')), fs.readFileSync('assets/Mew.icns'))
-assert(!fs.existsSync(path.join(resources, 'default_app.asar')))
-for (const name of ['main', 'cloud', 'local', 'home', 'priorities', 'automations', 'schedule', 'worktrees',
-  'release', 'updater', 'preload', 'writing']) {
-  const file = name + '.cjs'
-  assert.deepEqual(fs.readFileSync(path.join(app, file)), fs.readFileSync(file))
-}
-for (const file of fs.readdirSync('ui'))
-  assert.deepEqual(fs.readFileSync(path.join(app, 'ui', file)), fs.readFileSync(path.join('ui', file)))
+const { standalone } = require('../tools/standalone.cjs')
+console.log(standalone(resources, run('git', 'rev-parse', 'HEAD'), version, process.env.MEW_RENDERER ?? 'standalone'))
 
 require('./profile.cjs').migration(app).then(() => {
   console.log('Verified arm64 package, version, modules and synthetic session continuity', version)

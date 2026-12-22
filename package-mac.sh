@@ -22,14 +22,7 @@ ditto "$dist/Electron.app" "$stage/Mew.app"
 contents="$stage/Mew.app/Contents"
 resources="$contents/Resources"
 rm -f "$resources/default_app.asar" "$resources/electron.icns"
-git show "$revision:assets/Mew.icns" > "$resources/Mew.icns"
-mkdir "$resources/app"
-git archive "$revision" package.json main.cjs local.cjs home.cjs priorities.cjs worktrees.cjs automations.cjs schedule.cjs writing.cjs preload.cjs cloud.cjs release.cjs updater.cjs ui LICENSE | tar -x -C "$resources/app"
-node -e 'const fs = require("node:fs")
-const [file, version] = process.argv.slice(1)
-const pkg = JSON.parse(fs.readFileSync(file))
-fs.writeFileSync(file, JSON.stringify({ ...pkg, version }, null, 2) + "\n")' "$resources/app/package.json" "$version"
-printf '%s\n' "$revision" > "$resources/REVISION"
+node tools/standalone.cjs "$resources" "$revision" "$version"
 cp "$dist"/LICENSE* "$resources/"
 mv "$contents/MacOS/Electron" "$contents/MacOS/Mew"
 for key in CFBundleName CFBundleDisplayName CFBundleExecutable; do
