@@ -17,6 +17,10 @@
     <p>Start a conversation in Home. Add a project when you want to work with its files.</p>
     <div class="line">Nuanced account <span id="account">Signed out</span></div>
     <div class="line">ChatGPT <span>Optional for local work</span></div>
+    <div id="connectStep" hidden>
+      <button id="connectNow">Connect ChatGPT</button>
+      <button id="ready" class="primary">Open Home</button>
+    </div>
     <footer><button id="sign" class="primary">Sign in to Nuanced</button>
     <p id="hint" role="status">Continue in your browser to approve this device.</p>
   </footer></section>
@@ -24,7 +28,7 @@
 <div id="workspace" hidden>
   <main>
     <nav><button data-pane="Projects">Projects</button><button data-pane="Recent">Recent</button>
-      <button data-pane="Writing">Writing</button><button data-pane="Settings" aria-label="Settings">⚙</button></nav>
+      <button data-pane="Automations">Automations</button><button data-pane="Writing">Writing</button><button data-pane="Settings" aria-label="Settings">⚙</button></nav>
     <div id="feed">
       <section id="empty"><img class="mark" src="mark.png" alt=""><h1>What shall we work on?</h1></section>
       <section id="messages"></section>
@@ -50,36 +54,77 @@
       <button id="add">Use for cloud runs</button>
       <div id="repos"></div>
       <hr>
-      <button id="folder">Choose local folder…</button>
+      <button id="folder">Add local folder…</button><div id="localProjects"></div>
       <p>Choose a trusted folder. Enable editing in Settings.</p>
     </section>
-    <section id="Recent"><button id="refresh">Reconnect</button><div id="runs"></div></section>
+    <section id="Recent"><label>Search loaded runs<input type="search" id="runSearch" placeholder="Project, prompt, status or reply"></label><small id="matches" role="status"></small><button id="refresh">Reconnect</button><div id="runs"></div></section>
+    <section id="Automations">
+      <p>Ask local Home to schedule work or save a task here. Each run uses a new read-only checkout while Mew is open.</p>
+      <button id="newJob">New automation</button>
+      <div id="jobEditor" hidden>
+        <label>Name<input id="jobName"></label>
+        <label>Project<select id="jobProject"></select></label>
+        <textarea id="jobPrompt" placeholder="What should Home check?"></textarea>
+        <label>Schedule<select id="frequency"><option value="manual">On request</option><option value="interval">Interval</option><option value="daily">Selected days</option></select></label>
+        <label id="interval" hidden>Minutes<input id="minutes" type="number" min="15" max="10080" value="60"></label>
+        <div id="daily" hidden><input id="time" type="time" value="09:00"><div id="days"></div></div>
+        <label>Model<input id="jobModel" list="catalog" placeholder="Automation default"></label>
+        <button class="primary" id="saveJob">Save automation</button>
+        <button id="dismissJob">Cancel</button>
+      </div>
+      <div id="jobs"></div>
+    </section>
     <section id="Writing">
+      <button id="newFile">New Markdown…</button>
       <button id="openFile">Open Markdown…</button>
       <strong id="filename"></strong>
-      <textarea id="draft" aria-label="Markdown"></textarea>
+      <div class="tools">
+        <button id="undo">Undo</button><button id="redo">Redo</button>
+        <button id="preview">Preview</button><button id="history">History</button>
+      </div>
+      <div id="versions" hidden></div>
+      <div id="reading" hidden></div>
+      <textarea id="draft" disabled aria-label="Markdown"></textarea>
       <div id="saved"></div>
       <div class="tools"><button id="save">Save</button><button id="expand">Resize</button>
       <button id="discuss">Discuss</button><button id="suggest">Suggest</button>
-      <button id="replace">Review last local reply</button></div>
+      </div>
+      <section id="suggestion" hidden>
+        <del id="before"></del><ins id="after"></ins>
+        <div class="tools"><button id="replace">Accept edit</button><button id="reject">Reject</button></div>
+      </section>
       <input id="note" placeholder="Note on selection">
       <button id="comment">Comment</button><div id="comments"></div>
     </section>
     <section id="Settings">
-      <p>Local subscription</p>
+      <h3>Connections</h3>
       <button id="login">Connect ChatGPT</button><button id="check">Check connection</button>
       <p id="connection"></p>
-      <label>Local model<input id="model" placeholder="Codex default"></label>
+      <button id="cancelLogin" hidden>Cancel connection</button>
+      <details id="quotas"><summary>Usage</summary>
+        <p id="usage">Check connection to refresh usage.</p>
+        <button id="refreshUsage">Refresh usage</button>
+      </details>
+      <h3>Models</h3>
+      <datalist id="catalog"></datalist>
+      <label>Local model<input id="model" list="catalog" placeholder="Codex default"></label>
+      <label>Default automation model<input id="automationModel" list="catalog" placeholder="Codex default"></label>
+      <label>Home task model<input id="childModel" list="catalog" placeholder="Codex default"></label>
+      <h3>Preferences</h3>
+      <label>Text size<select id="textSize"><option>Default</option><option>Compact</option><option>Large</option></select></label>
+      <details><summary>Permissions</summary>
+      <label>Command approvals<select id="approval"><option value="on-request">On request</option><option value="untrusted">Untrusted commands</option></select></label>
       <label><input type="checkbox" id="write"> Allow workspace edits</label>
       <p>Codex can edit the selected folder. Requests for additional access require approval.</p>
-      <button id="cancelLogin">Cancel local operation</button>
-      <p id="usage">Check connection to refresh usage.</p>
+      </details>
       <hr><button id="out">Sign out of Nuanced</button>
     </section>
   </aside>
 </div>
 <script src="usage.js"></script>
 <script src="app.js"></script>
+<script src="home.js"></script>
+<script src="passages.js"></script>
 <script src="writing.js"></script>
 </body>
 </html>

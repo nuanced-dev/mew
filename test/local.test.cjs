@@ -17,11 +17,11 @@ test('Markdown saves only the selected file and detects stale drafts', async t =
   const file = path.join(fixture(t), 'test.md')
   fs.writeFileSync(file, 'Hello World')
   const edit = writing({ showOpenDialog: async () => ({ filePaths: [file] }) })
-  const { original } = await edit('openMarkdown')
-  await edit('saveMarkdown', { original, content: 'Hi' })
+  const { id, original } = await edit('openMarkdown')
+  await edit('saveMarkdown', { id, original, content: 'Hi' })
   assert.equal(fs.readFileSync(file, 'utf8'), 'Hi')
   fs.writeFileSync(file, 'Other draft')
-  await assert.rejects(edit('saveMarkdown', { original: 'Hi', content: 'Again' }))
+  await assert.rejects(edit('saveMarkdown', { id, original: 'Hi', content: 'Again' }))
   assert.equal(fs.readFileSync(file, 'utf8'), 'Other draft')
 })
 
@@ -57,4 +57,53 @@ test('Codex transport routes explicit one-time approval, steer and interrupt', a
   await agent.invoke('localCancel')
   assert.equal(messages.at(-1).method, 'turn/interrupt')
   agent.stop()
+})
+
+test('Codex Home tools round trip and resume the saved thread across processes', async t => {
+  const root = fixture(t)
+  const messages = []
+  const sessions = {}
+  function open() {
+    const proc = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), kill() {} })
+    const reply = data => proc.stdout.write(JSON.stringify(data) + '\n')
+    proc.stdin.on('data', data => {
+      const message = JSON.parse(data)
+      messages.push(message)
+      if (message.method && message.id) reply({ id: message.id, result: { thread: { id: 'saved' }, turn: { id: 'turn' } } })
+    })
+    const client = local(root, {}, () => proc, { sessions, persist() {},
+      tools: [{ name: 'list_projects', type: 'function' }],
+      tool: async name => { assert.equal(name, 'list_projects'); return ['Orchard'] }
+    })
+    return { client, proc, reply }
+  }
+  const first = open()
+  await first.client.invoke('localStart', { prompt: 'My projects' })
+  assert.equal(messages.find(m => m.method === 'thread/start').params.dynamicTools[0].name, 'list_projects')
+  const response = once(first.proc.stdin, 'data')
+  first.reply({ id: 101, method: 'item/tool/call', params: { tool: 'list_projects', arguments: {} } })
+  await response
+  assert.equal(messages.at(-1).result.success, true)
+  assert.match(messages.at(-1).result.contentItems[0].text, /Orchard/)
+  first.client.stop()
+  const second = open()
+  await second.client.invoke('localStart', { prompt: 'Continue' })
+  assert.equal(messages.find(m => m.method === 'thread/resume').params.threadId, 'saved')
+  second.client.stop()
+})
+
+test('New Markdown refuses replacement and oversized saves, and respects sign-out', async t => {
+  const filePath = path.join(fixture(t), 'Draft.md')
+  let choose = () => ({ filePath })
+  const edit = writing({ showSaveDialog: () => choose() })
+  const { id, original } = await edit('newMarkdown')
+  await edit('saveMarkdown', { id, original, content: 'Keep' })
+  await assert.rejects(edit('newMarkdown'))
+  await assert.rejects(edit('saveMarkdown', { id, original: 'Keep', content: 'é'.repeat(1000001) }))
+  assert.equal(fs.readFileSync(filePath, 'utf8'), 'Keep')
+  choose = () => ({ filePath: filePath + '.md' })
+  const pending = edit('newMarkdown')
+  await edit('clear')
+  assert.equal(await pending, undefined)
+  assert.equal(fs.existsSync(filePath + '.md'), false)
 })

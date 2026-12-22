@@ -1,0 +1,31 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const { disposable } = require('./disposable.cjs')
+
+test('Home approves managed work, tracks concurrent projects and recovers interrupted runs', async t => {
+  const app = disposable()
+  t.after(app.close)
+  const { selected } = await app.invoke('homeAdd')
+  await app.invoke('homeStart', { id: 'home', prompt: 'Inspect the orchard' })
+  app.approval = 0
+  const task = { project: selected, prompt: 'Read README' }
+  await assert.rejects(app.tool('dispatch_local', task))
+  app.approval = 1
+  const run = await app.tool('dispatch_local', task)
+  assert.equal((await app.tool('list_tasks')).length, 2)
+  await app.tool('steer_task', { id: run.id, prompt: 'Count trees' })
+  await app.tool('cancel_task', { id: run.id })
+  app.restart()
+  const state = await app.invoke('homeState')
+  assert.match(state.runs[0].status, /Interrupted/)
+  assert.match(state.runs[1].prompt, /Count trees/)
+  const tree = state.projects.at(-1)
+  assert.equal(tree.base, app.git('rev-parse', 'HEAD').trim())
+  fs.writeFileSync(tree.path + '/note.md', 'unsaved')
+  await assert.rejects(app.invoke('homeRemove', { id: tree.id }))
+  fs.unlinkSync(tree.path + '/note.md')
+  await app.invoke('homeRemove', { id: tree.id })
+  assert.equal(fs.existsSync(tree.path), false)
+  assert.ok(app.git('branch', '--list', tree.branch).includes(tree.branch))
+})

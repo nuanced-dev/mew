@@ -2,7 +2,7 @@ const $ = id => document.getElementById(id)
 const mode = $('mode')
 const terminal = /^(completed|complete|succeeded|success|failed|error|cancelled|canceled|done|expired|timed_out)$/i
 let epoch = 0
-let pending, project = '', localCard, active = false
+let pending, project = '', active = false
 const cards = new Map()
 const repos = new Set()
 
@@ -15,7 +15,10 @@ async function call(action, args) {
   return value
 }
 function report(e) {
-  if (e.message !== 'Session changed') ($('workspace').hidden ? $('hint') : $('notice')).textContent = e.message
+  if (e.message === 'Session changed') return
+  const target = $('workspace').hidden ? $('hint') : $('notice')
+  target.dataset.tone = 'error'
+  target.textContent = e.message
 }
 function click(id, fn) {
   $(id).onclick = async () => {
@@ -35,6 +38,7 @@ const aside = document.querySelector('aside')
 function pane(name) {
   aside.classList.remove('expanded')
   aside.hidden = !name
+  for (const tab of document.querySelectorAll('nav [data-pane]')) tab.setAttribute('aria-pressed', String(tab.dataset.pane === name))
   $('title').textContent = name
   for (const item of aside.querySelectorAll('section')) item.hidden = item.id !== name
   if (name === 'Recent') reconnect().catch(report)
@@ -67,6 +71,12 @@ click('add', () => {
   if (!/^https:\/\/github\.com\/[\w-]+\/[\w.-]+$/.test(url)) throw Error('Enter a public GitHub repository URL.')
   choose(url)
 })
+function statusTone(status) {
+  if (/failed|error|expired|timed_out|disconnected/i.test(status)) return 'error'
+  if (/cancel|interrupt|reconnecting/i.test(status)) return 'warn'
+  if (/^(completed|complete|succeeded|success|done|connected)$/i.test(status)) return 'success'
+  return ''
+}
 function card(prompt) {
   $('empty').hidden = true
   const box = element($('messages'), 'div', '')
@@ -81,6 +91,23 @@ function card(prompt) {
   const result = element(box, 'div', '')
   return { box, label, details, events, result }
 }
+function openRun(view) {
+  pane('')
+  view.box.scrollIntoView({ block: 'start' })
+  view.box.tabIndex = -1
+  view.box.focus({ preventScroll: true })
+}
+function filterRuns() {
+  const query = $('runSearch').value.trim().toLowerCase()
+  let count = 0
+  for (const view of [...localViews.values(), ...cards.values()]) {
+    view.link.hidden = !!query && ![view.link.textContent, view.box.firstChild.textContent,
+      view.label.textContent, view.result.textContent].join(' ').toLowerCase().includes(query)
+    if (!view.link.hidden) count++
+  }
+  $('matches').textContent = count + (count === 1 ? ' match' : ' matches')
+}
+$('runSearch').oninput = filterRuns
 function show(run) {
   if (cards.has(run.id)) return cards.get(run.id)
   remember(run.project)
@@ -94,12 +121,13 @@ function show(run) {
     } finally { view.cancel.disabled = false }
     await refresh(run.id)
   })
-  element($('runs'), 'button', run.project + ' · ' + run.id, () => {
-    view.box.scrollIntoView()
+  view.link = element($('runs'), 'button', run.project + ' · ' + run.id, () => {
+    openRun(view)
     return refresh(run.id)
   })
   view.project = run.project
   cards.set(run.id, view)
+  filterRuns()
   return view
 }
 async function refresh(id) {
@@ -115,11 +143,13 @@ async function refresh(id) {
     view.details.hidden = !lines.size
     if (done && !view.done && run.result) view.details.open = false
     view.result.textContent = typeof run.result === 'string' ? run.result : JSON.stringify(run.result ?? '', null, 2).replace(/^""$/, '')
+    view.label.dataset.tone = statusTone(run.status)
     view.label.textContent = view.project + ' · ' + run.status
     view.cancel.hidden = view.done = done
   } catch (e) {
+    view.label.dataset.tone = 'warn'
     view.label.textContent = view.project + ' · Reconnecting… ' + e.message
-  } finally { view.busy = false }
+  } finally { view.busy = false; filterRuns() }
 }
 async function reconnect() {
   const runs = await call('list')
@@ -141,10 +171,7 @@ async function start(args) {
   $('send').disabled = true
   try {
     if (mode.value === 'Local' && !args.project) {
-      lastReply = undefined
-      const state = await call('localStart', { prompt: args.prompt, model: $('model').value.trim(), writable: $('write').checked })
-      localCard = card(args.prompt)
-      displayLocal(state)
+      await sendLocal(args.prompt)
     } else {
       const { id } = await call('start', args)
       retry()
@@ -168,20 +195,13 @@ $('composer').onsubmit = e => {
   const prompt = $('prompt').value.trim()
   if (!prompt) return
   if (mode.value === 'Cloud' && !project) return pane('Projects')
-  if (mode.value === 'Local' && active) {
-    if (!localCard) return report(Error('Finish connecting first.'))
-    call('localSteer', { prompt }).then(() => {
-      element(localCard.box, 'div', prompt).className = 'question'
-      $('prompt').value = ''
-    }).catch(report)
-    return
-  }
   start({ prompt, project: mode.value === 'Cloud' ? project : '' }).catch(report)
 }
 
-let lastReply, usage
+let usage
 function renderUsage() {
   const lines = []
+  if (usage?.allowed === false) lines.push('Provider reports access is limited.')
   for (const limit of usage?.limits ?? []) {
     lines.push(limit.limitName || limit.normalModelSlug || limit.limitId || 'Account')
     for (const value of [limit.primary, limit.secondary]) {
@@ -190,6 +210,10 @@ function renderUsage() {
       const stale = outdated({ observedAt: usage.observed, resetsAt }, Date.now())
       lines.push(usageWindowLabel(value, 'Window') + ' · ' + (stale ? 'Refresh usage' :
         remaining(value) + ' left' + (resetsAt ? ' until ' + new Date(resetsAt).toLocaleString() : '')))
+    }
+    if (limit.credits && !outdated({ observedAt: usage.observed }, Date.now())) {
+      if (limit.credits.unlimited) lines.push('Unlimited credits')
+      else if (limit.credits.balance != null) lines.push('Metered balance · ' + limit.credits.balance)
     }
     if (!limit.primary && !limit.secondary) lines.push('No window data')
   }
@@ -202,35 +226,48 @@ function displayLocal(state) {
   renderUsage()
   $('send').textContent = state.steering && mode.value === 'Local' ? 'Steer' : 'Send ↑'
   active = state.active
-  $('connection').textContent = state.status
-  if (mode.value === 'Local') $('project').textContent = state.project
-  for (const id of ['login', 'check', 'folder']) $(id).disabled = active
-  if (localCard) {
-    localCard.label.textContent = state.project + ' · Local · ' + state.status
-    localCard.result.textContent = state.output || state.progress
-    if (!active && state.status === 'completed') lastReply = state.output
-    localCard.cancel ??= element(localCard.box, 'button', 'Cancel local task', () => local('localCancel'))
-    localCard.cancel.hidden = !active
-    if (!active) localCard = undefined
+  $('connection').dataset.tone = statusTone(state.status)
+  $('connection').textContent = [state.accountLabel, state.status].filter(Boolean).join(' · ')
+  $('cancelLogin').hidden = !active
+  if (!$('welcome').hidden) {
+    $('hint').textContent = state.status
+    $('connectNow').textContent = active ? 'Cancel' : 'Connect ChatGPT'
   }
+  $('catalog').replaceChildren()
+  for (const model of state.models ?? []) {
+    const option = element($('catalog'), 'option', model.name)
+    option.value = model.id
+  }
+  for (const id of ['login', 'check']) $(id).disabled = active
 }
 async function local(action) { displayLocal(await call(action)) }
 mode.onchange = () => {
   $('send').textContent = 'Send ↑'
-  if (mode.value === 'Local') local('localState').catch(report)
+  if (mode.value === 'Local') syncHome().catch(report)
   else $('project').textContent = project.replace('https://github.com/', '') || 'Choose project'
 }
-click('folder', async () => { mode.value = 'Local'; await local('localFolder'); pane('') })
+click('folder', async () => { $('write').checked = false; mode.value = 'Local'; await syncHome('homeAdd'); pane('') })
 for (const action of ['Login', 'Check']) $(action.toLowerCase()).onclick = () => local('local' + action).catch(report)
 $('model').value = localStorage.model || ''
 $('model').onchange = () => { localStorage.model = $('model').value }
 
+click('refreshUsage', () => local('localCheck'))
+for (const id of ['childModel', 'approval', 'automationModel']) $(id).onchange = () => syncHome('homePreferences',
+  { automationModel: $('automationModel').value.trim(), model: $('childModel').value.trim(), approval: $('approval').value }).catch(report)
+$('textSize').value = localStorage.size || 'Default'
+$('textSize').onchange = () => {
+  document.body.dataset.size = localStorage.size = $('textSize').value
+}
+$('textSize').onchange()
+click('connectNow', () => local(active ? 'localCancel' : 'localLogin'))
+click('ready', async () => enter(await call('state')))
 function enter(state) {
   if (!state.connected) return
   $('welcome').hidden = true
   $('workspace').hidden = false
   for (const run of state.history) show(run)
   if (state.history.length) choose(state.history.at(-1).project)
+  syncHome().catch(report)
   retry(state.pending)
   reconnect().catch(report)
 }
@@ -243,6 +280,7 @@ let polling
 click('sign', async () => {
   clearTimeout(polling)
   const { code } = await call('pair')
+  $('hint').dataset.tone = ''
   $('account').textContent = code
   $('hint').textContent = 'Confirm this code in your browser. Waiting for approval…'
   $('sign').textContent = 'Restart sign-in'
@@ -251,7 +289,14 @@ click('sign', async () => {
     if (attempt !== epoch) return
     try {
       const state = await call('poll')
-      if (state.connected) return enter(state)
+      if (state.connected) {
+        $('account').dataset.tone = 'success'
+        $('account').textContent = 'Signed in'
+        $('sign').hidden = true
+        $('connectStep').hidden = false
+        $('hint').textContent = 'Connect ChatGPT for local tasks or set it up later in Settings.'
+        return
+      }
       polling = setTimeout(poll, 2000)
     } catch (e) { report(e) }
   }
@@ -261,4 +306,4 @@ setInterval(() => {
   if (active) local('localState').catch(report)
   for (const [id, view] of cards) if (!view.done) refresh(id)
 }, 2500)
-call('state').then(enter).catch(report)
+window.addEventListener('DOMContentLoaded', () => call('state').then(enter).catch(report))

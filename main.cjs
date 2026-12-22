@@ -29,10 +29,30 @@ else app.whenReady().then(() => {
       fs.renameSync(file + '.tmp', file)
     }
   }
-  let api
+  let api, supervisor, history
+  function saveHome(value) {
+    const session = store.read()
+    if (!session) throw Error()
+    history = value
+    store.write({ ...session, home: history })
+  }
+  const sessionStore = {
+    read() {
+      const session = store.read()
+      if (session) {
+        history = session.home
+        delete session.home
+      }
+      return session
+    },
+    write(session) { store.write(session && { ...session, home: history }) }
+  }
+  const timer = setInterval(() => supervisor?.tick().catch(() => {}), 1500)
   const edit = require('./writing.cjs').writing(dialog)
   const agent = local(root, dialog)
   const win = new BrowserWindow({
+    // Native startup surface, before the system-themed renderer paints.
+    backgroundColor: '#0f1218',
     width: 1080, height: 760, minWidth: 680, minHeight: 500,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true,
@@ -44,18 +64,31 @@ else app.whenReady().then(() => {
   ipcMain.handle('mew', async (event, action, args) => {
     if (event.senderFrame !== win.webContents.mainFrame) return { error: true }
     try {
-      api ??= cloud(store, url => shell.openExternal(url))
-      if (action === 'logout') { agent.stop(); await edit('clear') }
+      api ??= cloud(sessionStore, url => shell.openExternal(url))
+      if (action === 'logout') {
+        supervisor?.stop()
+        supervisor = history = undefined
+        agent.stop()
+        await edit('clear')
+      }
+      if (action.startsWith('home') && (await api('state')).connected) {
+        supervisor ??= require('./home.cjs').home(root, dialog, history, saveHome)
+        return { value: await supervisor.invoke(action, args) }
+      }
       if (action.endsWith('Markdown') && (await api('state')).connected)
         return { value: await edit(action, args) }
-      if (action.startsWith('local') && (await api('state')).connected)
+      if (['localState', 'localLogin', 'localCancel', 'localCheck'].includes(action) && (await api('state')).connected)
         return { value: await agent.invoke(action, args) }
       return { value: await api(action, args) }
     } catch (e) {
       return { error: true, status: Number(e.status) || undefined }
     }
   })
-  app.on('before-quit', agent.stop)
+  app.on('before-quit', () => {
+    clearInterval(timer)
+    supervisor?.stop()
+    agent.stop()
+  })
   app.on('second-instance', () => win.show())
   win.loadFile('ui/index.html')
 })

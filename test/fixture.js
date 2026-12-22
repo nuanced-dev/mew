@@ -2,13 +2,23 @@
 document.title = 'Mew · Simulated'
 document.getElementById('hint').textContent = 'Browser preview · simulated services only'
 window.mew = async (action, args) => {
+  if (window.demoFile && action.endsWith('Markdown')) return window.demoFile(action, args)
+  if (window.demoHome && action.startsWith('home')) return window.demoHome(action, args)
   const state = JSON.parse(sessionStorage.demo || '{"connected":false,"history":[]}')
   const run = state.history.find(item => item.id === args?.id)
   let value
   switch (action) {
     case 'pair': value = { code: 'DEMO' }; break
     case 'openMarkdown': value = { name: 'Example.md', original: 'Example document' }; break
+    case 'localLogin': value = { status: 'Connected' }; break
+    case 'localCheck':
+      value = { accountLabel: 'Example plan', status: 'Connected',
+        models: [{ id: 'example', name: 'Example model' }],
+        usage: { observed: Date.now(), limits: [{ limitName: 'Example model', primary: {
+          windowDurationMins: 300, usedPercent: 29, resetsAt: Date.now() / 1000 + 7200 } }] } }
+      break
     case 'localState': value = { project: 'Home', status: 'Preview' }; break
+    case 'homeState': value = { projects: [{ id: 'home', name: 'Home' }], selected: 'home', runs: [] }; break
     case 'state': break;
     case 'poll': state.connected = true; break
     case 'logout': sessionStorage.clear(); return {}

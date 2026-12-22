@@ -105,3 +105,48 @@ main footer {padding-bottom:22px}
 @media (forced-colors:active) {
   #prompt:focus-visible {outline:2px solid Highlight}
 }
+
+#localProjects>div {border-bottom:1px solid var(--stroke-subtle);padding:8px 0}
+#localProjects small {overflow-wrap:anywhere;margin:0 10px}
+#localProjects button:not(:first-child) {font-size:12px;display:inline;color:var(--text-secondary)}
+#days {display:flex;justify-content:space-between}
+#jobs>div {padding:16px 0;border-top:1px solid var(--stroke-subtle);overflow-wrap:anywhere}
+#jobEditor {padding:10px 0}
+#jobEditor select,#jobPrompt {background:var(--surface-elevated);width:100%;margin:6px 0}
+#reading,#versions pre,#suggestion {padding:12px;background:var(--surface-elevated);overflow-wrap:anywhere;white-space:pre-wrap}
+#reading {min-height:48dvh;white-space:normal}
+#reading pre {white-space:pre-wrap}
+#reading p {color:inherit}
+#suggestion>* {display:block}
+#suggestion del {color:var(--docs-error)}
+#suggestion ins {background:var(--addition);color:var(--text-primary)}
+#comments>div {border-top:1px solid var(--stroke-subtle);padding:10px}
+#comments .resolved>:not(:last-child) {display:none}
+body[data-size=Large] {font-size:17px}
+body[data-size=Compact] {font-size:13px}
+#Settings select {display:block;width:100%;background:var(--surface-elevated);margin:8px 0}
+#Settings select:hover {background:var(--surface-interactive-hover)}
+#Settings details {margin:12px 0}
+#Settings h3 {margin:14px 0 6px}
+#Settings summary {font-size:14px}
+#connectStep button {flex:1}
+
+:root {accent-color:var(--accent)}
+::selection {background:var(--selection)}
+:focus-visible {outline:2px solid var(--focus-ring);outline-offset:1px}
+::placeholder {color:var(--text-tertiary);opacity:1}
+aside:has(#Settings:not([hidden])) {background:var(--surface-canvas)}
+#Settings details {background:var(--surface-app)}
+aside:has(#Writing:not([hidden])) {background:var(--surface-app)}
+#Writing {--success:var(--docs-success);--error:var(--docs-error);--warn:var(--docs-warn)}
+#Writing input {border-color:var(--docs-line);color:var(--docs-text)}
+#Writing ::placeholder {color:var(--docs-dim)}
+#Writing ::selection {background:var(--docs-accent-bg);color:var(--text-primary)}
+#Writing :focus-visible {outline-color:var(--accent)}
+#reading,#versions pre {color:var(--docs-text);background:var(--docs-preview-bg)}
+#reading :is(h1,h2,h3,h4,h5,h6,strong) {color:var(--text-primary)}
+#localProjects [aria-pressed=true] {color:var(--text-primary);background:var(--surface-interactive-selected)}
+nav [aria-pressed=true] {background:var(--surface-interactive-hover);color:var(--text-primary)}
+[data-tone=error]:not(:empty) {color:var(--error)}
+[data-tone=warn]:not(:empty) {color:var(--warn)}
+[data-tone=success]:not(:empty) {color:var(--success)}

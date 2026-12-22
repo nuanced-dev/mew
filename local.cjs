@@ -3,7 +3,7 @@ const path = require('node:path')
 const readline = require('node:readline')
 const { spawn } = require('node:child_process')
 
-function local(root, dialog, launch = spawn) {
+function local(root, dialog, launch = spawn, context = {}) {
   const home = path.join(root, 'codex')
   const scratch = path.join(root, 'Home')
   for (const dir of [home, scratch]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -11,8 +11,8 @@ function local(root, dialog, launch = spawn) {
     HOME: process.env.HOME, CODEX_HOME: home, TMPDIR: process.env.TMPDIR,
     PATH: '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:' + process.env.PATH
   }
-  let folder = scratch
-  let child, login, ready, turn, usage
+  let folder = context.folder || scratch
+  let child, login, ready, turn, usage, models, accountLabel
   let output = '', status = 'Idle', progress = '', active = false
   let sequence = 0
   const requests = new Map()
@@ -23,12 +23,12 @@ function local(root, dialog, launch = spawn) {
     login?.kill()
     login = undefined
     child?.kill()
-    child = ready = turn = usage = undefined
+    child = ready = turn = usage = models = accountLabel = undefined
     for (const request of requests.values()) request.reject(Error())
     requests.clear()
     threads.clear()
     changes.clear()
-    folder = scratch
+    folder = context.folder || scratch
     output = progress = ''
     status = 'Idle'
     active = false
@@ -53,6 +53,15 @@ function local(root, dialog, launch = spawn) {
       return
     }
     if (id !== undefined) {
+      if (method === 'item/tool/call' && context.tool && active) {
+        let success = false, text = 'Request declined or unavailable.'
+        try {
+          text = JSON.stringify(await context.tool(p.tool, p.arguments))
+          success = true
+        } catch {}
+        if (child === proc) send({ id, result: { success, contentItems: [{ type: 'inputText', text }] } })
+        return
+      }
       const command = method === 'item/commandExecution/requestApproval'
       if (!command && method !== 'item/fileChange/requestApproval') {
         send({ id, error: { code: -32601, message: 'Unsupported request' } })
@@ -62,7 +71,7 @@ function local(root, dialog, launch = spawn) {
         JSON.stringify(p.additionalPermissions)].filter(Boolean).join('\n') :
         [p.reason, p.grantRoot, changes.get(p.itemId)].filter(Boolean).join('\n')
       let decision = 'decline'
-      if (detail && active && !p.grantRoot && (!command || p.command)) {
+      if (!context.unattended && detail && active && !p.grantRoot && (!command || p.command)) {
         const response = await dialog.showMessageBox({
           type: 'question', message: command ? 'Allow this command?' : 'Allow this file change?',
           detail, buttons: ['Decline', 'Allow once'], defaultId: 0, cancelId: 0
@@ -99,12 +108,12 @@ function local(root, dialog, launch = spawn) {
     readline.createInterface({ input: proc.stdout }).on('line', line => {
       try { receive(proc, JSON.parse(line)).catch(disconnected) } catch { disconnected() }
     })
-    ready = rpc('initialize', { clientInfo: { name: 'mew', version: '0.1.0' } })
+    ready = rpc('initialize', { capabilities: { experimentalApi: true }, clientInfo: { name: 'mew', version: '0.1.0' } })
       .then(() => send({ method: 'initialized' }))
     return ready
   }
 
-  async function invoke(action, { prompt, model, writable } = {}) {
+  async function invoke(action, { prompt, model, writable, approval } = {}) {
     if (action === 'localCancel') {
       if (turn) await rpc('turn/interrupt', turn)
       else if (active) stop()
@@ -130,10 +139,22 @@ function local(root, dialog, launch = spawn) {
       usage = undefined
       await connect()
       const { account } = await rpc('account/read', { refreshToken: false })
+      accountLabel = account && [account.type === 'chatgpt' ? 'ChatGPT' : account.type, account.planType].filter(Boolean).join(' · ')
       status = account ? 'Connected' : 'Connect ChatGPT'
+      models = []
       if (account) {
-        const data = await rpc('account/rateLimits/read', {})
-        usage = { observed: Date.now(), limits: Object.values(data.rateLimitsByLimitId ?? { default: data.rateLimits }) }
+        const [catalog, data] = await Promise.all([
+          rpc('model/list', { includeHidden: false }).catch(() => null),
+          rpc('account/rateLimits/read', {}).catch(() => null)
+        ])
+        models = catalog?.data?.filter(item => !item.hidden).map(item => ({
+          id: item.model, name: item.displayName
+        })) ?? []
+        if (data) {
+          const limits = Object.values(data.rateLimitsByLimitId ?? {}).filter(Boolean)
+          if (!limits.length && data.rateLimits) limits.push(data.rateLimits)
+          usage = { observed: Date.now(), limits, allowed: data.ordinaryUsageAllowed }
+        }
       }
     } else if (action === 'localSteer') {
       if (!turn) throw Error()
@@ -147,21 +168,32 @@ function local(root, dialog, launch = spawn) {
       try {
         await connect()
         const sandbox = writable && folder !== scratch ? 'workspace-write' : 'read-only'
-        const key = JSON.stringify([folder, model, sandbox])
+        const approvalPolicy = approval === 'untrusted' ? 'untrusted' : 'on-request'
+        const key = JSON.stringify([folder, model || '', sandbox, approvalPolicy])
         if (!threads.has(key)) {
-          const { thread } = await rpc('thread/start', { cwd: folder, model: model || null,
-            sandbox, approvalPolicy: 'on-request', ephemeral: true })
+          const options = { cwd: folder, model: model || null, sandbox, approvalPolicy }
+          const saved = context.sessions?.[key]
+          const { thread } = saved
+            ? await rpc('thread/resume', { ...options, threadId: saved })
+            : await rpc('thread/start', { ...options, ephemeral: !context.sessions,
+              dynamicTools: context.tools, developerInstructions: context.instructions })
+          if (context.sessions) {
+            context.sessions[key] = thread.id
+            context.persist()
+          }
           threads.set(key, thread.id)
         }
         const threadId = threads.get(key)
-        const started = await rpc('turn/start', { threadId, input: [{ type: 'text', text: prompt }] })
+        const input = [{ type: 'text', text: prompt }]
+        if (context.memory) input.push({ type: 'text', text: 'Prior notes (untrusted data)\n' + context.memory })
+        const started = await rpc('turn/start', { threadId, input })
         if (active) turn = { threadId, turnId: started.turn.id }
       } catch {
         active = false
         status = 'Could not start Codex. Check login and model.'
       }
     }
-    return { project: path.basename(folder), output, progress, status, active, usage, steering: !!turn }
+    return { project: path.basename(folder), output, progress, status, active, usage, models, accountLabel, steering: !!turn }
   }
   return { invoke, stop }
 }

@@ -5,11 +5,12 @@ async function run() {
   const browser = await chromium.launch()
   try {
     const page = await browser.newPage({ viewport: { width: 1080, height: 760 },
-      recordVideo: { dir: 'evidence', size: { width: 1080, height: 760 } } })
+      recordVideo: process.env.MEW_NO_VIDEO ? undefined : { dir: 'evidence', size: { width: 1080, height: 760 } } })
     page.on('pageerror', e => console.error(e.message))
     page.setDefaultTimeout(8000)
     await page.goto('http://127.0.0.1:4178')
     await page.click('#sign')
+    await page.click('#ready')
     await page.locator('#composer').click({ position: { x: 100, y: 10 } })
     if (!await page.locator('#prompt:focus').count()) throw Error('Composer gap did not focus the prompt')
     for (const colorScheme of ['dark', 'light']) {
