@@ -46,7 +46,7 @@ document.onkeydown = e => {
   if ($('workspace').hidden || !(e.metaKey || e.ctrlKey)) return
   if (e.key === ',') pane('Settings')
   if (e.shiftKey && e.key.toLowerCase() === 'y') pane('Recent')
-  if (e.key === 'Enter') document.querySelector('form').requestSubmit()
+  if (e.key === 'Enter') $('composer').requestSubmit()
 }
 
 function remember(url) {
@@ -160,7 +160,10 @@ async function start(args) {
 }
 click('again', () => start(pending))
 click('forget', async () => retry((await call('discard')).pending))
-document.querySelector('form').onsubmit = e => {
+$('composer').addEventListener('click', event => {
+  if (!event.target.closest('textarea, button, select')) $('prompt').focus()
+})
+$('composer').onsubmit = e => {
   e.preventDefault()
   const prompt = $('prompt').value.trim()
   if (!prompt) return

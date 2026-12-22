@@ -1,0 +1,52 @@
+:root {
+  color-scheme: light;
+  --surface-app: #f5f6fa;
+  --surface-nav: #fbfbfd;
+  --surface-canvas: #ffffff;
+  --surface-elevated: #ffffff;
+  --surface-interactive-hover: rgba(34, 34, 38, 0.06);
+  --surface-interactive-selected: rgba(105, 105, 231, 0.1);
+  --stroke-subtle: rgba(34, 34, 38, 0.08);
+  --text-primary: #20222a;
+  --text-secondary: #626775;
+  --text-secondary-strong: #5e6270;
+  --text-tertiary: #686e7b;
+  --text-on-accent: #ffffff;
+  --accent: #6262dc;
+  --accent-soft: rgba(105, 105, 231, 0.12);
+  --home-accent: #1d9a86;
+  --focus-ring: rgba(105, 105, 231, 0.32);
+  --shadow-panel: 0 1px 0 rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.05);
+  --primary-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 1px 2px rgb(0 0 0 / 0.14);
+  --docs-text: #3e4350;
+
+  --sidebar-divider: var(--stroke-subtle);
+  --primary-hover: color-mix(in oklch, var(--accent), var(--text-primary) 10%);
+  --message-surface: color-mix(in srgb, var(--accent-soft) 90%, var(--surface-elevated) 10%);
+  --selection: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --surface-app: #0f1014;
+    --surface-nav: #13141a;
+    --surface-canvas: #171922;
+    --surface-elevated: #1b1e28;
+    --surface-interactive-hover: rgba(255, 255, 255, 0.08);
+    --surface-interactive-selected: rgba(138, 138, 246, 0.18);
+    --stroke-subtle: rgba(255, 255, 255, 0.08);
+    --text-primary: #eceef5;
+    --text-secondary: #959caf;
+    --text-secondary-strong: #b0b6c6;
+    --text-tertiary: #959caf;
+    --text-on-accent: #171922;
+    --accent: #8484f0;
+    --accent-soft: rgba(138, 138, 246, 0.16);
+    --home-accent: #4ccbb4;
+    --focus-ring: rgba(138, 138, 246, 0.38);
+    --shadow-panel: 0 1px 0 rgba(0, 0, 0, 0.2), 0 10px 26px rgba(0, 0, 0, 0.28);
+    --primary-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 1px 2px rgb(0 0 0 / 0.5);
+    --docs-text: #c3c8d5;
+  }
+}

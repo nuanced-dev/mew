@@ -10,6 +10,22 @@ async function run() {
     page.setDefaultTimeout(8000)
     await page.goto('http://127.0.0.1:4178')
     await page.click('#sign')
+    await page.locator('#composer').click({ position: { x: 100, y: 10 } })
+    if (!await page.locator('#prompt:focus').count()) throw Error('Composer gap did not focus the prompt')
+    for (const colorScheme of ['dark', 'light']) {
+      await page.emulateMedia({ colorScheme })
+      await page.setViewportSize({ width: 390, height: 724 })
+      await page.fill('#prompt', 'First line\nSecond line\nThird line')
+      const fits = await page.evaluate(theme => {
+        const prompt = document.querySelector('#prompt')
+        const messages = document.querySelector('#messages')
+        return getComputedStyle(document.documentElement).colorScheme === theme &&
+          prompt.getBoundingClientRect().left === messages.getBoundingClientRect().left &&
+          prompt.scrollHeight <= prompt.clientHeight && document.documentElement.scrollWidth <= innerWidth
+      }, colorScheme)
+      if (!fits) throw Error('Narrow composer layout failed in ' + colorScheme)
+    }
+    await page.setViewportSize({ width: 1080, height: 760 })
     await page.click('#project')
     await page.fill('#url', 'https://github.com/octocat/Hello-World')
     await page.click('#add')

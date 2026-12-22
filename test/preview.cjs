@@ -8,6 +8,7 @@ const files = new Map([
   ['/writing.js', ['text/javascript', read('ui/writing.js')]],
   ['/app.js', ['text/javascript', read('ui/app.js')]],
   ['/welcome.css', ['text/css', read('ui/welcome.css')]],
+  ['/theme.css', ['text/css', read('ui/theme.css')]],
   ['/style.css', ['text/css', read('ui/style.css')]],
   ['/fixture.js', ['text/javascript', read('test/fixture.js')]]
 ])
