@@ -1,8 +1,7 @@
 const $ = id => document.getElementById(id)
-const mode = $('mode')
 const terminal = /^(completed|complete|succeeded|success|failed|error|cancelled|canceled|done|expired|timed_out)$/i
 let epoch = 0
-let pending, project = '', active = false
+let pending, draftRepository, writingDraft = false, active = false
 const cards = new Map()
 const repos = new Set()
 
@@ -46,11 +45,11 @@ function pane(name) {
 for (const button of document.querySelectorAll('[data-pane]')) button.onclick = () => pane(button.dataset.pane)
 click('close', () => pane(''))
 document.onkeydown = e => {
-  if (e.key === 'Escape') pane('')
+  if (e.key === 'Escape' && !aside.hidden) { pane(''); $('prompt').focus() }
   if ($('workspace').hidden || !(e.metaKey || e.ctrlKey)) return
   if (e.key === ',') pane('Settings')
   if (e.shiftKey && e.key.toLowerCase() === 'y') pane('Recent')
-  if (e.key === 'Enter') $('composer').requestSubmit()
+  if (e.key === 'Enter' && e.target === $('prompt') && !e.isComposing) { e.preventDefault(); $('composer').requestSubmit() }
 }
 
 function remember(url) {
@@ -58,18 +57,16 @@ function remember(url) {
   repos.add(url)
   element($('repos'), 'button', url.replace('https://github.com/', ''), () => choose(url))
 }
-function choose(url) {
-  remember(url)
-  project = url
-  mode.value = 'Cloud'
-  $('project').textContent = url.replace('https://github.com/', '')
+async function choose(url) {
+  await syncHome('homeRepository', { repository: url })
+  $('write').checked = false
   pane('')
-  $('notice').textContent = ''
+  $('prompt').focus()
 }
 click('add', () => {
   const url = $('url').value.trim().replace(/\/$/, '')
   if (!/^https:\/\/github\.com\/[\w-]+\/[\w.-]+$/.test(url)) throw Error('Enter a public GitHub repository URL.')
-  choose(url)
+  return choose(url)
 })
 function statusTone(status) {
   if (/failed|error|expired|timed_out|disconnected/i.test(status)) return 'error'
@@ -77,9 +74,12 @@ function statusTone(status) {
   if (/^(completed|complete|succeeded|success|done|connected)$/i.test(status)) return 'success'
   return ''
 }
-function card(prompt) {
+function card(prompt, at) {
   $('empty').hidden = true
   const box = element($('messages'), 'div', '')
+  box.dataset.at = at || 0
+  const later = Array.from($('messages').children).find(item => Number(item.dataset.at) > Number(box.dataset.at))
+  if (later) later.before(box)
   const question = element(box, 'div', prompt)
   question.className = 'question'
   question.hidden = !prompt
@@ -111,13 +111,13 @@ $('runSearch').oninput = filterRuns
 function show(run) {
   if (cards.has(run.id)) return cards.get(run.id)
   remember(run.project)
-  const view = card(run.prompt)
-  view.label.textContent = run.project + ' · Connecting'
+  const view = card(run.prompt, run.at)
+  view.label.textContent = run.project + ' · Cloud · Connecting'
   view.cancel = element(view.box, 'button', 'Cancel run', async () => {
     view.cancel.disabled = true
     try {
       await call('cancel', { id: run.id })
-      view.label.textContent = 'Cancellation requested'
+      view.label.textContent = run.project + ' · Cloud · Cancellation requested'
     } finally { view.cancel.disabled = false }
     await refresh(run.id)
   })
@@ -147,51 +147,62 @@ async function refresh(id) {
     if (done && !view.done && run.result) view.details.open = false
     view.result.textContent = typeof run.result === 'string' ? run.result : JSON.stringify(run.result ?? '', null, 2).replace(/^""$/, '')
     view.label.dataset.tone = statusTone(run.status)
-    view.label.textContent = view.project + ' · ' + run.status
+    view.label.textContent = view.project + ' · Cloud · ' + run.status
     view.cancel.hidden = view.done = done
     view.status = run.status
     renderWork()
   } catch (e) {
     view.label.dataset.tone = 'warn'
-    view.label.textContent = view.project + ' · Reconnecting… ' + e.message
+    view.label.textContent = view.project + ' · Cloud · Reconnecting… ' + e.message
   } finally { view.busy = false; filterRuns() }
 }
 async function reconnect() {
   const runs = await call('list')
   for (const run of runs.slice().reverse()) show(run)
   await Promise.all([...cards.keys()].map(refresh))
-  $('notice').textContent = ''
 }
 click('refresh', reconnect)
 function retry(value) {
   pending = value
   $('retry').hidden = !value
-  if (value) {
-    choose(value.project)
-    $('prompt').value = value.prompt
-  }
+  if (value) $('pendingLabel').textContent = 'Unconfirmed cloud request · ' + value.project + ' · ' + value.prompt.slice(0, 80)
 }
-async function start(args) {
-  if ($('send').disabled) return
+async function start(args, retrying = false) {
+  if ($('send').disabled || !args) return
   $('send').disabled = true
+  const draft = $('prompt').value
   try {
-    if (mode.value === 'Local' && !args.project) {
+    if (!args.project) {
       await sendLocal(args.prompt)
     } else {
+      if (pending && !retrying) throw Error('Retry or dismiss the unconfirmed cloud request first.')
       const { id } = await call('start', args)
       retry()
-      show({ ...args, id })
+      show({ ...args, id, at: Date.now() })
       refresh(id)
     }
-    $('prompt').value = $('notice').textContent = ''
+    if ($('prompt').value === draft && (!retrying || (draftRepository === args.project && draft.trim() === args.prompt))) {
+      $('prompt').value = ''
+      resetDraft()
+    }
+    $('notice').textContent = ''
     $('feed').scrollTop = $('feed').scrollHeight
   } catch (e) {
-    retry((await call('state')).pending)
+    if (args.project && e.message !== 'Session changed') retry((await call('state')).pending)
     throw e
   } finally { $('send').disabled = false }
 }
-click('again', () => start(pending))
+click('again', () => start(pending, true))
 click('forget', async () => retry((await call('discard')).pending))
+function resetDraft() {
+  draftRepository = undefined
+  writingDraft = false
+}
+$('prompt').oninput = () => {
+  if ($('notice').querySelector('button')) $('notice').textContent = ''
+  if (!$('prompt').value) resetDraft()
+  else draftRepository ??= destination().repository || ''
+}
 $('composer').addEventListener('click', event => {
   if (!event.target.closest('textarea, button, select')) $('prompt').focus()
 })
@@ -199,8 +210,23 @@ $('composer').onsubmit = e => {
   e.preventDefault()
   const prompt = $('prompt').value.trim()
   if (!prompt) return
-  if (mode.value === 'Cloud' && !project) return pane('Projects')
-  start({ prompt, project: mode.value === 'Cloud' ? project : '' }).catch(report)
+  if (!localHome || mutations) return report(Error('Wait for project settings to load, then send again.'))
+  const { repository } = destination()
+  if (repository && (writingDraft || passage?.prompt === prompt)) return report(Error('Writing passages stay local. Choose Home or a local folder.'))
+  if (draftRepository !== undefined && draftRepository !== (repository || '')) {
+    const target = repository ? 'cloud · ' + repository : 'local · ' + destination().item.name
+    report(Error('This draft started in ' + (draftRepository || 'local work') + '. '))
+    const button = element($('notice'), 'button', 'Move draft to ' + target, () => {
+      if (mutations || destination().repository !== repository || writingDraft) return
+      draftRepository = repository || ''
+      $('notice').textContent = ''
+      $('prompt').focus()
+    })
+    button.focus()
+    return
+  }
+  if (repository && $('write').checked) return report(Error('Choose a local folder for workspace edits or disable edits in Settings.'))
+  start({ prompt, project: repository }).catch(report)
 }
 
 let usage
@@ -229,7 +255,6 @@ click('cancelLogin', () => local('localCancel'))
 function displayLocal(state) {
   usage = state.usage
   renderUsage()
-  $('send').textContent = state.steering && mode.value === 'Local' ? 'Steer' : 'Send ↑'
   active = state.active
   $('connection').dataset.tone = statusTone(state.status)
   $('connection').textContent = [state.accountLabel, state.status].filter(Boolean).join(' · ')
@@ -246,12 +271,7 @@ function displayLocal(state) {
   for (const id of ['login', 'check']) $(id).disabled = active
 }
 async function local(action) { displayLocal(await call(action)) }
-mode.onchange = () => {
-  $('send').textContent = 'Send ↑'
-  if (mode.value === 'Local') syncHome().catch(report)
-  else $('project').textContent = project.replace('https://github.com/', '') || 'Choose project'
-}
-click('folder', async () => { $('write').checked = false; mode.value = 'Local'; await syncHome('homeAdd'); pane('') })
+click('folder', async () => { await selectProject('homeAdd'); pane(''); $('prompt').focus() })
 for (const action of ['Login', 'Check']) $(action.toLowerCase()).onclick = () => local('local' + action).catch(report)
 $('model').value = localStorage.model || ''
 $('model').onchange = () => { localStorage.model = $('model').value }
@@ -271,7 +291,6 @@ function enter(state) {
   $('welcome').hidden = true
   $('workspace').hidden = false
   for (const run of state.history) show(run)
-  if (state.history.length) choose(state.history.at(-1).project)
   syncHome().catch(report)
   retry(state.pending)
   reconnect().catch(report)

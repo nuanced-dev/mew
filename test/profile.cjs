@@ -50,6 +50,8 @@ async function migration(app) {
     assert.deepEqual(state.pending, legacy.pending)
     assert.deepEqual(state.history, legacy.history)
     assert.equal((await call('homeState')).selected, 'home')
+    const repository = 'https://github.com/example/project'
+    await call('homeRepository', { repository })
     assert.equal((await call('homePreferences', { model: 'test-model' })).childModel, 'test-model')
     fs.writeFileSync(path.join(tmp, 'Book.md'), 'Original')
     const opened = await call('openMarkdown')
@@ -59,6 +61,7 @@ async function migration(app) {
     const again = await boot()
     assert((await again('state')).connected)
     assert.deepEqual((await again('state')).history, legacy.history)
+    assert.equal((await again('homeState')).repository, repository)
     assert.equal((await again('homeState')).childModel, 'test-model')
     const [match] = await again('searchMarkdown', { query: 'recovered' })
     assert.equal((await again('recoverMarkdown', match)).draft, 'Recovered text')
@@ -73,6 +76,7 @@ async function migration(app) {
     const other = { token: 'synthetic-other', history: [] }
     fs.writeFileSync(file, storage.encryptString(JSON.stringify(other)))
     const isolated = await boot()
+    assert.equal((await isolated('homeState')).repository, undefined)
     assert.deepEqual(await isolated('searchMarkdown', { query: '' }), [])
     assert.equal(await isolated('recoverMarkdown', match), undefined)
     fs.writeFileSync(file, original)

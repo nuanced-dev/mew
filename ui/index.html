@@ -35,7 +35,7 @@
     </div>
     <footer>
       <div id="notice" role="status"></div>
-      <div id="retry" hidden>Unconfirmed request <button id="again">Retry same request</button><button id="forget">Dismiss</button></div>
+      <div id="retry" hidden><span id="pendingLabel">Unconfirmed cloud request</span> <button id="again">Retry same request</button><button id="forget">Dismiss</button></div>
       <button id="backHome" hidden>‹ Back to Home</button>
       <div id="work">
         <button id="workToggle" aria-expanded="false" aria-controls="workPanel" aria-live="polite">
@@ -51,8 +51,7 @@
       <form id="composer">
         <textarea id="prompt" required placeholder="Message Home…" aria-label="Message Home"></textarea>
         <div class="line">
-          <select id="mode" aria-label="Execution"><option>Cloud</option><option>Local</option></select>
-          <button type="button" id="project" data-pane="Projects">Choose project</button>
+          <button type="button" id="project" data-pane="Projects">Home</button>
           <button class="primary" id="send">Send ↑</button>
         </div>
       </form>
@@ -61,7 +60,7 @@
   <aside hidden>
     <div class="line"><strong id="title"></strong><button id="close" aria-label="Close">×</button></div>
     <section id="Projects">
-      <p>Public GitHub repository</p>
+      <p>Cloud runs send your message to a public GitHub project. Local files stay on this Mac.</p>
       <input id="url" type="url" placeholder="https://github.com/owner/repo" aria-label="Repository URL">
       <button id="add">Use for cloud runs</button>
       <div id="repos"></div>

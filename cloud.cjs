@@ -1,6 +1,9 @@
 const origin = 'https://app.nuanced.dev'
 const base = origin + '/api/mew/v1'
 const repository = /^https:\/\/github\.com\/[\w-]+\/[\w.-]+$/
+function validRepository(url) {
+  return typeof url === 'string' && repository.test(url) && !/\/\.{1,2}$/.test(url)
+}
 function pathFor(id) {
   if (typeof id !== 'string' || !/^[\w:-][\w.:-]*$/.test(id)) throw Error()
   return '/runs/' + encodeURIComponent(id)
@@ -80,7 +83,7 @@ function cloud(store, open, transport = fetch) {
       case 'start': {
         if (posting) throw Error()
         const { project, prompt } = args
-        if (!repository.test(project) || /\/\.{1,2}$/.test(project) ||
+        if (!validRepository(project) ||
             typeof prompt !== 'string' || !prompt.trim()) throw Error()
         const pending = owner.pending ?? { project, prompt, requestId: crypto.randomUUID() }
         if (pending.project !== project || pending.prompt !== prompt) throw Error()
@@ -89,7 +92,7 @@ function cloud(store, open, transport = fetch) {
           save({ ...owner, pending })
           const { id } = await request('/runs', pending, owner)
           pathFor(id)
-          save({ ...owner, pending: undefined, history: [...owner.history, { id, project, prompt }] })
+          save({ ...owner, pending: undefined, history: [...owner.history, { id, project, prompt, at: Date.now() }] })
           return { id }
         } finally { posting = false }
       }
@@ -97,4 +100,4 @@ function cloud(store, open, transport = fetch) {
     }
   }
 }
-module.exports = { cloud }
+module.exports = { cloud, validRepository }

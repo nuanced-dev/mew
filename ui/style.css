@@ -86,9 +86,8 @@ main footer {padding-bottom:22px}
   background:var(--accent);
 }
 #composer .line {gap:6px}
-#composer :is(button,select) {font-size:13px;height:34px;padding:0 6px}
-#composer #mode {padding-left:0;color:var(--text-secondary)}
-#composer #project {padding-left:3px}
+#composer button {font-size:13px;height:34px;padding:0 6px}
+#composer #project {padding-left:0}
 #composer #send {padding:0 14px;box-shadow:none}
 #prompt:placeholder-shown + .line #send {
   background:var(--surface-interactive-hover);

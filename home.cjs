@@ -1,3 +1,4 @@
+const { validRepository } = require('./cloud.cjs')
 const path = require('node:path')
 const fs = require('node:fs/promises')
 const { local } = require('./local.cjs')
@@ -175,7 +176,20 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
       data.childModel = args.model
       data.approval = args.approval
     } else if (action === 'homeAutomation') await jobs.manage(args.action, args, false)
-    else if (action === 'homeAdd') {
+    else if (action === 'homeRepository' || action === 'homeExecution') {
+      const url = args.repository
+      const project = action === 'homeExecution' ? find(id) : null
+      if (project && (!project.path || project.source || agents.has(id))) throw Error()
+      if (!(project && url === '') && !validRepository(url)) throw Error()
+      const target = project || data
+      const previous = target.repository
+      target.repository = url || undefined
+      try { persist() } catch (error) {
+        target.repository = previous
+        throw error
+      }
+      return invoke('homeState')
+    } else if (action === 'homeAdd') {
       const choice = await dialog.showOpenDialog({ properties: ['openDirectory'] })
       if (!choice.canceled && !closed) {
         const folder = await fs.realpath(choice.filePaths[0])
@@ -184,11 +198,13 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
           project = { id: crypto.randomUUID(), name: path.basename(folder), path: folder }
           data.projects.push(project)
         }
+        data.repository = undefined
         data.selected = project.id
       }
-    } else if (action === 'homeSelect') data.selected = find(id).id
-    else if (action === 'homeTree') data.selected = (await tree(id)).id
-    else if (action === 'homeRemove') {
+    } else if (action === 'homeSelect' || action === 'homeTree') {
+      data.selected = action === 'homeSelect' ? find(id).id : (await tree(id)).id
+      data.repository = undefined
+    } else if (action === 'homeRemove') {
       const project = find(id)
       if (!project.path || data.automations.some(job => job.project === id) || agents.has(id) || data.projects.some(p => p.source === project.path)) throw Error()
       locked.add(id)
@@ -221,7 +237,7 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
     } else if (action !== 'homeState') throw Error()
     if (action !== 'homeState' && action !== 'homePriorities') persist()
     await tick()
-    return { questions: Object.fromEntries(questions), today: today.read(), automationModel: data.automationModel, childModel: data.childModel, approval: data.approval, automations: jobs.list(), projects: projects(), threadBooks: books, selected: data.selected, runs: data.runs }
+    return { questions: Object.fromEntries(questions), today: today.read(), automationModel: data.automationModel, childModel: data.childModel, approval: data.approval, automations: jobs.list(), projects: projects(), repository: data.repository, threadBooks: books, selected: data.selected, runs: data.runs }
   }
   function stop() {
     closed = true

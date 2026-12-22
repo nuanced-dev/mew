@@ -1,9 +1,38 @@
 let localHome, revision = 0, projectList, mutations = 0
 const localViews = new Map()
 async function selectProject(action, id) {
-  mode.value = 'Local'
-  await syncHome(action, { id })
   $('write').checked = false
+  await syncHome(action, { id })
+}
+function destination(state = localHome) {
+  if (!state) return {}
+  if (state.repository) return { repository: state.repository }
+  const item = state.projects.find(p => p.id === state.selected)
+  const running = state.runs.find(r => r.active && r.project === item.id)
+  return { item, running, repository: running ? undefined : item.repository }
+}
+function executionSettings(row, item, state) {
+  const details = element(row, 'details', '')
+  element(details, 'summary', 'Execution · ' + (item.repository || 'Local'))
+  if (state.runs.some(r => r.active && r.project === item.id)) {
+    element(details, 'small', 'Finish the local task to change execution.')
+    return
+  }
+  const label = element(details, 'label', 'Public GitHub repository for cloud messages')
+  const input = element(label, 'input', '')
+  input.type = 'url'
+  input.placeholder = 'https://github.com/owner/repo'
+  input.value = item.repository || ''
+  function save(repository) {
+    return syncHome('homeExecution', { id: item.id, repository })
+  }
+  element(details, 'button', 'Use cloud for messages', () => {
+    const url = input.value.trim().replace(/\/$/, '')
+    if (!url) return report(Error('Enter a public GitHub repository URL.'))
+    return save(url)
+  })
+  if (item.repository) element(details, 'button', 'Use local folder', () => save(''))
+  element(details, 'small', 'Cloud runs receive only your message. Folder tools and automations stay local.')
 }
 function threadControls(row, item, state) {
   const group = state.threadBooks?.[item.id] || { current: item.id, entries: [{ id: item.id, name: 'Original thread' }] }
@@ -35,27 +64,34 @@ async function syncHome(action = 'homeState', args) {
   let state
   try { state = await call(action, args) }
   finally { if (action !== 'homeState') mutations-- }
-  if (current < revision || !state?.projects) return
+  if (current < revision || !state?.projects) return state
   if (!localHome) {
     $('automationModel').value = state.automationModel ?? ''
     $('childModel').value = state.childModel ?? ''
     $('approval').value = state.approval ?? 'on-request'
   }
+  if (localHome && (localHome.selected !== state.selected || localHome.repository !== state.repository ||
+      destination().repository !== destination(state).repository)) {
+    $('notice').textContent = ''
+    $('write').checked = false
+  }
   localHome = state
+  remember(state.repository)
   renderJobs(state.automations || [])
-  const signature = JSON.stringify([state.projects, state.selected, state.threadBooks, state.runs.filter(r => r.active).map(r => r.project)])
+  const signature = JSON.stringify([state.projects, state.selected, state.repository, state.threadBooks, state.runs.filter(r => r.active).map(r => r.project)])
   if (signature !== projectList) {
     projectList = signature
     const list = $('localProjects')
     list.replaceChildren()
     for (const item of state.projects) {
       const row = element(list, 'div', '')
-      const button = element(row, 'button', (item.id === state.selected ? '✓ ' : '') + item.name,
+      const button = element(row, 'button', (!state.repository && item.id === state.selected ? '✓ ' : '') + item.name,
         () => selectProject('homeSelect', item.id))
-      button.setAttribute('aria-pressed', String(item.id === state.selected))
+      button.setAttribute('aria-pressed', String(!state.repository && item.id === state.selected))
       button.title = item.path || 'Persistent local conversation'
       if (item.path) {
         element(row, 'small', item.branch || item.path)
+        if (!item.source) executionSettings(row, item, state)
         threadControls(row, item, state)
         if (!item.source) element(row, 'button', 'New worktree', () => selectProject('homeTree', item.id))
         element(row, 'button', item.source ? 'Remove clean worktree' : 'Forget folder',
@@ -63,14 +99,13 @@ async function syncHome(action = 'homeState', args) {
       }
     }
   }
-  if (mode.value === 'Local') {
-    $('project').textContent = state.projects.find(item => item.id === state.selected)?.name
-    $('send').textContent = state.runs.some(r => r.active && r.project === state.selected) ? 'Steer' : 'Send ↑'
-  }
+  const { item, running, repository } = destination()
+  $('project').textContent = repository ? 'GitHub · ' + repository.replace('https://github.com/', '') : item.name
+  $('send').textContent = running ? 'Steer' : 'Send ↑'
   for (const run of state.runs) {
     let view = localViews.get(run.id)
     if (!view) {
-      view = card(run.prompt)
+      view = card(run.prompt, run.at)
       view.details.hidden = true
       view.cancel = element(view.box, 'button', 'Cancel local task', () => syncHome('homeCancel', { id: run.id }))
       view.link = element($('runs'), 'button', run.name + ' · ' + run.prompt.slice(0, 40), () => openRun(view))
@@ -89,22 +124,25 @@ async function syncHome(action = 'homeState', args) {
   filterRuns()
   renderWork()
   renderToday(state.today)
+  return state
 }
 window.onTodayChanged?.(() => {
   if (localHome) syncHome().catch(report)
 })
 async function sendLocal(prompt) {
-  if (!localHome) await syncHome()
-  const id = localHome.selected
-  const running = localHome.runs.find(r => r.project === id && r.active)
+  const { item: { id }, running } = destination()
   const revisionId = passage?.prompt === prompt && !passage.sent ? passage.id : undefined
   if (revisionId && running) throw Error('Finish this task before requesting a revision.')
-  if (revisionId) { passage.sent = true; checkpoint() }
-  if (running) await syncHome('homeSteer', { id: running.id, prompt })
-  else await syncHome('homeStart', { id, current: id === 'home' ? undefined : localHome.threadBooks?.[id]?.current ?? id, prompt, revisionId, approval: $('approval').value, writable: !revisionId && $('write').checked, model: $('model').value.trim() })
+  if (running) return syncHome('homeSteer', { id: running.id, prompt })
+  const state = await syncHome('homeStart', { id, current: id === 'home' ? undefined : localHome.threadBooks?.[id]?.current ?? id, prompt, revisionId, approval: $('approval').value, writable: !revisionId && $('write').checked, model: $('model').value.trim() })
+  const run = state?.runs.findLast(r => r.project === id)
+  if (/^(Start failed|Could not|Codex disconnected)/.test(run?.status)) {
+    throw Error('Local task could not start. Check Codex and connect ChatGPT in Settings.')
+  }
+  if (revisionId && passage?.id === revisionId) { passage.sent = true; checkpoint() }
 }
 setInterval(() => {
-  if (localHome && !$('workspace').hidden) syncHome().catch(report)
+  if (!$('workspace').hidden) syncHome().catch(report)
 }, 1800)
 
 let editing, jobSignature

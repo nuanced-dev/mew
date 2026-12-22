@@ -33,6 +33,7 @@ function disposable() {
       return {
         stop() {},
         async invoke(action, options) {
+          if (action === 'localStart' && fake.disconnected) throw Error()
           if (action === 'localStart') fake.started = options
           if (action === 'localCancel') return { active: false, status: 'interrupted' }
           if (context.unattended && fake.demoReport && action === 'localStart') {

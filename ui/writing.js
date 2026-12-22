@@ -211,8 +211,9 @@ function discuss(revise) {
     selected.quote.split('\n').map(line => '> ' + line).join('\n') + '\n\n'
   if (revise) passage = { ...selected, id: crypto.randomUUID(), prompt: $('prompt').value.trim() }
   checkpoint()
-  mode.value = 'Local'
-  mode.onchange()
+  writingDraft = true
+  draftRepository = ''
+  if (destination().repository) return selectProject('homeSelect', 'home').then(() => $('prompt').focus())
   $('prompt').focus()
 }
 function reviewReply(run) {

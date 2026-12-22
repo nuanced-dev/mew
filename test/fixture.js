@@ -18,7 +18,9 @@ window.mew = async (action, args) => {
           windowDurationMins: 300, usedPercent: 29, resetsAt: Date.now() / 1000 + 7200 } }] } }
       break
     case 'localState': value = { project: 'Home', status: 'Preview' }; break
-    case 'homeState': value = { projects: [{ id: 'home', name: 'Home' }], selected: 'home', runs: [] }; break
+    case 'homeRepository': state.repository = args.repository; break
+    case 'homeSelect': delete state.repository; break
+    case 'homeState': value = { repository: state.repository, projects: [{ id: 'home', name: 'Home' }], selected: 'home', runs: [] }; break
     case 'state': break;
     case 'poll': state.connected = true; break
     case 'logout': sessionStorage.clear(); return {}
@@ -37,6 +39,9 @@ window.mew = async (action, args) => {
     case 'list': value = state.history.slice().reverse(); break
     case 'cancel': run.status = 'cancelled'; break
     default: value = { status: 'Preview only', project: 'Home' }
+  }
+  if (action === 'homeRepository' || action === 'homeSelect') {
+    value = { repository: state.repository, projects: [{ id: 'home', name: 'Home' }], selected: 'home', runs: [] }
   }
   sessionStorage.demo = JSON.stringify(state)
   return { value: value ?? state }
