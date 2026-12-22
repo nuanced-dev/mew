@@ -488,16 +488,25 @@ struct Workspace: View {
         }
       }
       if let item = home.timeline.pending {
-        Text(item.project.shortName).font(.caption.weight(.medium)).foregroundStyle(
-          Color.primary.opacity(0.72)
-        )
-        .lineLimit(1).truncationMode(.middle)
+        // Give the delivery warning and both actions priority in a short window.
+        ViewThatFits(in: .vertical) {
+          VStack(alignment: .leading, spacing: 0) {
+            Text(item.project.shortName).font(.caption.weight(.medium)).foregroundStyle(
+              Color.primary.opacity(0.72)
+            )
+            .lineLimit(1).truncationMode(.middle)
+            Text(item.prompt).lineLimit(size.isAccessibilitySize ? 1 : 3).padding(.vertical, 5)
+          }
+          Text(item.prompt).font(.subheadline).lineLimit(1)
+            .accessibilityLabel(item.project.shortName + ", " + item.prompt)
+        }
         .padding(.top, 14)
-        Text(item.prompt).lineLimit(size.isAccessibilitySize ? 1 : 3).padding(.vertical, 5)
+        .layoutPriority(-1)
         if home.busy {
           ProgressView("Sending").padding(.vertical)
         } else {
           Text("Delivery unconfirmed. Retry uses the same request.").font(.footnote)
+            .minimumScaleFactor(0.6)
             .foregroundStyle(Color.primary.opacity(0.72))
           ViewThatFits(in: .horizontal) {
             HStack(spacing: 20) { retryButtons }

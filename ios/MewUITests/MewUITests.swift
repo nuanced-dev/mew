@@ -157,6 +157,8 @@ final class MewUITests: XCTestCase {
     app.buttons["Send cloud run"].tap()
     let retry = app.buttons["Retry submission"]
     XCTAssertTrue(retry.waitForExistence(timeout: 4))
+    XCTAssertTrue(
+      app.staticTexts["Delivery unconfirmed. Retry uses the same request."].isHittable)
     XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
     XCTAssertGreaterThanOrEqual(app.buttons["Dismiss"].frame.height, 44)
     capture("retry")
