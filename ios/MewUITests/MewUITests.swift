@@ -202,12 +202,29 @@ final class MewUITests: XCTestCase {
       NSPredicate(format: "label CONTAINS 'Compare weather station readings'")
     ).firstMatch
     XCTAssertTrue(summary.waitForExistence(timeout: 12))
+    let earlier = app.staticTexts["What does the README say?"]
+    XCTAssertTrue(earlier.isHittable)
+    capture("maximumHome")
+    try auditHome(app)
+
     let field = app.textFields["composer"]
     field.tap()
     field.typeText("Keep the measurements")
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
     app.buttons["Send cloud run"].tap()
     let retry = app.buttons["Retry submission"]
     XCTAssertTrue(retry.waitForExistence(timeout: 6))
+    // The offline response can arrive while the keyboard is still leaving.
+    // Check the final recovery layout as well as the earlier prompt at full size.
+    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+    let warning = app.staticTexts["Delivery unconfirmed. Retry uses the same request."]
+    let dismiss = app.buttons["Dismiss"]
+    XCTAssertTrue(warning.isHittable && retry.isHittable && dismiss.isHittable)
+    XCTAssertLessThanOrEqual(warning.frame.maxY, retry.frame.minY)
+    XCTAssertLessThanOrEqual(retry.frame.maxX, dismiss.frame.minX)
+    XCTAssertLessThanOrEqual(dismiss.frame.maxY, app.windows.firstMatch.frame.maxY)
+    XCTAssertFalse(summary.exists)
+    capture("maximumDelivery")
     try auditHome(app)
     retry.tap()
     let cancel = app.buttons["Cancel"].firstMatch
@@ -248,6 +265,16 @@ final class MewUITests: XCTestCase {
     app.buttons["Dismiss keyboard"].tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
     XCTAssertEqual(field.value as? String, "Check the project introduction")
+
+    // Relaunch in landscape and verify the draft before changing projects.
+    app.terminate()
+    app.launchArguments = ["-fixture", "-interactive", "-longProject"]
+    app.launch()
+    XCTAssertTrue(field.waitForExistence(timeout: 12))
+    XCTAssertTrue(reply.waitForExistence(timeout: 5))
+    XCTAssertGreaterThan(app.windows.firstMatch.frame.width, app.windows.firstMatch.frame.height)
+    XCTAssertEqual(field.value as? String, "Check the project introduction")
+    capture("landscapeRestored")
 
     // A long URL used to push the project action underneath the keyboard.
     let picker = app.buttons["projectPicker"]

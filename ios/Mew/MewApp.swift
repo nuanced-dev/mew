@@ -768,6 +768,10 @@ struct Workspace: View {
             } else {
               ViewThatFits(in: .horizontal) {
                 HStack(spacing: size.needsCompactControls ? 10 : 20) { retryButtons() }
+                if size.isAccessibilitySize {
+                  HStack(spacing: 16) { retryButtons(compact: true) }
+                    .padding(.vertical, 8)
+                }
                 VStack(alignment: .leading) { retryButtons() }
               }
             }
