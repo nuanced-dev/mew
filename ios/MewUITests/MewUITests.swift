@@ -129,6 +129,16 @@ final class MewUITests: XCTestCase {
     capture("pinnedRunning")
     try auditHome(app)
 
+    app.buttons["activeWork"].tap()
+    let done = app.buttons["Done"].firstMatch
+    XCTAssertTrue(done.waitForExistence(timeout: 5))
+    XCTAssertTrue(done.isHittable)
+    capture("darkWork")
+    try auditHome(app)
+    done.tap()
+    XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(cancel.isHittable)
+
     // Sending replaces the editor. An earlier run must still be reachable
     // if the next request times out in landscape.
     let next = "Check the report"
@@ -474,6 +484,7 @@ final class MewUITests: XCTestCase {
       NSPredicate(format: "label CONTAINS 'Review the README'")
     ).firstMatch
     XCTAssertTrue(workItem.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Done"].firstMatch.isHittable)
     capture("work")
     try auditHome(app)
     workItem.tap()
@@ -491,8 +502,12 @@ final class MewUITests: XCTestCase {
     app.buttons["projectPicker"].tap()
     XCTAssertTrue(app.buttons["Use project"].waitForExistence(timeout: 3))
     capture("projects")
+    try auditHome(app)
     let url = app.textFields["Repository URL"]
-    url.tap()
+    // A tap just below the placeholder should focus the editor too.
+    url.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      .withOffset(CGVector(dx: 0, dy: 19)).tap()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
     url.typeText("https://github.com/octocat/Docs")
     app.buttons["Use project"].tap()
     XCTAssertTrue(app.buttons["Use project"].waitForNonExistence(timeout: 4))

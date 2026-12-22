@@ -265,7 +265,7 @@ struct Workspace: View {
           if home.timeline.runs.isEmpty { Text("No runs yet").foregroundStyle(.secondary) }
         }
         .navigationTitle("History").navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("Done") { history = false } }
+        .toolbar { Button("Done") { history = false }.tint(.primary) }
       }
     }
     .sheet(item: $failure) { run in
@@ -288,7 +288,7 @@ struct Workspace: View {
             }
           }
         }.navigationTitle(run.failure ?? "Run details").navigationBarTitleDisplayMode(.inline)
-          .toolbar { Button("Done") { failure = nil } }
+          .toolbar { Button("Done") { failure = nil }.tint(.primary) }
       }
     }
     .sheet(isPresented: $project) {
@@ -307,17 +307,7 @@ struct Workspace: View {
     NavigationStack {
       List {
         Section {
-          TextField(
-            "Repository URL", text: $repo,
-            prompt: Text(
-              verbatim: size.isAccessibilitySize ? "URL" : "https://github.com/owner/repo"
-            ).foregroundStyle(
-              Color.primary.opacity(0.72)), axis: .vertical
-          )
-          // The example URL takes one line. A pasted address can wrap.
-          .lineLimit(1...(repo.isEmpty ? 1 : 4)).frame(minHeight: 44)
-          .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-          .accessibilityLabel("Repository URL")
+          RepositoryField(repo: $repo)
           let url = repo.trimmingCharacters(in: .whitespacesAndNewlines)
           Button("Use project") { select(url) }
             .buttonStyle(ProjectActionStyle()).disabled(!Home.validProject(url))
@@ -349,6 +339,7 @@ struct Workspace: View {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { project = false } }
       }
     }
+    .tint(.primary)
     .presentationBackground(Color(uiColor: .systemGroupedBackground))
   }
 
@@ -645,7 +636,6 @@ struct Workspace: View {
   var workPanel: some View {
     NavigationStack {
       List { workRows }
-        .tint(.primary)
         .scrollContentBackground(.hidden)
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
         .navigationTitle("Active Work").navigationBarTitleDisplayMode(.inline)
@@ -653,6 +643,7 @@ struct Workspace: View {
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbar { Button("Done") { work = false } }
     }
+    .tint(.primary)
     .onDisappear {
       workDismissal?.invalidate()
       workDismissal = nil
@@ -863,6 +854,34 @@ struct Workspace: View {
   }
 }
 
+private struct RepositoryField: View {
+  @Binding var repo: String
+  @Environment(\.dynamicTypeSize) private var size
+  @FocusState private var active: Bool
+
+  var body: some View {
+    // Reserve two lines at smaller sizes so the editor itself has a usable
+    // hit area, including when the system scales a medium sheet down.
+    let minimumLines = size >= .xxxLarge ? 1 : 2
+    VStack {
+      TextField(
+        "Repository URL", text: $repo,
+        prompt: Text(
+          verbatim: size.isAccessibilitySize ? "URL" : "https://github.com/owner/repo"
+        ).foregroundStyle(
+          Color.primary.opacity(0.72)), axis: .vertical
+      )
+      .focused($active)
+      .lineLimit(minimumLines...(repo.isEmpty ? minimumLines : 4))
+      .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+      .accessibilityLabel("Repository URL")
+    }
+    .frame(minHeight: 48)
+    .contentShape(Rectangle())
+    .onTapGesture { active = true }
+  }
+}
+
 private struct ProjectTitle: View {
   let project: String
   let compact: String
@@ -1011,7 +1030,7 @@ struct Settings: View {
           Button("Sign out", role: .destructive) { signingOut = true }.disabled(home.busy)
         }
       }.navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("Done") { dismiss() } }
+        .toolbar { Button("Done") { dismiss() }.tint(.primary) }
         .confirmationDialog(
           "Clear this device’s session, drafts and pending request?", isPresented: $signingOut,
           titleVisibility: .visible
