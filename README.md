@@ -36,3 +36,22 @@ To build without installing, run `bash package-mac.sh node_modules/electron/dist
 ### iPhone and iPad
 
 Open [ios/Mew.xcodeproj](ios/Mew.xcodeproj) to build the native SwiftUI cloud client. See [iOS setup and limitations](ios/README.md) for pairing, offline checks and artwork credits.
+
+### Mac release builds
+
+Use Node 24 on Apple silicon in a clean checkout. Run `npm ci`, export `MEW_RELEASE_VERSION=0.1.1` (or another stable three-part version), then run `npm run package:mac` and `npm run test:package`. The output is `out/Mew-darwin-arm64/Mew.app`. Packaging refuses to overwrite it. The local signature is ad hoc. Hosted release automation signs and notarizes the final app. See [release notes](RELEASE_NOTES.md) and the [release skill](.codex/skills/mew-release/SKILL.md).
+
+Developer ID builds check [Mew releases](https://github.com/nuanced-dev/mew/releases) after startup and every six hours. Use **Mew → Check for Updates…** to check manually. Downloading requires confirmation. Finish active runs and save work before restarting or quitting to install. Development and ad hoc copies require a manual first installation of a signed release. Preserve the existing profile. If macOS denies Keychain access after the signer changes, stop and resolve access before attempting to pair again.
+
+Each stable `vX.Y.Z` release includes `Mew-mac-arm64.dmg`, `Mew-mac-arm64.zip` containing Mew.app at its root, `SHA256SUMS` and `mew-update.json`. The manifest is a JSON object with these fields.
+
+| Field | Value |
+| --- | --- |
+| version | X.Y.Z matching the release tag |
+| platform | darwin |
+| arch | arm64 |
+| file | Mew-mac-arm64.zip |
+| size | Exact ZIP length in bytes, at most 512 MiB |
+| sha256 | Lowercase hexadecimal digest of the finished ZIP |
+
+Mew selects the highest stable release, verifies the archive locally and passes it to the native Mac updater for signature verification. The manifest cannot redirect the app to another repository.

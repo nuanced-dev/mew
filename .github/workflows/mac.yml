@@ -1,0 +1,29 @@
+name: Mac source checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      MEW_RELEASE_VERSION: 0.1.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm run package:mac
+      - run: npm run test:package
+      - run: npx playwright install chromium --only-shell
+      - run: node test/theme.cjs

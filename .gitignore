@@ -4,3 +4,4 @@ evidence/
 /.demo/
 xcuserdata/
 *.xcuserstate
+out/

@@ -9,7 +9,9 @@
     "start": "electron .",
     "mew": "electron .",
     "test": "node --test test/*.test.cjs",
-    "preview": "node test/preview.cjs"
+    "preview": "node test/preview.cjs",
+    "package:mac": "node node_modules/electron/install.js && bash package-mac.sh",
+    "test:package": "node test/package.cjs"
   },
   "devDependencies": {
     "electron": "45.8.2",
