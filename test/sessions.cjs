@@ -17,7 +17,7 @@ const objectives = [1,2].map(() => ({kind:'checkpoint',runId:randomUUID(),checkp
   pin:'octocat/hello-world@' + '2'.repeat(40),command:'mew-agent',credential:'mew-openai'}))
 history.push(...objectives.map(record=>({record})))
 const second = randomUUID()
-let missingRoute, legacy, nextTitle, saved = '', title, invited, joined, revoked, drop, offline
+let deniedRead, missingRoute, legacy, nextTitle, saved = '', title, invited, joined, revoked, drop, offline
 const service = http.createServer(async (req,res) => {
   const index = req.headers.authorization === 'Bearer sam' ? 0 : 1
   assert.equal(req.headers.authorization, index ? 'Bearer lee' : 'Bearer sam')
@@ -28,7 +28,7 @@ const service = http.createServer(async (req,res) => {
 
   assert.equal(req.method,'POST')
   assert.equal(req.headers['content-type'],'application/json')
-  if (missingRoute) return res.writeHead(404, {'Content-Type':'text/html'}).end('Not found')
+  if (missingRoute) return res.writeHead(404).end()
   requests.push(data)
   const send = (response, code = 200) => {
     if (data.requestId && code === 200) receipts.set(data.requestId, response)
@@ -50,6 +50,7 @@ const service = http.createServer(async (req,res) => {
     return send({you:person.userId,roster:users.map(u=>({id:u.userId,githubLogin:u.login}))})
   }
   assert.equal(req.url,'/api/mew/v1/sessions')
+  if (deniedRead && data.op === 'read') return send({},403)
   if (index && revoked) return send({},404)
   if (offline) return res.destroy()
   if (legacy && ['project','history'].includes(data.op)) return send({},400)
@@ -227,6 +228,9 @@ async function run() {
   assert.equal(events.length,0)
   await a.locator('#feed').getByText(/decoded COPY/).waitFor()
   assert.equal(await a.locator('#feed strong').allTextContents().then(x=>x.join()),'Sam,Lee')
+  const active = b.locator('#docsComposer [aria-pressed=true]')
+  await active.hover()
+  assert.equal(await active.evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(255, 255, 255)')
   await capture(b,'phone')
   await b.click('#reviewSource')
   await b.locator('#RunReview').getByText(/Run receipts, Git diff/).waitFor()
@@ -343,10 +347,31 @@ async function run() {
   assert(await returned.getByRole('button',{name:'Ask agent'}).isDisabled())
   assert(await returned.locator('#projectPane').isHidden())
   await capture(returned,'legacy')
+  const key = projectId + ':' + second
+  const pointer = () => returned.evaluate(async () => (await window.privateStorage('preferences')).sharedProject)
+  const draft = () => returned.evaluate(key => window.privateStorage('sessionCache',{key}),key)
+  await returned.fill('#docsComposer textarea','Private unsent')
+  assert.equal(await pointer(),key)
   missingRoute = true
   await returned.locator('#lobbyStatus').getByText(/unavailable on this server/).waitFor()
   assert(await returned.locator('#feed').isHidden())
+  assert(await returned.locator('#findProjects').isHidden())
+  assert.equal(await returned.locator('#projectName').textContent(),'')
+  assert.equal(await pointer(),key)
+  assert.equal((await draft()).draft,'Private unsent')
   await capture(returned,'unsupported')
+  await returned.click('#leave')
+  missingRoute = false
+  deniedRead = true
+  await returned.evaluate(() => window.resumeShared())
+  await returned.locator('#lobbyStatus').getByText(/Access unavailable/).waitFor()
+  assert.equal(await pointer(),'')
+  assert.equal(await draft(),null)
+  assert.equal(await returned.locator('#feed').textContent(),'')
+  assert.equal(await returned.locator('#projectName').textContent(),'')
+  assert(await returned.locator('#findProjects').isVisible())
+  assert(!JSON.stringify(requests).includes('Private unsent'))
+  await capture(returned,'read-denied')
   assert.equal(requests.filter(x=>x.op==='invoke').length,2)
   assert.equal(requests.filter(x=>x.op==='message').length,4)
   if (process.argv.includes('--compare-stdin')) {

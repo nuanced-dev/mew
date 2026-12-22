@@ -159,6 +159,7 @@ extension Home {
       guard owner.file == session?.file, pin == sharedPin else { return }
       switch error as? Failure {
       case .expired, .http(403), .http(404): sharedPin = ""
+      case .http(405), .http(501): sharedSummary = nil
       case .http(400): sharedSummary = "Shared sessions"
       default: sharedSummary = "Reconnect to shared project"
       }

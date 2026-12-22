@@ -85,11 +85,7 @@ final class Cloud {
       if fixture { return try mock.handle(request) }
     #endif
     let (data, response) = try await http.data(for: request)
-    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-    // A missing route on older servers must not clear a saved session like a JSON revocation.
-    if path == "/sessions", status == 404, response.mimeType == "text/html" {
-      throw Failure.http(501)
-    }
+    let status = Self.status(for: path, response: response)
     if status == 401 { throw Failure.expired }
     guard (200..<300).contains(status) else { throw Failure.http(status) }
     if status == 204 { return [:] }
@@ -97,5 +93,13 @@ final class Cloud {
       throw Failure.invalid
     }
     return value
+  }
+
+  static func status(for path: String, response: URLResponse) -> Int {
+    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+    // A missing route on older servers must not clear a saved session like a JSON revocation.
+    guard path == "/sessions", status == 404 else { return status }
+    let mime = response.mimeType?.lowercased() ?? ""
+    return mime.hasSuffix("/json") || mime.hasSuffix("+json") ? status : 501
   }
 }

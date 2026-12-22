@@ -22,7 +22,7 @@
 #sessions button {cursor:pointer;color:var(--link);font-weight:550}
 #sessions :disabled{opacity:.55;cursor:default}
 #sessions :focus-visible{outline:2px solid var(--link);outline-offset:-2px}
-#sessions button:enabled:hover{background:color-mix(in srgb,var(--link) 8%,transparent)}
+#sessions button:enabled:not([aria-pressed=true]):hover{background:color-mix(in srgb,var(--link) 8%,transparent)}
 #sessions input{border:1px solid var(--rule);width:100%}
 #sessions .compose{border:1px solid var(--rule);border-radius:24px;padding:6px 10px;box-shadow:0 3px 14px #00000009;max-height:52%;overflow:auto}
 #sessions textarea{width:100%;resize:vertical;display:block}
@@ -77,7 +77,7 @@
 #sessions header.row{flex-wrap:nowrap}
 #sessions #heading{font-size:1.03em;white-space:nowrap;text-overflow:ellipsis;display:block}
 #sessions button:not(.send){color:var(--ink);font-weight:500;background:color-mix(in srgb,var(--ink) 5%,transparent)}
-#sessions button:enabled:not(.send):hover{background:color-mix(in srgb,var(--ink) 10%,transparent)}
+#sessions button:enabled:not(.send,[aria-pressed=true]):hover{background:color-mix(in srgb,var(--ink) 10%,transparent)}
 #sessions button.danger{background:color-mix(in srgb,#e35449 10%,transparent);color:light-dark(#a02926,#ffaaa7)}
 #sessions :focus-visible,#Review :focus-visible{outline:2px solid color-mix(in srgb,var(--accent,#7373de) 45%,transparent);outline-offset:-3px}
 #sessions :is(textarea,input):focus{outline:none;box-shadow:inset 0 0 0 1px var(--rule)}
@@ -176,6 +176,12 @@ dialog#sessions #RunReview{--line:var(--rule);--dim:var(--muted);--sidebar:var(-
 dialog#sessions #RunReview article{white-space:normal}
 dialog#sessions #RunReview small{display:block;margin:10px 0;color:var(--muted)}
 dialog#sessions #RunReview summary{font-weight:600;color:var(--ink)}
+dialog#sessions #RunReview [data-tone=warn]{color:var(--warn)}
+dialog#sessions #RunReview{padding-top:0;scroll-padding-top:64px}
+dialog#sessions #RunReview .review-back{
+  position:sticky;top:0;z-index:1;background:var(--paper);padding:4px 0 8px;
+  border-bottom:1px solid var(--rule);margin-bottom:12px
+}
 dialog#sessions #RunReview pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface-app)}
 
 #sessions :is(.recipients,.segments){

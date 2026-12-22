@@ -135,8 +135,16 @@ test('session routes use the paired cloud adapter and preserve individual runs o
       return reply
     }
   )
-  reply = new Response('', { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8' } })
-  await assert.rejects(invoke('session', { body }), e => e.status === 404 && e.unsupported)
+  for (const type of [undefined, 'text/html; charset=utf-8', 'text/plain', 'application/octet-stream']) {
+    reply = new Response(null, { status:404, headers:type ? { 'Content-Type':type } : {} })
+    await assert.rejects(invoke('session', { body }), e => e.status === 404 && e.unsupported)
+  }
+  for (const type of ['application/problem+json', 'Application/JSON; charset=utf-8']) {
+    reply = new Response('{}', { status:404, headers:{ 'Content-Type':type } })
+    await assert.rejects(invoke('session', { body }), e => e.status === 404 && !e.unsupported)
+  }
+  reply = new Response(null, { status:403 })
+  await assert.rejects(invoke('session', { body }), e => e.status === 403 && !e.unsupported)
   assert.deepEqual(await invoke('list'), [])
   for (const status of [401, 403, 404, 405, 501, 503]) {
     reply = Response.json({}, { status })

@@ -91,7 +91,10 @@ else window.addEventListener('DOMContentLoaded', () => {
     document.getElementById('reviewSource').focus()
   }
   function header() {
-    if (mobile) element(panel, 'button', 'Back to session', back)
+    if (!mobile) return
+    const bar = element(panel, 'div', '')
+    bar.className = 'review-back'
+    element(bar, 'button', 'Back to session', back)
   }
   panel.id = 'RunReview'
   panel.hidden = true
@@ -204,7 +207,10 @@ else window.addEventListener('DOMContentLoaded', () => {
         $('title').textContent = 'Review'
       }
       draw(...args)
-      if (mobile) panel.firstElementChild?.focus()
+      if (mobile) {
+        panel.scrollTop = 0
+        panel.querySelector('.review-back button').focus()
+      }
     },
     update:draw,
     clear() {

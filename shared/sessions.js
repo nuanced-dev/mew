@@ -502,25 +502,23 @@
   }
   function failed(error) {
     clearEvidence()
-    if (unsupported(error)) {
-      unavailable = true
-      online = false
-      reset()
-      publish('')
-      status('Shared sessions are unavailable on this server. Choose Done to return to Home.')
-      return
-    }
-    if ([401,403,404].includes(error.status)) {
-      forget(room ? cacheKey() : pin)
-      drafts.clear()
-      projectId = undefined
+    const missing = unsupported(error)
+    if (missing || [401,403,404].includes(error.status)) {
+      unavailable = missing
+      if (!missing) {
+        forget(room ? cacheKey() : pin)
+        drafts.clear()
+        remember('')
+      }
+      projectId = projectRole = undefined
       el('projectsList').replaceChildren()
       el('projectName').textContent = el('titleField').value = ''
-      remember('')
+      show('findProjects', !missing)
       publish('')
       online = false
       reset()
-      status('Access unavailable. Check your account or ask the project owner.')
+      status(missing ? 'Shared sessions are unavailable on this server. Choose Done to return to Home.'
+        : 'Access unavailable. Check your account or ask the project owner.')
       return
     }
     online = execute = false
@@ -638,6 +636,8 @@
   }
   let projectRole
   async function discover(resume = false) {
+    unavailable = false
+    show('findProjects', true)
     reset()
     projectId = projectRole = undefined
     el('findProjects').textContent = 'Refresh projects'
@@ -667,7 +667,7 @@
     } catch (e) {
       if (ticket !== generation) return
       if (unsupported(e)) return failed(e)
-      if ([401,403].includes(e.status)) {
+      if ([401,403,404].includes(e.status)) {
         forget(pin); remember(''); publish(''); drafts.clear()
         status('Project access unavailable. This account needs Docs project access.')
       } else status('Could not load projects. Refresh to check access.')
