@@ -241,7 +241,7 @@ class Handoff(unittest.TestCase):
             command.return_value.returncode = 0
             command.return_value.stdout = f'"{key}" "unexpected.keychain-db"'.encode()
             with self.assertRaisesRegex(SystemExit, "Profile Keychain isolation failed"):
-                verify.select_profile_keychain(home, key)
+                verify.select_profile_keychain(home, key, migrated=False)
             self.assertEqual(command.call_args.kwargs["env"]["CFFIXED_USER_HOME"], str(home))
 
     def test_post_seed_checks_profile_without_reselecting_or_reading_secrets(self):
@@ -253,16 +253,16 @@ class Handoff(unittest.TestCase):
                 value = f'keychain: "{key}"' if args[1] == "find-generic-password" else f'"{key}"'
                 return verify.subprocess.CompletedProcess(args, 0, stdout=value.encode())
             command.side_effect = response
-            verify.select_profile_keychain(home, key, inspect_only=True)
+            verify.select_profile_keychain(home, key, migrated=True, inspect_only=True)
             self.assertEqual([call.args[0][1:] for call in command.call_args_list], [
                 ["list-keychains", "-d", "user"], ["default-keychain", "-d", "user"],
-                ["find-generic-password", "-s", "Mew Safe Storage", "-a", "Mew"]])
+                ["find-generic-password", "-s", "Mew Safe Storage", "-a", "Mew Key"]])
             for call in command.call_args_list:
                 self.assertEqual(call.kwargs["env"]["CFFIXED_USER_HOME"], str(home))
             command.side_effect = None
             command.return_value.stdout = b'"other.keychain-db"'
             with self.assertRaisesRegex(SystemExit, "Profile Keychain isolation failed"):
-                verify.select_profile_keychain(home, key, inspect_only=True)
+                verify.select_profile_keychain(home, key, migrated=True, inspect_only=True)
 
     def test_native_timeout_reports_only_fixed_checkpoints(self):
         diagnostic = b"private data\nnative-check:launch\nnative-check:profile\nnative-check:private data"

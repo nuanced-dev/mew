@@ -71,7 +71,7 @@ def seed_storage(keychain, executable, unlock):
              "-S", "teamid:" + team[1].decode("ascii"), "-k", unlock, keychain)
 
 
-def select_profile_keychain(home, current, *, inspect_only=False):
+def select_profile_keychain(home, current, *, migrated, inspect_only=False):
     # Electron uses a disposable preferences domain. Check the search list
     # and default there as well as in the runner's security session.
     env = dict(HOME=str(home), CFFIXED_USER_HOME=str(home), PATH="/usr/bin:/bin", TMPDIR=str(home.parent) + "/")
@@ -87,7 +87,10 @@ def select_profile_keychain(home, current, *, inspect_only=False):
         reason = "empty" if not selected else "multiple" if len(selected) > 1 else "mismatch"
         require([Path(p).resolve() for p in selected] == [current.resolve()],
                 f"Profile Keychain isolation failed ({setting}, {reason})")
-    metadata = profile_security("find-generic-password", "-s", "Mew Safe Storage", "-a", "Mew")
+    # Electron's Darwin Safe Storage patch copies the legacy account to
+    # "<app> Key" and deletes the unsuffixed item on first successful use.
+    account = "Mew Key" if migrated else "Mew"
+    metadata = profile_security("find-generic-password", "-s", "Mew Safe Storage", "-a", account)
     source = re.search(r'(?m)^keychain: "([^"]+)"$', metadata)
     require(source and Path(source[1]).resolve() == current.resolve(), "Unexpected Safe Storage Keychain")
 
@@ -109,7 +112,7 @@ def keychains(folder):
             passwords[path] = password
             security("unlock-keychain", "-p", password, path)
             seed_storage(path, folder / "Mew.app/Contents/MacOS/Mew", password)
-        def use(current):
+        def use(current, *, migrated=False):
             # Lock the outgoing item while still selected. Make the incoming
             # Keychain searchable and unlock it before making it the default.
             print("Selecting disposable Keychain", flush=True)
@@ -123,7 +126,7 @@ def keychains(folder):
             require([Path(path).resolve() for path in paths] == [current.resolve()], "Keychain isolation failed")
             selected = shlex.split(security("default-keychain", "-d", "user").decode())
             require([Path(p).resolve() for p in selected] == [current.resolve()], "Unexpected default Keychain")
-            select_profile_keychain(folder / "home", current)
+            select_profile_keychain(folder / "home", current, migrated=migrated)
         yield use, *passwords
     finally:
         print("Restoring runner Keychain selection", flush=True)
@@ -157,12 +160,12 @@ def native(receipt):
             driver("native", "seed", root)
             print("Checking seeded item metadata", flush=True)
             # Observe the same domain Electron used without repairing drift.
-            select_profile_keychain(folder / "home", original, inspect_only=True)
+            select_profile_keychain(folder / "home", original, migrated=True, inspect_only=True)
             before = records(folder)
             use(unavailable)
             driver("native", "denied", root)
             require(before == records(folder), "Unavailable Keychain modified the profile")
-            use(original)
+            use(original, migrated=True)
             for phase in ("restore", "restart", "signed-out"):
                 driver("native", phase, root)
             require(tree_hash(copy) == receipt["signedBundleSha256"], "Application changed during migration")
