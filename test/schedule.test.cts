@@ -1,7 +1,7 @@
-const test = require('node:test')
-const assert = require('node:assert/strict')
-const { disposable } = require('./disposable.cjs')
-const { normalizeAutomationSchedule, nextAutomationOccurrence } = require('../schedule.cjs')
+const test: typeof import('node:test') = require('node:test')
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const { disposable }: import('./disposable.cts').Disposable = require('./disposable.cjs')
+const { normalizeAutomationSchedule, nextAutomationOccurrence }: import('../schedule.cts').Scheduler = require('../schedule.cjs')
 test('P0 local calendar and interval limits', () => {
   const due = nextAutomationOccurrence({ kind: 'daily', time: '09:00', days: [1] }, new Date(2026, 11, 21, 9).getTime())
   assert.equal(due, new Date(2026, 11, 28, 9).getTime())
@@ -45,6 +45,7 @@ test('automation memory survives restart, is isolated per job and a report seals
   const { automations } = await app.invoke('homeAutomation', draft)
   const run = { id: automations[0].id, action: 'run_automation' }
   await app.invoke('homeAutomation', run)
+  assert(app.worker?.tool)
   const { tool } = app.worker
   assert.throws(() => tool('update_automation_memory', { memory: 'x'.repeat(8001) }))
   tool('update_automation_memory', { memory: 'Previous count was three.' })
@@ -52,8 +53,8 @@ test('automation memory survives restart, is isolated per job and a report seals
   assert.throws(() => tool('report_automation_result', { outcome: 'findings', summary: 'Second result' }))
   app.complete = true
   const { runs } = await app.invoke('homeState')
-  assert.equal(runs.at(-1).output, 'Three pear trees')
-  assert.equal(runs.at(-1).report.summary, 'Count new trees?')
+  assert.equal(runs.at(-1)!.output, 'Three pear trees')
+  assert.equal(runs.at(-1)!.report?.summary, 'Count new trees?')
   app.restart()
   await app.invoke('homeAutomation', run)
   assert.equal(app.worker.memory, 'Previous count was three.')
@@ -74,13 +75,14 @@ test('editing keeps cadence and scheduled model defaults stay independent across
   const state = await app.invoke('homeAutomation', { ...patch, name: 'Renamed' })
   assert.equal(state.automations[0].next, job.next)
   app.restart()
+  assert(job.next)
   app.time = job.next
   app.complete = true
   await app.invoke('homeState')
-  assert.equal(app.started.model, 'scheduled')
+  assert.equal(app.started?.model, 'scheduled')
   await app.invoke('homeAutomation', { ...patch, model: 'override' })
   await app.invoke('homeAutomation', { action: 'run_automation', id: job.id })
-  assert.equal(app.started.model, 'override')
+  assert.equal(app.started?.model, 'override')
 })
 
 test('moving a job to another project detaches history and notes while keeping original results', async t => {
@@ -96,5 +98,5 @@ test('moving a job to another project detaches history and notes while keeping o
   const moved = await app.invoke('homeAutomation', { action: 'update_automation', id: job.id, project: other.selected })
   assert.equal(moved.automations[0].memory, undefined)
   assert.deepEqual(moved.automations[0].history, [])
-  assert.equal(moved.runs[0].report.outcome, 'findings')
+  assert.equal(moved.runs[0].report?.outcome, 'findings')
 })

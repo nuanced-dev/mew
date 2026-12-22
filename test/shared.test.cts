@@ -1,13 +1,13 @@
-const test = require('node:test')
-const assert = require('node:assert/strict')
-const { randomUUID } = require('node:crypto')
-const path = require('node:path')
-const fs = require('node:fs')
-const os = require('node:os')
-const { pin, inventory, verifySource, sha } = require('../../../tools/ui.cts')
-const { eligible, componentSource } = require('../channel.cjs')
+const test: typeof import('node:test') = require('node:test')
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const { randomUUID }: typeof import('node:crypto') = require('node:crypto')
+const path: typeof import('node:path') = require('node:path')
+const fs: typeof import('node:fs') = require('node:fs')
+const os: typeof import('node:os') = require('node:os')
+const { pin, inventory, verifySource, sha }: import('../tools/ui.cts').Ui = require('../../../tools/ui.cts')
+const { eligible, componentSource }: import('../channel.cts').Channel = require('../channel.cjs')
 const { advance, composer, revoke } = require('../preferences.cjs')
-const { archive } = require('../release.cjs')
+const { archive }: import('../release.cts').Release = require('../release.cjs')
 
 test('shared channel refuses standalone, older UI, changed version pins and incomplete provenance', () => {
   const current = {
@@ -91,7 +91,7 @@ test('confirmed cloud retry preserves edited drafts and cannot clear another des
   assert.deepEqual(advance(sending, { ...confirmed, token: randomUUID() }), {})
   assert.deepEqual(advance(sending, { ...confirmed, history: [] }).composerDrafts, [draft, local])
   const session = structuredClone(before)
-  const store = { read: () => structuredClone(session), write: value => Object.assign(session, value) }
+  const store = { read: () => structuredClone(session), write: (value:object) => Object.assign(session, value) }
   assert.throws(() =>
     composer(store, 'saveComposerDraft', { entry: ['bad', 'draft', 'file:///tmp', randomUUID()] })
   )
@@ -101,7 +101,7 @@ test('confirmed cloud retry preserves edited drafts and cannot clear another des
 
 test('session outbox stays local to one account and conversation until cleared', () => {
   let state = { token: 'first', history: [] }
-  const store = { read: () => state, write: value => { state = value } }
+  const store = { read: () => state, write: (value:typeof state) => { state = value } }
   const key = randomUUID() + ':' + randomUUID()
   const value = { draft: 'local draft', body: { requestId: randomUUID() } }
   const writer = randomUUID()
@@ -115,16 +115,20 @@ test('session outbox stays local to one account and conversation until cleared',
   assert.equal(composer(store, 'sessionCache', { key }), null)
 })
 
+function cloudError(error:unknown):error is Error & {status:number,unsupported?:boolean} {
+  return error instanceof Error && 'status' in error && typeof error.status === 'number'
+}
+
 test('session routes use the paired cloud adapter and preserve individual runs on older servers', async () => {
   const token = randomUUID()
   const profile = { token, history: [], pending: { requestId: randomUUID() } }
   const before = structuredClone(profile)
   const body = { op: 'list', projectId: randomUUID() }
-  let reply
+  let reply:Response
   const invoke = require('../cloud.cjs').cloud(
     { read: () => profile, write: assert.fail },
     assert.fail,
-    async (url, init) => {
+    async (url:string, init:{headers:Record<string,string>,redirect:string,method:string,body:string}) => {
       assert.equal(init.headers.Authorization, 'Bearer ' + token)
       assert.equal(init.redirect, 'error')
       if (url === 'https://app.nuanced.dev/api/mew/v1/runs') {
@@ -139,18 +143,18 @@ test('session routes use the paired cloud adapter and preserve individual runs o
   )
   for (const type of [undefined, 'text/html; charset=utf-8', 'text/plain', 'application/octet-stream']) {
     reply = new Response(null, { status:404, headers:type ? { 'Content-Type':type } : {} })
-    await assert.rejects(invoke('session', { body }), e => e.status === 404 && e.unsupported)
+    await assert.rejects(invoke('session', { body }), e => cloudError(e) && e.status === 404 && e.unsupported)
   }
   for (const type of ['application/problem+json', 'Application/JSON; charset=utf-8']) {
     reply = new Response('{}', { status:404, headers:{ 'Content-Type':type } })
-    await assert.rejects(invoke('session', { body }), e => e.status === 404 && !e.unsupported)
+    await assert.rejects(invoke('session', { body }), e => cloudError(e) && e.status === 404 && !e.unsupported)
   }
   reply = new Response(null, { status:403 })
-  await assert.rejects(invoke('session', { body }), e => e.status === 403 && !e.unsupported)
+  await assert.rejects(invoke('session', { body }), e => cloudError(e) && e.status === 403 && !e.unsupported)
   assert.deepEqual(await invoke('list'), [])
   for (const status of [401, 403, 404, 405, 501, 503]) {
     reply = Response.json({}, { status })
-    await assert.rejects(invoke('session', { body }), e => e.status === status && !e.unsupported)
+    await assert.rejects(invoke('session', { body }), e => cloudError(e) && e.status === status && !e.unsupported)
     assert.equal((await invoke('state')).connected, true)
   }
   reply = Response.json({ sessions: [] })
@@ -161,25 +165,25 @@ test('session routes use the paired cloud adapter and preserve individual runs o
 test('session cleanup requires confirmed scope and fences stale saves across grants', async () => {
   const projectId = randomUUID(), sessionId = randomUUID()
   const keys = [projectId + ':' + sessionId, projectId + ':' + randomUUID(), randomUUID() + ':' + randomUUID()]
-  let profile = { token:randomUUID(), history:[], preferences:{ sharedProject:keys[1], size:'Large' },
+  let profile = { sessionCache:{} as Record<string,unknown>, token:randomUUID(), history:[], preferences:{ sharedProject:keys[1], size:'Large' },
     composerDrafts:[['local','personal']] }
-  const store = { read:()=>profile, write:value=>{ profile=value },
-    revoke:(project,room)=>revoke(store,project,room) }
+  const store = { read:()=>profile, write:(value:typeof profile)=>{ profile=value },
+    revoke:(project:string,room?:string)=>revoke(store,project,room) }
   const writers = keys.map(() => randomUUID())
-  function save(i) {
+  function save(i:number) {
     composer(store,'saveSessionCache',{key:keys[i],writer:writers[i],value:{draft:'private',body:{requestId:randomUUID()}}})
   }
   keys.forEach((key,i) => { composer(store,'sessionCache',{key,writer:writers[i]}); save(i) })
-  let reply, list = Response.json({sessions:[]})
-  const invoke = require('../cloud.cjs').cloud(store,null,async (_,options) =>
+  let reply:Response, list = Response.json({sessions:[]})
+  const invoke = require('../cloud.cjs').cloud(store,null,async (_:string,options:{body:string}) =>
     JSON.parse(options.body).op === 'list' ? list.clone() : reply)
-  async function deny(op,status,error) {
+  async function deny(op:string,status:number,error?:string) {
     reply = Response.json({error},{status})
-    await assert.rejects(invoke('session',{body:{op,projectId,sessionId}}),e=>e.status===status)
+    await assert.rejects(invoke('session',{body:{op,projectId,sessionId}}),e=>cloudError(e) && e.status===status)
   }
   const unavailable = 'Session unavailable.'
   for (const [op,status,error] of [['read',503],['read',401,'Proxy'],['read',404,'Unknown route'],
-    ['read',403],['checkpoint',404,unavailable],['invoke',403,'Permission denied.'],['projects',404,unavailable]]) {
+    ['read',403],['checkpoint',404,unavailable],['invoke',403,'Permission denied.'],['projects',404,unavailable]] as const) {
     await deny(op,status,error)
     assert.deepEqual(Object.keys(profile.sessionCache),keys)
   }

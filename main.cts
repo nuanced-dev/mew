@@ -4,25 +4,15 @@ const fs: typeof import('node:fs') = require('node:fs')
 const path: typeof import('node:path') = require('node:path')
 type Account = import('./cloud.cts').Account
 type Arguments = Record<string, unknown>
-interface HomeState {
-  days?: unknown
-  selected?: string
-  repository?: string
-  runs?: { project: string, active?: boolean }[]
-  projects?: { id: string, repository?: string }[]
-}
+type HomeState = import('./home-types').Home
+type Supervisor = ReturnType<import('./home.cts').HomeFactory>
 type Profile = import('./preferences.cts').Profile & { home?: HomeState, library?: string } & Arguments
-interface Supervisor {
-  tick(): Promise<void>
-  stop(): void
-  invoke(action: string, args: Arguments | undefined, shared: boolean): Promise<unknown>
-}
 const { cloud }: {cloud: import('./cloud.cts').Cloud} = require('./cloud.cjs')
 const { local }: {local: import('./local.cts').Local} = require('./local.cjs')
 
 const pkg = require('./package.json')
 const shared = pkg.renderer === 'shared'
-const runtime = shared ? require('./runtime.cjs') : undefined
+const runtime: import('./shared/runtime.cts').Runtime | undefined = shared ? require('./runtime.cjs') : undefined
 const preferences: import('./preferences.cts').Preferences | undefined = shared ? require('./preferences.cjs') : undefined
 const checkingPackage = shared && process.argv.includes('--verify-shared')
 if (pkg.renderer && !shared && pkg.renderer !== 'standalone') throw Error('Unknown Mew renderer')
@@ -228,7 +218,8 @@ else app.whenReady().then(async () => {
         } finally { signingOut = false }
       }
       if (action.startsWith('home') && (await api('state')).connected) {
-        supervisor ??= require('./home.cjs').home(root, dialog, history && { ...history }, saveHome) as Supervisor
+        const { home }: {home: import('./home.cts').HomeFactory} = require('./home.cjs')
+        supervisor ??= home(root, dialog, history && { ...history }, saveHome)
         return { value: await supervisor.invoke(action, args, shared) }
       }
       if (action.endsWith('Markdown') && (await api('state')).connected && !signingOut)

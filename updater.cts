@@ -69,7 +69,7 @@ async function download(update: Update, file: string, transport: Transport = fet
 }
 
 // Squirrel.Mac receives only the verified bytes. It checks the app signature.
-async function stage(native: Pick<Electron.AutoUpdater, 'once' | 'off' | 'setFeedURL' | 'checkForUpdates'>, update: Update, transport: Transport = fetch) {
+async function stage(native: Pick<Electron.AutoUpdater, 'setFeedURL' | 'checkForUpdates'> & Pick<import('node:events').EventEmitter, 'once' | 'off'>, update: Update, transport: Transport = fetch) {
   const shared = channel?.eligible(installed, update, update.version)
   const dir = await mkdtemp(join(tmpdir(), 'mew-update-'))
   const file = join(dir, archive)
@@ -176,3 +176,4 @@ function installUpdates({ app, Menu, MenuItem, autoUpdater, dialog }: typeof imp
 }
 
 module.exports = { installUpdates, latest, stage }
+export type Updater = {installUpdates:typeof installUpdates, latest:typeof latest, stage:typeof stage}

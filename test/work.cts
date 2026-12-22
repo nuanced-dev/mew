@@ -1,12 +1,12 @@
-const assert = require('node:assert/strict')
-const { chromium } = require('playwright')
-const { disposable } = require('./disposable.cjs')
-const server = require('./preview.cjs')
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const { chromium }: typeof import('playwright') = require('playwright')
+const { disposable }: import('./disposable.cts').Disposable = require('./disposable.cjs')
+const server: import('node:http').Server = require('./preview.cjs')
 
 async function testWork() {
-  const browser = await chromium.launch()
+  const browser = await chromium.launch({executablePath:process.env.MEW_TEST_CHROMIUM})
   const app = disposable()
-  const errors = []
+  const errors: string[] = []
   try {
     server.listen(4178, '127.0.0.1')
     const { selected } = await app.invoke('homeAdd')
@@ -17,10 +17,10 @@ async function testWork() {
     page.setDefaultTimeout(4000)
     page.on('pageerror', e => errors.push(e.message))
     let waiting = true
-    await page.exposeFunction('demoHome', async (action, args) => {
+    await page.exposeFunction('demoHome', async (action: string, args: Record<string,unknown>) => {
       try {
         const value = structuredClone(await app.invoke(action, args))
-        if (waiting) value.runs.find(r => r.id === child.id).status = 'Question'
+        if (waiting) value.runs.find((r:{id:string}) => r.id === child.id)!.status = 'Question'
         return { value }
       } catch { return { error:true } }
     })
@@ -53,11 +53,11 @@ async function testWork() {
     assert.equal(await title.inputValue(), 'Finish report')
     await page.getByText(/Also today/).click()
     await page.getByTitle('Four').waitFor()
-    for (const [width, colorScheme] of [[390,'dark'],[1080,'light']]) {
+    for (const [width, colorScheme] of [[390,'dark'],[1080,'light']] as const) {
       await page.setViewportSize({width,height:650})
       await page.emulateMedia({colorScheme})
       assert.ok(await page.evaluate(theme => document.documentElement.scrollWidth <= innerWidth &&
-        document.querySelector('#send').getBoundingClientRect().bottom <= innerHeight &&
+        document.querySelector('#send')!.getBoundingClientRect().bottom <= innerHeight &&
         getComputedStyle(document.documentElement).colorScheme === theme, colorScheme))
     }
     const { revision } = await app.tool('read_priorities')

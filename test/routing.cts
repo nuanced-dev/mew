@@ -1,23 +1,24 @@
 // Exercise the actual renderer, Home supervisor and cloud client. No live account or worker.
-const assert = require('node:assert/strict')
-const { resolve } = require('node:path')
-const { pathToFileURL } = require('node:url')
-const { chromium } = require('playwright')
-const { disposable } = require('./disposable.cjs')
-const { cloud } = require('../cloud.cjs')
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const { resolve }: typeof import('node:path') = require('node:path')
+const { pathToFileURL }: typeof import('node:url') = require('node:url')
+const { chromium }: typeof import('playwright') = require('playwright')
+const { disposable }: import('./disposable.cts').Disposable = require('./disposable.cjs')
+declare function syncHome():Promise<unknown>
+const { cloud }: {cloud:import('../cloud.cts').Cloud} = require('../cloud.cjs')
 
 async function check() {
   const browser = await chromium.launch({ executablePath: process.env.MEW_TEST_CHROMIUM })
   let app = disposable()
   try {
-    let session = { token: 'fixture', history: [] }
+    let session: import('../cloud.cts').Account | null = { token: 'fixture', history: [] }
     let offline = false, cancelFails = false
-    const posts = [], errors = []
+    const posts: {prompt:string, requestId:string}[] = [], errors: string[] = []
     const repository = 'https://github.com/example/Orchard'
     let api = cloud({ read: () => session, write: value => { session = value } }, () => {}, async (url, options) => {
       if (url.endsWith('/runs')) {
         if (!options.body) return Response.json({ runs: [] })
-        posts.push(JSON.parse(options.body))
+        posts.push(JSON.parse(String(options.body)))
         if (offline) throw Error()
         return Response.json({ id: 'run-' + posts.length })
       }
@@ -26,7 +27,7 @@ async function check() {
     const page = await browser.newPage({ viewport: { width: 680, height: 620 } })
     page.on('pageerror', error => errors.push(error.message))
     page.setDefaultTimeout(4500)
-    await page.exposeFunction('mew', async (action, args) => {
+    await page.exposeFunction('mew', async (action: string, args: Record<string,unknown>) => {
       try {
         if (action === 'homeCancel' && cancelFails) throw Error()
         if (action === 'logout') { app.close(); app = disposable() }
@@ -34,15 +35,15 @@ async function check() {
         return { value: await (action.startsWith('home') ? app.invoke(action, args) : api(action, args)) }
       } catch { return { error: true } }
     })
-    await page.goto(pathToFileURL(resolve(process.argv[2] || '.', 'ui/index.html')).href)
+    await page.goto(pathToFileURL(resolve(process.argv[2] || resolve(__dirname, '..'), 'ui/index.html')).href)
     const prompt = page.locator('#prompt')
-    const send = async text => {
+    const send = async (text:string) => {
       await prompt.fill(text)
       await prompt.press('Control+Enter')
     }
     await prompt.waitFor()
     assert.equal(await page.locator('#composer select').count(), 0)
-    for (const colorScheme of ['light', 'dark']) {
+    for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme })
       await prompt.focus()
       await prompt.press('Tab')
@@ -52,7 +53,7 @@ async function check() {
       await page.keyboard.press('Escape')
       await page.locator('#prompt:focus').waitFor()
       assert.deepEqual(await prompt.evaluate(el => [getComputedStyle(el).padding, getComputedStyle(document.body).backgroundColor,
-        el.getBoundingClientRect().left === document.querySelector('#messages').getBoundingClientRect().left]),
+        el.getBoundingClientRect().left === document.querySelector('#messages')!.getBoundingClientRect().left]),
       ['0px', colorScheme === 'light' ? 'rgb(245, 246, 250)' : 'rgb(15, 16, 20)', true])
     }
     await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -70,7 +71,7 @@ async function check() {
     await page.getByText('Home · Local · Running').waitFor()
     await page.locator('#messages .question').first().selectText()
     await page.evaluate(() => syncHome())
-    assert.equal(await page.evaluate(() => getSelection().toString()), 'Plan today')
+    assert.equal(await page.evaluate(() => getSelection()!.toString()), 'Plan today')
     assert.ok(await app.tool('read_priorities'))
     await send('Keep planning')
     await page.getByText(/↳ Keep planning/).waitFor()
@@ -126,7 +127,7 @@ async function check() {
     await page.locator('#project', { hasText: 'GitHub' }).waitFor()
     await send('Override')
     await page.locator('#messages .question', { hasText: 'Override' }).waitFor()
-    assert.equal(posts.at(-1).prompt, 'Override')
+    assert.equal(posts.at(-1)!.prompt, 'Override')
     await page.click('[data-pane=Writing]')
     await page.click('#openFile')
     await prompt.fill('Keep this message')
@@ -166,7 +167,7 @@ async function check() {
     app.disconnected = true
     // Recreate the isolated cloud client at the new account boundary.
     api = cloud({ read: () => session, write: value => { session = value } }, () => {}, async (_, options) => {
-      if (options.body) posts.push(options.body)
+      if (options.body) posts.push(JSON.parse(String(options.body)))
       return Response.json({ runs: [] })
     })
     await page.reload()

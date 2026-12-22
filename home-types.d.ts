@@ -1,4 +1,4 @@
-export interface Project {id:string, name:string, path?:string, source?:string, branch?:string, repository?:string}
+export interface Project {id:string, name:string, path?:string, source?:string, branch?:string, base?:string, repository?:string}
 export interface Run {
   id:string
   project:string

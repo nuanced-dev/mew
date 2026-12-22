@@ -252,8 +252,33 @@
       const rows = value[field]
       if (!Array.isArray(rows) || rows.some(row => !row || typeof row !== 'object' || Array.isArray(row))) throw Error('Invalid session list')
     }
-    if (body.op === 'history' && (typeof value.execute !== 'boolean' || typeof value.credentials !== 'boolean'))
-      throw Error('Invalid session permissions')
+    if (body.op === 'history') {
+      // Messaging-only hosts can omit the credential flag.
+      if (value.credentials === undefined) value.credentials = false
+      if (typeof value.execute !== 'boolean' || typeof value.credentials !== 'boolean')
+        throw Error('Invalid session permissions')
+      for (const event of value.events as Record<string,unknown>[]) {
+        if (typeof event.kind !== 'string' || typeof event.run !== 'string' ||
+            !Number.isSafeInteger(event.seq)) throw Error('Invalid run event')
+      }
+    }
+    if (body.op === 'list') {
+      for (const item of value.sessions as Record<string,unknown>[]) {
+        if (typeof item.sessionId !== 'string' || !uuid.test(item.sessionId) || typeof item.title !== 'string' ||
+            typeof item.role !== 'string' || !['owner','member','viewer'].includes(item.role) ||
+            (item.accepted !== undefined && typeof item.accepted !== 'boolean')) throw Error('Invalid room')
+      }
+    }
+    if (body.op === 'project' && body.request?.task === 'recover') {
+      if (value.projectId !== body.projectId || !Number.isSafeInteger(value.revision)) throw Error('Invalid project')
+      for (const {record} of value.history as Record<string,unknown>[]) {
+        if (!record || typeof record !== 'object' || !('kind' in record) || typeof record.kind !== 'string')
+          throw Error('Invalid project record')
+        if (record.kind === 'checkpoint' && (!('checkpointId' in record) || typeof record.checkpointId !== 'string' ||
+            !('runId' in record) || typeof record.runId !== 'string' || !('pin' in record) || typeof record.pin !== 'string'))
+          throw Error('Invalid checkpoint')
+      }
+    }
     if (body.op === 'read' && !Number.isSafeInteger(value.cursor)) throw Error('Invalid session cursor')
     if (body.op === 'create' && typeof value.sessionId !== 'string') throw Error('Missing session ID')
     return value
@@ -817,7 +842,9 @@
     return typeof draft === 'string' && (!recipient || ['message','invoke','steer'].includes(recipient.mode)) &&
       (!selection || (Array.isArray(selection) && selection.length === 3 && Number.isInteger(selection[0]) &&
         Number.isInteger(selection[1]) && ['none','forward','backward'].includes(selection[2]))) &&
-      (!body || (typeof body.op === 'string' && body.projectId === projectId && body.sessionId === room?.sessionId))
+      (!body || (['message','invoke','steer','cancel','project','invite'].includes(body.op) &&
+        body.projectId === projectId && body.sessionId === room?.sessionId &&
+        (body.op === 'project' ? body.request?.task === 'append' : typeof body.requestId === 'string' && uuid.test(body.requestId))))
   }
   function restoreDraft(saved?: SessionDraft) {
     if (!room || !saved) return

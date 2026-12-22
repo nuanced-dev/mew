@@ -24,11 +24,11 @@ The [standalone UI](ui/index.html) has its own fixture and layout. Check common 
 
 ## Component inventory
 
-Start at the [Mac integration](shared/components.jsx). Reuse public exports from the [pinned UI package](tools/ui.lock.json). Keep host layout outside shared controls and respect the scope boundaries in [Mew styles](shared/style.css).
+Start at the [Mac integration](shared/components.tsx). Reuse public exports from the [pinned UI package](tools/ui.lock.json). Keep host layout outside shared controls and respect the scope boundaries in [Mew styles](shared/style.css).
 
 - **Conversation** uses `HomeThreads` for Home. Follow the existing `ThreadUiRoot` and `ChatComposer` integration for session input. Preserve draft identity and selection across remounts.
 - **Commands** use `CommandButton` and `Icon`. Give icon buttons accessible names. Use native links for navigation and native field semantics for choices. Keep quiet utilities visually secondary to the commitment.
-- **Documents** use `HomeDivider`, `BesideToolbar`, `FileEditor` and `DocumentFooter`. Preserve editor history, selection anchors and the stylesheet nonce. Keep [review behavior](shared/review.js) tied to the original passage.
+- **Documents** use `HomeDivider`, `BesideToolbar`, `FileEditor` and `DocumentFooter`. Preserve editor history, selection anchors and the stylesheet nonce. Keep [review behavior](shared/review.ts) tied to the original passage.
 - **Settings** use `SettingsPage`, `SettingsSection` and `SettingsRow`. Distinguish immediate changes from choices awaiting confirmation. Mark pending actions busy and prevent duplicate submissions.
 
 ## Color and depth
@@ -66,4 +66,4 @@ Run the host checks from the repository root after UI edits.
 npm run design:check
 ```
 
-The [checks](test/design.test.cjs) exercise draft routing, review markers and recovery. Inspect layout, contrast and interaction separately in the affected host. Follow the [build guide](.agents/skills/mew-build/SKILL.md) for platform checks.
+The [checks](test/design.test.cts) exercise draft routing, review markers and recovery. Inspect layout, contrast and interaction separately in the affected host. Follow the [build guide](.agents/skills/mew-build/SKILL.md) for platform checks.

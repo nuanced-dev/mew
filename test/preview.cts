@@ -1,8 +1,8 @@
-const http = require('node:http')
-const fs = require('node:fs')
-const path = require('node:path')
-const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8')
-const files = new Map([
+const http: typeof import('node:http') = require('node:http')
+const fs: typeof import('node:fs') = require('node:fs')
+const path: typeof import('node:path') = require('node:path')
+const read = (name:string) => fs.readFileSync(path.join(__dirname, '..', name), 'utf8')
+const files = new Map<string,[string,string | Buffer]>([
   ['/', ['text/html', read('ui/index.html').replace('<script', '<script src="fixture.js"></script><script')]],
   ['/mark.png', ['image/png', fs.readFileSync(path.join(__dirname, '../ui/mark.png'))]],
   ['/usage.js', ['text/javascript', read('ui/usage.js')]],
@@ -17,7 +17,7 @@ const files = new Map([
   ['/fixture.js', ['text/javascript', read('test/fixture.js')]]
 ])
 module.exports = http.createServer((req, res) => {
-  const file = files.get(req.url)
+  const file = files.get(req.url ?? '')
   if (!file) return res.writeHead(404).end()
   res.writeHead(200, { 'Content-Type': file[0] + '; charset=utf-8' }).end(file[1])
 })

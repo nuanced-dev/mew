@@ -57,3 +57,17 @@ test('ambiguous POST survives restart with same ID, then read and cancel', async
   await api('logout')
   assert.deepEqual((await load()('state')).history, [])
 })
+
+test('malformed credentials and run payloads never become trusted renderer state', async () => {
+  const { load, queue } = fixture()
+  const api = load()
+  queue.push({ verificationUrl:'https://app.nuanced.dev/verify', code:'abc', pollToken:'test' },
+    { status:'ready', token:42 }, { status:'ready', token:'fixture' },
+    { runs:[{ id:'..' }] }, { status:'running', events:[{seq:1,text:{}}] })
+  await api('pair')
+  await assert.rejects(api('poll'))
+  assert.equal((await load()('state')).connected, false)
+  await api('poll')
+  await assert.rejects(api('list'))
+  await assert.rejects(api('get', { id:'one' }))
+})

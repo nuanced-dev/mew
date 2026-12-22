@@ -1,12 +1,12 @@
 // Usage: node test/document-restart.cjs <verification directory containing Mew.app>
 // Separate host and browser processes. Synthetic provider, chooser and OS key store.
-const assert = require('node:assert/strict')
-const { randomBytes } = require('node:crypto')
-const fs = require('node:fs')
-const os = require('node:os')
-const path = require('node:path')
-const { chromium } = require('playwright')
-const { startHost } = require('./fixtures/document-host.cjs')
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const { randomBytes }: typeof import('node:crypto') = require('node:crypto')
+const fs: typeof import('node:fs') = require('node:fs')
+const os: typeof import('node:os') = require('node:os')
+const path: typeof import('node:path') = require('node:path')
+const { chromium }: typeof import('playwright') = require('playwright')
+const { startHost }: import('./fixtures/document-host.cts').Hosts = require('./fixtures/document-host.cjs')
 
 const app = path.resolve(process.argv[2], 'Mew.app/Contents/Resources/app')
 const ui = path.join(app, 'ui')
@@ -20,27 +20,38 @@ const comment = 'Confirm the wording with the team.'
 const reply = 'Include external keyboards too.'
 const lines = ['# Release notes', 'Confirm the final title.', ...Array(11).fill(phrase)]
 const source = lines.join('\n\n')
-const crlf = text => text.replaceAll('\n', '\r\n')
-const errors = []
+const crlf = (text:string) => text.replaceAll('\n', '\r\n')
+const errors: string[] = []
 const hosts = new Set(), browsers = new Set()
-let host, browser, page, calls = 0
+import type {BrowserContext,Page,Locator} from 'playwright'
+import type {Host} from './fixtures/document-host.cts'
+// Globals provided by the packaged classic scripts inside page.evaluate.
+declare const pendingWrite:boolean, dirty:boolean, switching:boolean, passage:unknown
+declare const workspaceHost:{unsaved():boolean}
+declare const draft:{value:string,setSelectionRange(start:number,end:number):void,replace(start:number,end:number,text:string):void}
+declare const file:{key:string,original:string,review:{
+  noteDrafts:{text:string}[],annotations:{messages:{text:string,edit:{status:string}}[]}[]
+}}
+declare function selection():{quote:string}
+declare function $(id:string):HTMLElement
+let host:Host|undefined, browser:BrowserContext|undefined, page:Page, calls = 0
 
 async function stop() {
   await browser?.close()
   await host?.stop()
   browser = host = undefined
 }
-async function open(seed, colorScheme) {
+async function open(seed:boolean, colorScheme:'light'|'dark') {
   await stop()
   host = await startHost(profile, key, seed, app)
-  hosts.add(host.pid)
+  hosts.add(host!.pid)
   browser = await chromium.launchPersistentContext(path.join(profile, 'browser'), {
     headless:true, executablePath:process.env.CHROME,
     viewport:{ width:1080, height:760 }, colorScheme, reducedMotion:'reduce',
     args:['--disable-background-networking', '--disable-component-update'], serviceWorkers:'block'
   })
-  const cdp = await browser.browser().newBrowserCDPSession()
-  browsers.add((await cdp.send('SystemInfo.getProcessInfo')).processInfo.find(p => p.type === 'browser').id)
+  const cdp = await browser.browser()!.newBrowserCDPSession()
+  browsers.add((await cdp.send('SystemInfo.getProcessInfo')).processInfo.find(p => p.type === 'browser')!.id)
   page = browser.pages()[0]
   page.setDefaultTimeout(7000)
   page.on('pageerror', error => errors.push(error.message))
@@ -61,39 +72,39 @@ async function open(seed, colorScheme) {
     runs:[{id:'release',name:'Home',project:'home',prompt:'Open the release notes',
       output:'Review the checklist in `Release.md`.',status:'completed',at:Date.now()}]
   }
-  await page.exposeFunction('mew', async (action, args) => {
+  await page.exposeFunction('mew', async (action: string, args: Record<string,unknown>) => {
     if (action === 'list') return {value:[]}
     if (action === 'localCheck' || action === 'localState')
       return {value:{accountLabel:'Connected',status:'Connected',models:[{id:'gpt-5.5',name:'GPT-5.5',efforts:['high']}]}}
     if (action === 'homeStart') {
       calls++
-      assert(args.revisionId && !args.writable && args.id === 'home')
-      state.runs.push({ ...args, project:'home', name:'Home', id:'edit', output:replacement,
+      assert(typeof args.prompt === 'string' && args.revisionId && !args.writable && args.id === 'home')
+      state.runs.push({ ...args, prompt:args.prompt, project:'home', name:'Home', id:'edit', output:replacement,
         status:'completed', at:Date.now() })
       return {value:state}
     }
     if (action === 'homeState') return {value:state}
-    return host.call(action,args)
+    return host!.call(action,args)
   })
   await page.goto('http://localhost/index.html')
   await page.click('.mew-artifact')
   await page.waitForSelector('.cm-content:focus')
 }
-async function capture(name) {
+async function capture(name:string) {
   if (!target) return
   fs.mkdirSync(target, {recursive:true})
   const file = path.join(target, name + '.png')
   assert(!fs.existsSync(file))
   await page.screenshot({path:file})
 }
-async function select(line, index) {
+async function select(line:string, index:number) {
   await page.locator('.cm-line').filter({hasText:line}).nth(index).click()
   await page.keyboard.press('Meta+ArrowLeft')
   await page.keyboard.press('Meta+Shift+ArrowRight')
   await page.waitForSelector('#suggest:visible')
   assert.equal(await page.evaluate(() => selection().quote),line)
 }
-async function saved(count) {
+async function saved(count:number) {
   await page.waitForFunction(n => !pendingWrite && !dirty && (file.review?.noteDrafts?.length || 0) === n, count)
 }
 const editor = () => page.locator('#fileEditor')
@@ -104,7 +115,7 @@ async function checkComposerRecovery() {
   const field = page.locator('#homeView .composer-textarea')
   const retry = page.getByRole('button',{name:'Retry draft save',exact:true})
   const text = 'Keep this draft in Home.'
-  await host.call('failStorage',true)
+  await host!.call('failStorage',true)
   await field.fill(text)
   await retry.waitFor()
   assert.equal(await retry.getAttribute('aria-describedby'),'notice')
@@ -112,7 +123,7 @@ async function checkComposerRecovery() {
     const box = button.getBoundingClientRect()
     return box.height >= 30 && box.bottom <= innerHeight - 12 && getComputedStyle(button).borderTopStyle === 'solid'
   }))
-  await field.evaluate(node => node.setSelectionRange(2,10,'backward'))
+  await field.evaluate((node:HTMLTextAreaElement) => node.setSelectionRange(2,10,'backward'))
   await retry.click()
   await page.waitForFunction(() => !$('retryDraft').ariaDisabled)
   assert(await field.evaluate(node => node === document.activeElement))
@@ -120,27 +131,27 @@ async function checkComposerRecovery() {
     await page.keyboard.press('Tab')
   assert(await retry.evaluate(node => node === document.activeElement && node.matches(':focus-visible')))
   await capture('composer-storage-failed')
-  await host.call('failStorage',false)
+  await host!.call('failStorage',false)
   await page.keyboard.press('Enter')
   await retry.waitFor({state:'hidden'})
-  assert.deepEqual(await field.evaluate(node =>
+  assert.deepEqual(await field.evaluate((node:HTMLTextAreaElement) =>
     [node === document.activeElement,node.value,node.selectionStart,node.selectionEnd,node.selectionDirection]),
     [true,text,2,10,'backward'])
-  assert.deepEqual((await host.call('composerDrafts')).value.map(row => row.slice(1,3)),[[text,null]])
+  assert.deepEqual((await host!.call('composerDrafts') as {value:string[][]}).value.map(row => row.slice(1,3)),[[text,null]])
   await field.fill('')
   await page.waitForFunction(() => !workspaceHost.unsaved())
 }
-async function retryDraft(input, text, count, keyboard) {
-  await host.call('failStorage',true)
+async function retryDraft(input:Locator, text:string, count:number, keyboard:boolean) {
+  await host!.call('failStorage',true)
   await input.fill(text)
   await page.waitForSelector('#checkpoint[data-tone=error]')
   const retry = page.getByRole('button',{name:'Retry saving',exact:true})
   assert.equal(await retry.getAttribute('aria-describedby'),'checkpoint')
-  assert.match(await page.textContent('#checkpoint'), /copies omit comments and replies/)
+  assert.match(await page.innerText('#checkpoint'), /copies omit comments and replies/)
   await page.locator('#fileFacts .save-dirty').waitFor()
   assert.equal(await input.inputValue(),text)
   assert(await input.evaluate(node => document.activeElement === node))
-  await input.evaluate(node => node.setSelectionRange(2,6,'backward'))
+  await input.evaluate((node:HTMLTextAreaElement) => node.setSelectionRange(2,6,'backward'))
   // A second failure must not dismiss the inline draft or steal its caret.
   await retry.click()
   await page.waitForFunction(() => dirty && !pendingWrite)
@@ -153,26 +164,26 @@ async function retryDraft(input, text, count, keyboard) {
     assert(await retry.evaluate(node => node === document.activeElement && node.matches(':focus-visible')))
     await capture('comment-storage-failed')
   } else await capture('reply-storage-failed')
-  await host.call('failStorage',false)
+  await host!.call('failStorage',false)
   if (keyboard) await retry.press('Enter')
   else await retry.click()
   await saved(count)
   assert(await retry.isHidden())
   await page.locator('#fileFacts .save-saved').waitFor()
-  assert.deepEqual(await input.evaluate(node =>
+  assert.deepEqual(await input.evaluate((node:HTMLTextAreaElement) =>
     [node === document.activeElement,node.selectionStart,node.selectionEnd,node.selectionDirection]),[true,2,6,'backward'])
-  assert.equal(await page.evaluate(() => file.review.noteDrafts.at(-1).text),text)
+  assert.equal(await page.evaluate(() => file.review.noteDrafts.at(-1)!.text),text)
 }
 async function openNotes() {
   await page.click('#fileToggle')
   const notes = page.locator('#unsentNotes')
   await notes.waitFor()
-  if (!await notes.evaluate(n => n.open)) await notes.locator('summary').click()
+  if (!await notes.evaluate((n:HTMLDetailsElement) => n.open)) await notes.locator('summary').click()
 }
-async function checkReturnToPassage(marker,add) {
+async function checkReturnToPassage(marker:Locator,add:Locator) {
   // Reversing through a tall reply used to put keyboard focus behind
   // the dialog, including on an actionable inline edit.
-  const visibleTarget = node => {
+  const visibleTarget = (node:Element) => {
     const box = node.getBoundingClientRect()
     return node.contains(document.elementFromPoint(box.x + box.width/2,box.y + box.height/2))
   }
@@ -204,7 +215,7 @@ async function checkCommentTargets() {
   // The original selection is still active when the suggestion arrives.
   // Click both gutter controls, then open each thread on this same line.
   const add = page.getByRole('button',{name:'Add comment',exact:true})
-  const marker = name => page.getByRole('button',{name:'Comment: '+name,exact:true})
+  const marker = (name:string) => page.getByRole('button',{name:'Comment: '+name,exact:true})
   const suggestion = 'Suggested revision'
   const extra = 'Check the wording too.'
   await add.waitFor()
@@ -239,7 +250,7 @@ async function checkCommentTargets() {
   // A center click alone can succeed even if the other thread owns most
   // of the target. Verify the actual dialog at the edges of both buttons.
   await page.setViewportSize({width:544,height:448})
-  for (const colorScheme of ['light','dark']) {
+  for (const colorScheme of ['light','dark'] as const) {
     await page.emulateMedia({colorScheme,forcedColors:'active'})
     await marker(suggestion).evaluate(node => node.scrollIntoView({block:'center'}))
     for (const name of [suggestion,extra]) {
@@ -252,12 +263,12 @@ async function checkCommentTargets() {
       const button = marker(name)
       for (const [dx,dy] of [[-6,0],[6,0],[-12,-12],[12,12],[0,-12],[0,12]]) {
         const box = await button.boundingBox()
-        assert(box.width >= 26 && box.height >= 26)
+        assert(box && box.width >= 26 && box.height >= 26)
         await page.mouse.click(box.x + box.width/2 + dx,box.y + box.height/2 + dy)
         const dialog = editor().getByRole('dialog',{name,exact:true})
         await dialog.waitFor()
         assert(await dialog.evaluate(node => {
-          const bounds = node.closest('.document-scroll').getBoundingClientRect()
+          const bounds = node.closest('.document-scroll')!.getBoundingClientRect()
           const r = node.getBoundingClientRect()
           return r.left >= bounds.left && r.right <= bounds.right && r.top >= bounds.top && r.bottom <= bounds.bottom
         }))
@@ -272,7 +283,7 @@ async function checkCommentTargets() {
   await replyInput().focus()
   assert(await replyInput().evaluate(input => {
     const field = getComputedStyle(input)
-    return field.borderTopWidth === '0px' && getComputedStyle(input.parentElement).outlineStyle === 'solid'
+    return field.borderTopWidth === '0px' && getComputedStyle(input.parentElement!).outlineStyle === 'solid'
   }))
   await marker(suggestion).click()
   await page.setViewportSize({width:1080,height:760})
@@ -283,7 +294,7 @@ async function checkStale() {
   // occurrence it belongs to. Neither inline nor popover may offer Accept.
   await page.locator('.cm-content').press('Meta+Home')
   await page.keyboard.insertText(phrase+'\n\n')
-  await page.waitForFunction(() => ![...document.querySelectorAll('#fileEditor button')].some(button =>
+  await page.waitForFunction(() => ![...document.querySelectorAll<HTMLButtonElement>('#fileEditor button')].some(button =>
     /^(Accept|Accept edit)$/.test(button.textContent.trim()) && !button.disabled))
   const marker = page.getByRole('button', { name:'Comment: Suggested revision', exact:true })
   await marker.waitFor()
@@ -296,7 +307,7 @@ async function checkStale() {
   assert(await disabled.count() >= 2, 'Both inline and popover controls are covered')
   for (const node of await disabled.all()) {
     assert(await node.isDisabled())
-    await node.evaluate(n => { n.focus(); n.click() })
+    await node.evaluate((n:HTMLElement) => { n.focus(); n.click() })
     assert(!await node.evaluate(n => n === document.activeElement))
   }
   assert(await page.locator('#replace').isHidden())
@@ -310,7 +321,7 @@ async function checkStale() {
 }
 
 async function checkReadingPreferences() {
-  for (const [size, pixels] of [['Large',17], ['Compact',12], ['Default',13]]) {
+  for (const [size, pixels] of [['Large',17], ['Compact',12], ['Default',13]] as const) {
     await page.keyboard.press('Meta+,')
     await page.waitForSelector('#close:focus')
     await page.selectOption('#textSize',size)
@@ -319,7 +330,7 @@ async function checkReadingPreferences() {
     await page.waitForSelector('#homeView .composer-textarea:focus')
     const sizes = await page.evaluate(() =>
       ['.chat-message-user','.chat-message-assistant .assistant-markdown','.composer-textarea']
-        .map(selector => getComputedStyle(document.querySelector('#homeView ' + selector)).fontSize))
+        .map(selector => getComputedStyle(document.querySelector('#homeView ' + selector)!).fontSize))
     assert.deepEqual(sizes,Array(3).fill(pixels+'px'))
     const copy = page.locator('#homeView .message-copy-button').first()
     assert(await copy.evaluate(el => getComputedStyle(el).transitionDuration.split(',').every(t => !parseFloat(t))))
@@ -332,12 +343,12 @@ async function checkTranscriptGrowth() {
   // Simulate a queued scroll arriving between a final row growing and the
   // resize notification. The same event while reading must not pull us down.
   const result = await page.locator('#homeView .chat-log').evaluate(async log => {
-    const column = log.firstElementChild
+    const column = log.firstElementChild as HTMLElement
     const original = column.style.minHeight
     const paint = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
     const height = log.clientHeight * 3
     const gap = () => log.scrollHeight - log.clientHeight - log.scrollTop
-    const grow = async pixels => {
+    const grow = async (pixels:number) => {
       column.style.minHeight = height + pixels + 'px'
       log.dispatchEvent(new Event('scroll'))
       await paint()
@@ -435,13 +446,13 @@ async function run() {
   })
   await page.click('#out')
   await page.waitForSelector('#sign:visible')
-  assert.equal((await host.call('state')).value.connected,false)
+  assert.equal((await host!.call('state') as {value:{connected:boolean}}).value.connected,false)
   assert(!fs.readdirSync(path.join(profile,'dev.nuanced.mew')).some(n => n.startsWith('writing-')))
   assert.equal(fs.readFileSync(disk,'utf8'),crlf(expected))
   await open(true,'dark')
   assert.notEqual(await page.evaluate(() => file.key),fileKey)
   assert.equal(await page.evaluate(() => file.review),undefined)
-  assert((await host.call('recoverMarkdown',{key:fileKey})).error)
+  assert((await host!.call('recoverMarkdown',{key:fileKey}) as {error?:string}).error)
   assert.equal(calls,1)
   // A fresh account can reject even when Accept is invalid. The skipped
   // Accept action must not be reachable from the keyboard or by a stale click.
@@ -458,7 +469,7 @@ async function run() {
   assert.equal(await editor().getByRole('button',{name:/^Accept/,disabled:false}).count(),0)
   await reject.focus()
   await page.keyboard.press('Shift+Tab')
-  assert(!await page.evaluate(() => document.activeElement.matches('.sg-edit-accept, .sg-edit button.is-primary')))
+  assert(!await page.evaluate(() => document.activeElement!.matches('.sg-edit-accept, .sg-edit button.is-primary')))
   await reject.press('Enter')
   await page.waitForFunction(() => !passage && file.review.annotations[0].messages[0].edit.status === 'rejected')
   await saved(0)

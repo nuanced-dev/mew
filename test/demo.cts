@@ -1,19 +1,19 @@
-const { chromium } = require('playwright')
-const { disposable } = require('./disposable.cjs')
-const server = require('./preview.cjs')
-const assert = require('node:assert/strict')
+const { chromium }: typeof import('playwright') = require('playwright')
+const { disposable }: import('./disposable.cts').Disposable = require('./disposable.cjs')
+const server: import('node:http').Server = require('./preview.cjs')
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 async function main() {
   const app = disposable()
   const browser = await chromium.launch({ slowMo: 110 })
-  const errors = []
+  const errors: string[] = []
   try {
     server.listen(4178, '127.0.0.1')
     const page = await browser.newPage({ viewport: { width: 1080, height: 760 },
       recordVideo: process.env.MEW_NO_VIDEO ? undefined : { dir: 'evidence/p0', size: { width: 1080, height: 760 } } })
     page.setDefaultTimeout(5000)
     page.on('pageerror', error => errors.push(error.message))
-    await page.exposeFunction('demoFile', async (action, args) => ({ value: await app.edit(action, args) }))
-    await page.exposeFunction('demoHome', async (action, args) => ({ value: await app.invoke(action, args) }))
+    await page.exposeFunction('demoFile', async (action: string, args: Record<string,unknown>) => ({ value: await app.edit(action, args) }))
+    await page.exposeFunction('demoHome', async (action: string, args: Record<string,unknown>) => ({ value: await app.invoke(action, args) }))
     await page.goto('http://127.0.0.1:4178')
     await page.click('#sign')
     if (process.argv[2] === 'settings') await page.click('#connectNow')
@@ -50,7 +50,7 @@ async function main() {
       await page.click('#preview')
       await page.locator('#reading h1').waitFor()
       await page.click('#preview')
-      const select = () => page.locator('#draft').evaluate(d => d.setSelectionRange(11, 22))
+      const select = () => page.locator('#draft').evaluate(d => (d as HTMLTextAreaElement).setSelectionRange(11, 22))
       await select()
       await page.fill('#note', 'How many?')
       await page.click('#comment')

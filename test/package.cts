@@ -23,7 +23,7 @@ for (const [key, value] of Object.entries({
 const { standalone }: import('../tools/standalone.cts').Standalone = require('../tools/standalone.cts')
 console.log(standalone(resources, run('git', 'rev-parse', 'HEAD'), version, process.env.MEW_RENDERER ?? 'standalone'))
 
-require('./profile.cjs').migration(app).then(() => {
+require('./profile.cts').migration(app).then(() => {
   console.log('Verified arm64 package, version, modules and synthetic session continuity', version)
 }).catch((error: unknown) => { console.error(error); process.exitCode = 1 })
 }

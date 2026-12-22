@@ -1,50 +1,60 @@
-const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const path = require('node:path')
-const os = require('node:os')
-const vm = require('node:vm')
-const { createRequire } = require('node:module')
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const fs: typeof import('node:fs') = require('node:fs')
+const path: typeof import('node:path') = require('node:path')
+const os: typeof import('node:os') = require('node:os')
+const vm: typeof import('node:vm') = require('node:vm')
+const { createRequire }: typeof import('node:module') = require('node:module')
 
 // Execute packaged startup with a disposable appData root and a fake OS storage boundary.
-async function migration(app) {
+async function migration(app:string) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mew-profile-'))
   const root = path.join(tmp, 'dev.nuanced.mew')
   const file = path.join(root, 'session.bin')
   const legacy = { token: 'synthetic', pending: { requestId: 'pending' }, history: [{ id: 'run' }] }
   const storage = { getSelectedStorageBackend: () => 'fixture', isEncryptionAvailable: () => true,
-    encryptString: text => Buffer.from('fixture:' + text),
-    decryptString: bytes => { assert(bytes.toString().startsWith('fixture:')); return bytes.toString().slice(8) } }
-  async function boot(renderer) {
-    let invoke, startup, loaded
+    encryptString: (text:string) => Buffer.from('fixture:' + text),
+    decryptString: (bytes:Buffer) => { assert(bytes.toString().startsWith('fixture:')); return bytes.toString().slice(8) } }
+  async function boot(renderer?:string) {
+    type Handler = (event:{senderFrame:object},action:string,args:object)=>Promise<{value:unknown}>
+    type Home = {selected:string, repository?:string, childModel?:string}
+    interface Results {
+      state:{connected:boolean,pending:unknown,history:unknown[],library?:unknown}
+      homeState:Home
+      homePreferences:Home
+      openMarkdown:{id:string}
+      searchMarkdown:{key:string}[]
+      recoverMarkdown:{draft:string}
+    }
+    let invoke:Handler, startup:Promise<void>|undefined, loaded:string|undefined
     const frame = {}
     const electron = {
-      app: { isPackaged: true, setName: name => assert.equal(name, 'Mew'),
-        getPath: key => { assert.equal(key, 'appData'); return tmp },
-        setPath: (key, value) => { assert.equal(key, 'userData'); assert.equal(value, root) },
+      app: { isPackaged: true, setName: (name:string) => assert.equal(name, 'Mew'),
+        getPath: (key:string) => { assert.equal(key, 'appData'); return tmp },
+        setPath: (key:string, value:string) => { assert.equal(key, 'userData'); assert.equal(value, root) },
         requestSingleInstanceLock: () => true, on() {},
-        whenReady: () => ({ then: fn => { startup = fn() } }) },
+        whenReady: () => ({ then: (fn:()=>Promise<void>) => { startup = fn() } }) },
       dialog: { showOpenDialog: async () => ({ filePaths: [path.join(tmp, 'Book.md')] }) },
-      safeStorage: storage, ipcMain: { handle: (_, handler) => { invoke = handler } },
+      safeStorage: storage, ipcMain: { handle: (_:string, handler:Handler) => { invoke = handler } },
       BrowserWindow: class {
         webContents = { send() {}, mainFrame: frame, setWindowOpenHandler() {}, on() {},
           session: { setPermissionRequestHandler() {} } }
         isDestroyed() { return false }
-        constructor({ webPreferences }) {
+        constructor({ webPreferences }:{webPreferences:Electron.WebPreferences}) {
           assert.equal(webPreferences.preload, path.join(app, 'preload.cjs'))
           assert(webPreferences.sandbox && webPreferences.contextIsolation && webPreferences.nodeIntegration === false)
         }
-        loadFile(file) { loaded = file }
+        loadFile(file:string) { loaded = file }
       }
     }
     const entry = path.join(app, 'main.cjs')
     const load = createRequire(entry)
     vm.runInNewContext(fs.readFileSync(entry, 'utf8'), {
-      require: name => name === 'electron' ? electron : load(name),
+      require: (name:string) => name === 'electron' ? electron : load(name),
       process: renderer ? { env: { MEW_RENDERER: renderer } } : process, __dirname: app, setInterval() {}, clearInterval() {}
     })
     await startup
     assert.equal(loaded, 'ui/index.html')
-    return async (action, args = {}) => structuredClone((await invoke({ senderFrame: frame }, action, args)).value)
+    return async <K extends string>(action:K, args:object = {}) => structuredClone((await invoke({ senderFrame: frame }, action, args)).value) as K extends keyof Results ? Results[K] : unknown
   }
   try {
     fs.mkdirSync(root)
@@ -84,7 +94,7 @@ async function migration(app) {
     assert.equal(await (await boot())('state'), undefined)
     assert.deepEqual(fs.readFileSync(file), original)
     storage.isEncryptionAvailable = () => true
-    const records = fs.readdirSync(root).filter(name => name.startsWith('writing-'))
+    const records = fs.readdirSync(root).filter((name:string) => name.startsWith('writing-'))
     assert.equal(records.length, 1)
     const other = { token: 'synthetic-other', history: [] }
     fs.writeFileSync(file, storage.encryptString(JSON.stringify(other)))

@@ -26,11 +26,12 @@ async function createTree(root: string, project: {path: string, name: string}) {
   return { id, path: target, source, base, branch, name: project.name + ' · ' + id.slice(0, 8) }
 }
 
-async function removeTree(root: string, project: Awaited<ReturnType<typeof createTree>>) {
-  if (!project.source || project.path !== path.join(root, 'worktrees', project.id) ||
+async function removeTree(root: string, project: import('./home-types').Project) {
+  if (!project.branch || !project.source || project.path !== path.join(root, 'worktrees', project.id) ||
       await fs.realpath(project.path) !== project.path ||
       await git(project.path, 'branch', '--show-current') !== project.branch ||
       await git(project.path, 'status', '--porcelain', '--ignored')) throw Error()
   await git(project.source, 'worktree', 'remove', project.path)
 }
 module.exports = { createTree, removeTree }
+export type Worktrees = {createTree:typeof createTree,removeTree:typeof removeTree}

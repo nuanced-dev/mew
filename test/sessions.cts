@@ -1,25 +1,45 @@
 // Run after building both verification artifacts. Only loopback and synthetic users.
-const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const http = require('node:http')
-const { chromium, webkit } = require('playwright')
-const { randomUUID } = require('node:crypto')
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const fs: typeof import('node:fs') = require('node:fs')
+const http: typeof import('node:http') = require('node:http')
+const { chromium, webkit }: typeof import('playwright') = require('playwright')
+const { randomUUID }: typeof import('node:crypto') = require('node:crypto')
 const mac = process.argv[2] + '/Mew.app/Contents/Resources/app'
 const ios = process.env.MOBILE_RESOURCES || 'out/ios/Build/Products/Debug-iphonesimulator/Mew.app'
 const { cloud } = require(require('node:path').resolve(mac,'cloud.cjs'))
-const read = file => fs.readFileSync(file, 'utf8')
+const read = (file:string|number) => fs.readFileSync(file, 'utf8')
 const projectId = randomUUID(), sessionId = randomUUID(), invitationId = randomUUID()
 const users = ['Sam','Lee'].map((login,i) => ({ login, userId:randomUUID(), role:i ? 'member':'owner', online:true }))
-const messages = [], events = [], requests = [], receipts = new Map()
+import type {Browser, BrowserContext, BrowserType, Page} from 'playwright'
+type RequestBody = {[key:string]:unknown,op:string,text?:string,projectId?:string,requestId?:string,checkpointId?:string}
+type Row = {kind:string,text?:string,command?:string,pin?:string,runId?:string,checkpointId?:string}
+type Cache = {draft?:string,body?:RequestBody,sharedProject?:string}
+declare global {
+  interface Window {
+    requests:string[]
+    closes:number
+    restore(value:string|{status:number}):void
+    decline():void
+    sessionCall(data:{restore?:boolean,close?:boolean,body?:RequestBody}):Promise<boolean|{value?:unknown,status?:number}|string>
+    privateStorage(action:string,args?:object):Promise<Cache>
+    storageOffline?:boolean
+    previewed:boolean
+    resumeShared():void
+  }
+}
+const messages:{text:string,cursor:number,sentAt:string}[] = []
+const events:{kind:string,actor?:string,run:string,seq:number,data:Record<string,unknown>,created:string}[] = []
+const requests:RequestBody[] = [], receipts = new Map<string,unknown>()
 const pin = 'example/decoder@' + '1'.repeat(40)
-const history = [{record:{kind:'goal',text:'Prove decoded deltas reconstruct exact bytes'}}]
+const history:{record:Row,revision?:number}[] = [{record:{kind:'goal',text:'Prove decoded deltas reconstruct exact bytes'}}]
 const objectives = [1,2].map(() => ({kind:'checkpoint',runId:randomUUID(),checkpointId:randomUUID(),
   pin:'octocat/hello-world@' + '2'.repeat(40),command:'mew-agent',credential:'mew-openai'}))
 history.push(...objectives.map(record=>({record})))
 const second = randomUUID()
-let deniedRead, missingRoute, legacy, nextTitle, saved = '', title, invited, joined, revoked, drop, offline
+let deniedRead = false, missingRoute = false, legacy = false, nextTitle:string|undefined, saved = ''
+let title:string|undefined, invited = false, joined = false, revoked = false, drop = false, offline = false
 const mobileCache = new Map()
-let expectedTarget = randomUUID(), changeAtDispatch = false
+let expectedTarget:string|undefined = randomUUID(), changeAtDispatch = false
 let agentAvailable = true, viewOnly = false, loseAgentRequest = false, loseAgentResponse = false
 const service = http.createServer(async (req,res) => {
   const index = req.headers.authorization === 'Bearer sam' ? 0 : 1
@@ -34,7 +54,7 @@ const service = http.createServer(async (req,res) => {
   if (missingRoute) return res.writeHead(404).end()
   requests.push(data)
   if (loseAgentRequest && data.op === 'invoke') { loseAgentRequest = false; return res.destroy() }
-  const send = (response, code = 200) => {
+  const send = (response:unknown, code = 200) => {
     if (data.requestId && code === 200) receipts.set(data.requestId, response)
     if (drop && data.op === 'message') { drop = false; return res.destroy() }
     if (loseAgentResponse && data.op === 'invoke') { loseAgentResponse = false; return res.destroy() }
@@ -68,15 +88,15 @@ const service = http.createServer(async (req,res) => {
       return send({revision:history.length})
     }
     if (task === 'resume') {
-      assert.equal(data.request.checkpointId,history.at(-1).record.checkpointId)
-      return send({projectId,revision:history.length,checkpoint:history.at(-1).record,repository:{pin,files:['decoder.rtt']}})
+      assert.equal(data.request.checkpointId,history.at(-1)!.record.checkpointId)
+      return send({projectId,revision:history.length,checkpoint:history.at(-1)!.record,repository:{pin,files:['decoder.rtt']}})
     }
     assert.equal(task,'recover')
     return send({projectId,revision:history.length,history:history.map(row =>
       row.record.command === 'mew-agent' ? {...row,expectedTarget} : row)})
   }
   if (data.sessionId === second) {
-    if (data.op === 'history') return send({events:[],execute:false,credentials:false})
+    if (data.op === 'history') return send({events:[],execute:false})
     if (data.op === 'read') return send({people:[person],messages:[],cursor:0})
     assert.equal(data.op,'presence')
     return send({online:data.online})
@@ -84,7 +104,7 @@ const service = http.createServer(async (req,res) => {
   if (data.op === 'checkpoint') {
     const output = events.find(event => event.run === data.run && event.data?.type === 'output')
     if (!output) return send({},400)
-    return send({ projectId, run:data.run, revision:pin.split('@')[1], checkpointId:history.at(-1).record.checkpointId,
+    return send({ projectId, run:data.run, revision:pin.split('@')[1], checkpointId:history.at(-1)!.record.checkpointId,
       status:events.some(event => event.run === data.run && event.kind === 'cancelled') ? 'cancelled' : 'running',
       lastConfirmed:2, artifacts:[{session:sessionId,type:'output',seq:output.seq}] })
   }
@@ -129,7 +149,7 @@ const service = http.createServer(async (req,res) => {
   }
   if (data.op === 'invoke' && (!expectedTarget || data.expectedTarget !== expectedTarget)) return send({},409)
   if (data.op === 'invoke') assert(!events.some(e=>e.run===run))
-  function append(kind, actor, payload = {}) {
+  function append(kind:string, actor?:string, payload:Record<string,unknown> = {}) {
     events.push({ kind, actor, run, seq:events.length+1, data:payload, created:new Date().toISOString() })
   }
   append(data.op,person.userId,{ text:data.text })
@@ -137,7 +157,7 @@ const service = http.createServer(async (req,res) => {
   if (data.op === 'cancel') append('cancelled')
   send({receipt:events.at(-1)})
 })
-const browsers = [], errors = []
+const browsers:Browser[] = [], errors: string[] = []
 function mobileDocument() {
   return `<meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-local'; script-src 'nonce-local'; form-action 'none'">
@@ -146,7 +166,7 @@ function mobileDocument() {
     ${read(ios+'/run-review.js')}</script></body>`
 }
 
-async function checkMobileOpening(context) {
+async function checkMobileOpening(context:BrowserContext) {
   for (const action of ['dismiss','reject','denied']) {
     const page = await context.newPage()
     page.setDefaultTimeout(5000)
@@ -160,7 +180,7 @@ async function checkMobileOpening(context) {
           window.decline = () => reject(new Error('No project pointer'))
         })
         if (data.close) return ++window.closes > 1
-        window.requests.push(data.body.op)
+        window.requests.push(data.body!.op)
         return { value:{ projects:[
           { projectId:'00000000-0000-4000-8000-000000000001', name:'Weather stations', role:'member' },
           { projectId:'00000000-0000-4000-8000-000000000002', name:'Tide charts', role:'owner' }
@@ -173,7 +193,7 @@ async function checkMobileOpening(context) {
     assert(await done.isEnabled())
     const title = await page.locator('#heading').boundingBox()
     const close = await done.boundingBox()
-    assert(close.height >= 44 && title.x + title.width <= close.x)
+    assert(close && title && close.height >= 44 && title.x + title.width <= close.x)
     assert(Math.abs(title.y + title.height / 2 - close.y - close.height / 2) < 1)
     assert(await page.locator('#findProjects').isHidden())
     assert(await page.locator('#compose').isHidden())
@@ -204,9 +224,9 @@ async function checkMobileOpening(context) {
       const refresh = page.getByRole('button',{name:'Refresh projects'})
       const header = await page.locator('#sessions header').boundingBox()
       const control = await done.boundingBox()
-      assert(control.y >= header.y && control.y + control.height <= header.y + header.height + 0.5)
+      assert(control && header && control.y >= header.y && control.y + control.height <= header.y + header.height + 0.5)
       assert(await page.locator('#heading').evaluate(el => el.scrollWidth <= el.clientWidth + 1))
-      assert(await refresh.evaluate(el => el.getBoundingClientRect().bottom <= el.parentElement.getBoundingClientRect().bottom))
+      assert(await refresh.evaluate(el => el.getBoundingClientRect().bottom <= el.parentElement!.getBoundingClientRect().bottom))
       await refresh.focus()
       await capture(page,'restore-large')
       await refresh.press('Enter')
@@ -221,7 +241,7 @@ async function checkMobileOpening(context) {
   }
 }
 
-async function client(engine, width, height, mobile) {
+async function client(engine:BrowserType, width:number, height:number, mobile:boolean) {
   const browser = await engine.launch({ headless:true, executablePath:mobile ? process.env.WEBKIT : process.env.CHROME })
   browsers.push(browser)
   const context = await browser.newContext({ viewport:{width,height}, isMobile:mobile, reducedMotion:'reduce' })
@@ -230,17 +250,17 @@ async function client(engine, width, height, mobile) {
   page.on('pageerror',e => { errors.push(e.message); console.error(e.message) })
   const { composer, revoke } = require(require('node:path').resolve(mac,'preferences.cjs'))
   let profile = { token:mobile?'lee':'sam', history:[] }
-  const store = { read:()=>profile, write:value=>{ profile=value }, revoke(project, room) {
+  const store = { read:()=>profile, write:(value:typeof profile)=>{ profile=value }, revoke(project?:string, room?:string):void {
     if (!mobile) return revoke(store,project,room)
-    const matches = key => !project || (room ? key === project + ':' + room : key.startsWith(project + ':'))
+    const matches = (key:string) => !project || (room ? key === project + ':' + room : key.startsWith(project + ':'))
     for (const key of mobileCache.keys()) if (matches(key)) mobileCache.delete(key)
     if (matches(saved)) saved = ''
   } }
-  const invoke = cloud(store, null, (url,options) => {
+  const invoke = cloud(store, null, (url:string,options:RequestInit) => {
     assert(url.startsWith('https://app.nuanced.dev/api/'))
-    return fetch('http://127.0.0.1:' + service.address().port + new URL(url).pathname + new URL(url).search,options)
+    return fetch('http://127.0.0.1:' + (service.address() as import('node:net').AddressInfo).port + new URL(url).pathname + new URL(url).search,options)
   })
-  await page.exposeFunction('sessionCall', async args => {
+  await page.exposeFunction('sessionCall', async (args:{close?:boolean,sessionCache?:string,value?:unknown,restore?:boolean,pin:string}) => {
     if (args.close) return true
     if (args.sessionCache) {
       if (!Object.hasOwn(args,'value')) return {value:mobileCache.get(args.sessionCache) ?? null}
@@ -251,19 +271,19 @@ async function client(engine, width, height, mobile) {
     if (args.restore) return saved
     if (Object.hasOwn(args,'pin')) { saved = args.pin; return true }
     try { return {value:await invoke('session',args)} }
-    catch(e) { return {status:e.status || 0, unsupported:e.unsupported} }
+    catch(error) { const e = error as {status?:number,unsupported?:boolean}; return {status:e.status || 0, unsupported:e.unsupported} }
   })
   if (mobile) {
     await page.setContent(mobileDocument())
   } else {
-    await page.exposeFunction('privateStorage',(action,args)=>composer(store,action,args))
+    await page.exposeFunction('privateStorage',(action:string,args:unknown)=>composer(store,action,args))
     await page.addInitScript(() => {
-      window.mew = async (action,args) => {
+      Object.assign(window,{mew:async (action:string,args:Record<string,unknown>) => {
         if (window.storageOffline && action === 'saveSessionCache') return {error:true}
         if (['saveSessionCache','sessionCache','preference','preferences','composerDrafts','saveComposerDraft','saveComposerDrafts'].includes(action))
           return {value:await window.privateStorage(action,args)}
         if (action === 'session') return window.sessionCall(args)
-        const values = {
+        const values:Record<string,unknown> = {
           openMarkdown:{name:'Scope.md',id:'scope',key:'scope',original:'# Delta reconstruction\n\nCompare exact bytes and length for decoded COPY and INSERT.'},
           state:{connected:true,history:[]}, list:[],
           localCheck:{accountLabel:'Example',models:[]},
@@ -271,7 +291,7 @@ async function client(engine, width, height, mobile) {
             today:{items:[],date:'2026-12-21'}, runs:[{project:'tools',id:'task',active:true,prompt:'Check the parser',status:'running',at:Date.now()}]}
         }
         return {value:values[action] || {}}
-      }
+      }})
     })
     await page.route('**/*', route => {
       const url = new URL(route.request().url())
@@ -292,12 +312,12 @@ async function client(engine, width, height, mobile) {
   await page.locator('#projectName').getByText('Decoder').waitFor()
   return page
 }
-async function capture(page,name) {
+async function capture(page:Page,name:string) {
   assert(await page.evaluate(()=> Array.from(document.querySelectorAll('#sessions[open],#sessions .compose,#sessions .scroll'))
     .every(n=>n.scrollWidth<=n.clientWidth+1)))
   const inset = await page.evaluate(() => {
     const box = document.querySelector('#docsComposer .composer-shell')?.getBoundingClientRect()
-    const rail = document.getElementById('compose').getBoundingClientRect()
+    const rail = document.getElementById('compose')!.getBoundingClientRect()
     if (box?.width) return [box.left - rail.left,rail.right - box.right]
   })
   if (inset) {
@@ -306,7 +326,7 @@ async function capture(page,name) {
   }
   await page.screenshot({path:(process.env.CAPTURES || 'evidence')+'/'+name+'.png'})
 }
-async function message(page,text,mode='message') {
+async function message(page:Page,text:string,mode='message') {
   if (await page.locator('#docsComposer textarea').count()) {
     await page.getByRole('button',{name:mode==='message'?'People':'Ask agent',exact:true}).click()
     await page.fill('#docsComposer textarea',text)
@@ -319,7 +339,7 @@ async function message(page,text,mode='message') {
   await page.locator('#feed').getByText(text,{exact:false}).first().waitFor()
 }
 async function run() {
-  await new Promise(resolve => service.listen(0,'127.0.0.1',resolve))
+  await new Promise<void>(resolve => service.listen(0,'127.0.0.1',resolve))
   const a = await client(chromium,1080,760,false)
   await a.fill('#titleField','Delta reconstruction')
   await a.click('#create button')
@@ -339,7 +359,7 @@ async function run() {
   await b.fill('#compose textarea','Private draft')
   assert(!JSON.stringify(requests).match(/Private draft|Personal note/))
   await b.click('#leave')
-  await b.context().browser().close()
+  await b.context().browser()!.close()
   b = await client(webkit,390,844,true)
   await b.locator('#feed').getByText(/wire decoding/).waitFor()
   assert.equal(await b.inputValue('#compose textarea'),'Private draft')
@@ -349,13 +369,13 @@ async function run() {
   await b.click('#send')
   await b.locator('#retrySession').waitFor()
   const original = mobileCache.get(saved).body
-  await b.context().browser().close()
+  await b.context().browser()!.close()
   b = await client(webkit,390,844,true)
   await b.locator('#retrySession').waitFor()
   await capture(b,'restored-retry')
   assert.equal(requests.filter(r=>r.requestId===original.requestId).length,1)
   await b.click('#retrySession')
-  await b.waitForFunction(()=>!document.querySelector('#compose textarea').value)
+  await b.waitForFunction(()=>!document.querySelector<HTMLTextAreaElement>('#compose textarea')!.value)
   assert.deepEqual(requests.filter(r=>r.requestId===original.requestId),[original,original])
   assert.equal(events.length,0)
   await a.locator('#feed').getByText(/decoded COPY/).waitFor()
@@ -380,11 +400,11 @@ async function run() {
   const chosen = objectives[1]
   await a.selectOption('#objective', chosen.checkpointId)
   await privateDraft.fill('For the second checkpoint only')
-  await privateDraft.evaluate(box => box.setSelectionRange(8,14,'backward'))
+  await privateDraft.evaluate((box:HTMLTextAreaElement) => box.setSelectionRange(8,14,'backward'))
   await a.click('#back')
   await a.getByText(/Delta reconstruction · owner/).click()
   await a.waitForFunction(() => {
-    const field = document.querySelector('#docsComposer textarea')
+    const field = document.querySelector<HTMLTextAreaElement>('#docsComposer textarea')!
     return field === document.activeElement && field.selectionStart === 8 && field.selectionEnd === 14
   })
   assert.equal(await a.inputValue('#objective'),chosen.checkpointId)
@@ -415,7 +435,7 @@ async function run() {
   assert(!JSON.stringify(requests).includes('For the second checkpoint only'))
   await capture(a,'credentials-changed')
   agentAvailable = true
-  await a.waitForFunction(() => !document.getElementById('mode').options[1].disabled)
+  await a.waitForFunction(() => !document.querySelector<HTMLSelectElement>('#mode')!.options[1].disabled)
   assert.equal(await a.inputValue('#mode'),'')
   // The latest project binding can change between ordinary refreshes.
   await a.getByRole('button',{name:'Ask agent'}).click()
@@ -442,14 +462,14 @@ async function run() {
   assert.equal(await privateDraft.inputValue(),'Only the displayed destination')
   assert.equal(requests.filter(r=>r.text==='Only the displayed destination').length,1)
   await capture(a,'target-race')
-  await a.waitForFunction(()=>!document.querySelector('#mode').options[1].disabled)
+  await a.waitForFunction(()=>!document.querySelector<HTMLSelectElement>('#mode')!.options[1].disabled)
   expectedTarget = undefined
   await a.getByText(/This server cannot confirm agent runs/).waitFor()
   assert(await a.getByRole('button',{name:'Ask agent'}).isDisabled())
   assert(await a.getByRole('button',{name:'People',exact:true}).isEnabled())
   await capture(a,'legacy-no-token')
   expectedTarget = randomUUID()
-  await a.waitForFunction(()=>!document.querySelector('#mode').options[1].disabled)
+  await a.waitForFunction(()=>!document.querySelector<HTMLSelectElement>('#mode')!.options[1].disabled)
   // A lost request may have no receipt. A retry with the same ID must
   // never address a new run behind the original checkpoint.
   await a.getByRole('button',{name:'Ask agent'}).click()
@@ -472,7 +492,7 @@ async function run() {
   await keep.waitFor()
   assert(await a.locator('#retrySession').isHidden())
   assert(await a.locator('#retrySession').isDisabled())
-  await a.locator('#retrySession').evaluate(n => n.click())
+  await a.locator('#retrySession').evaluate((n:HTMLElement) => n.click())
   assert.equal(await privateDraft.inputValue(),interrupted)
   assert(await a.locator('#objective').isHidden())
   assert.equal(await a.locator('#docsComposer [aria-pressed=true]').count(),0)
@@ -507,7 +527,7 @@ async function run() {
   await a.selectOption('#objective', objectives[0].checkpointId)
   await privateDraft.fill('')
   await a.click('#context summary')
-  assert.match(await a.locator('#included').textContent(),/Sam.*wire decoding.*\nLee.*decoded COPY/)
+  assert.match(await a.locator('#included').innerText(),/Sam.*wire decoding.*\nLee.*decoded COPY/)
   await capture(a,'recipient')
   // An accepted instruction can lose just its response. The same target
   // can still recover its receipt with the original request ID.
@@ -523,13 +543,13 @@ async function run() {
   await a.locator('#retrySession').waitFor()
   assert.equal(requests.filter(item => item.text === instruction).length,1)
   await a.locator('#retrySession').press('Enter')
-  await a.waitForFunction(() => !document.querySelector('#docsComposer textarea')?.value)
+  await a.waitForFunction(() => !document.querySelector<HTMLTextAreaElement>('#docsComposer textarea')?.value)
   const attempts = requests.filter(item => item.text === instruction)
   assert.equal(attempts.length,2)
   assert.deepEqual(attempts[0],attempts[1])
   assert.equal(events.filter(item => item.kind === 'invoke').length,1)
   assert.equal(await a.inputValue('#mode'),'message')
-  assert.deepEqual(Object.keys(requests.find(r=>r.op==='invoke')).sort(),['checkpointId','expectedTarget','op','projectId','requestId','sessionId','text'])
+  assert.deepEqual(Object.keys(requests.find(r=>r.op==='invoke')!).sort(),['checkpointId','expectedTarget','op','projectId','requestId','sessionId','text'])
   await b.getByText('Stop',{exact:true}).waitFor()
   await a.keyboard.press('Escape')
   assert.equal(await a.locator('#homeView .composer-textarea').inputValue(),'Personal note')
@@ -620,7 +640,7 @@ async function run() {
   await b.emulateMedia({colorScheme:'dark',reducedMotion:'reduce'})
   await b.evaluate(() => { document.body.style.fontSize = '23px' })
   await b.waitForFunction(() => {
-    const field = document.querySelector('#compose textarea')
+    const field = document.querySelector<HTMLTextAreaElement>('#compose textarea')!
     return field.clientHeight >= field.scrollHeight && !field.scrollTop
   })
   await capture(b,'large-dark')
@@ -630,7 +650,7 @@ async function run() {
   await returned.click('#create button')
   await returned.click('#projectLine')
   await returned.locator('#projectNotes').getByText(/Exclude wire/).waitFor()
-  assert.match(await returned.locator('#projectNotes').textContent(),/check-decoder/)
+  assert.match(await returned.locator('#projectNotes').innerText(),/check-decoder/)
   assert.equal(await returned.locator('#feed').textContent(),'')
   await capture(returned,'new-conversation')
   revoked = true
@@ -721,9 +741,9 @@ async function run() {
   await returned.evaluate(() => {
     window.previewed = false
     const check = () => {
-      if (document.querySelector('#docsComposer textarea')?.value) window.previewed = true
+      if (document.querySelector<HTMLTextAreaElement>('#docsComposer textarea')?.value) window.previewed = true
     }
-    new MutationObserver(check).observe(document.querySelector('#compose'),{subtree:true,childList:true,characterData:true,attributes:true})
+    new MutationObserver(check).observe(document.querySelector('#compose')!,{subtree:true,childList:true,characterData:true,attributes:true})
     window.resumeShared()
   })
   await returned.locator('#lobbyStatus').getByText(/Access unavailable/).waitFor()
@@ -739,7 +759,7 @@ async function run() {
   assert.equal(requests.filter(item => item.text === interrupted).length,1)
   assert.equal(requests.filter(x=>x.op==='message').length,5)
   if (process.argv.includes('--compare-stdin')) {
-    const fixture = JSON.parse(read(0))
+    const fixture:Record<string,RequestBody> = JSON.parse(read(0))
     for (const item of Object.values(fixture)) {
       if (item.op === 'revoke') continue
       const found = requests.find(body => body.projectId && body.op === item.op)

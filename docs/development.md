@@ -56,17 +56,40 @@ This guide collects the detailed product behavior, storage model, testing comman
 
 The session, project references, local run summaries, automation definitions, cloud prompts, and pending submission use Electron `safeStorage` backed by the OS credential store (and device-only Keychain plus file-protected storage on iOS). Signing out clears that local session, including automation definitions, recovery drafts, and review history—save any needed copies first. Worktrees and Codex thread files remain on disk in the separate app profile. Local Codex uses a separate profile and system keyring; signing out of Nuanced does not revoke your local provider login. No worker credentials are needed on the desktop.
 
+## Build and check TypeScript
+
+Use Node 24 for standalone compatibility or the [pinned shared toolchain](../tools/shared.md). From the repository root run the following commands.
+
+```sh
+npm ci --ignore-scripts
+npm run typecheck
+npm test
+```
+
+`npm run build` checks the Node, test and standalone browser projects and recreates `out/build`. Tests run this step automatically. Preview compiles directly with Node and needs no root dependencies. Run it again before invoking an individual compiled fixture after edits.
+
+For the shared renderer, fetch and build the pinned UI in a clean checkout, then check the TSX against its public declarations.
+
+```sh
+node tools/ui.cjs fetch
+npm ci --prefix out/ui-source --ignore-scripts --no-audit --no-fund
+node tools/ui.cjs build
+npm run typecheck:ui
+```
+
+Use `.cts` for CommonJS and `.ts` for classic browser scripts. Use type-only imports and erasable syntax. Node strips the types without changing the sandbox preload or adding module wrappers to global scripts. Keep runtime references to `.cjs` and `.js`. The shared component bundle uses `.tsx` and the pinned UI build tools. Xcode generates the two bridge scripts during its build. Keep generated files out of Git.
+
 ## Running tests and local demos
 
 - Contract and host tests: `npm test`
 - Headless Home and Docs design checks: `npm run design:check`
 - Simulated browser walkthrough (no desktop bridge, credentials, files, or cloud): `npm run preview` at `http://127.0.0.1:4178`
 - With Playwright Chromium available:
-  - `node test/work.cjs` (Active work and Today)
-  - `node test/theme.cjs` (system palette changes)
-  - `node test/browser.cjs` (recorded browser walkthrough)
-  - `node test/demo.cjs`, `node test/demo.cjs writing`, `node test/demo.cjs settings` (offline demos with disposable repositories and simulated responses)
-- With a local Codex CLI: `node test/resume.cjs` and `node test/resume.cjs --legacy` (tool registration using a temporary home and loopback model)
+  - `node out/build/test/work.cjs` (Active work and Today)
+  - `node out/build/test/theme.cjs` (system palette changes)
+  - `node out/build/test/browser.cjs` (recorded browser walkthrough)
+  - `node out/build/test/demo.cjs`, `node out/build/test/demo.cjs writing`, `node out/build/test/demo.cjs settings` (offline demos with disposable repositories and simulated responses)
+- With a local Codex CLI: `node out/build/test/resume.cjs` and `node out/build/test/resume.cjs --legacy` (tool registration using a temporary home and loopback model)
 
 ## Mac branding
 
@@ -105,12 +128,13 @@ Mew selects the highest stable release, verifies the archive locally, and hands 
 
 Set `MEW_RENDERER=standalone` explicitly for development with the earlier standalone UI. On Node 24, run `npm ci` and `MEW_RENDERER=standalone npm run mew`. The separate `MEW_RENDERER=standalone ./install-mac.sh` installer refuses to replace an existing app. To build without installing, run `MEW_RENDERER=standalone bash package-mac.sh node_modules/electron/dist /path/to/new/Mew.app` from a clean checkout with dependencies available.
 
-The standalone CI job uses an ad hoc signature and cannot qualify a release. Review changes to the UI inventory in `tools/standalone.cjs` alongside renderer changes. From a clean checkout on Node 24, use an empty resources directory to reproduce the standalone app payload without installing dependencies or running Electron:
+The standalone CI job uses an ad hoc signature and cannot qualify a release. Review changes to the UI inventory in `tools/standalone.cts` alongside renderer changes. From a clean checkout on Node 24, use an empty resources directory to reproduce the standalone app payload without installing dependencies or running Electron:
 
 ```sh
 resources=$(mktemp -d)
 MEW_RENDERER=standalone node tools/standalone.cjs "$resources" "$(git rev-parse HEAD)" 0.1.3
-node --test test/standalone.test.cjs
+node tools/build.cts
+node --test out/build/test/standalone.test.cjs
 ```
 
 The digest covers the revision marker, icon, and app files including versioned package metadata, excluding Electron, the outer bundle, and signatures. A standalone result qualifies only the standalone renderer.

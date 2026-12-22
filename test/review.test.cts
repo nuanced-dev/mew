@@ -1,5 +1,5 @@
-const test = require('node:test')
-const assert = require('node:assert/strict')
+const test: typeof import('node:test') = require('node:test')
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { reviewRuns, streamFlags, checkoutLabel } = require('../shared/run-review.js')
 
 function sample() {
@@ -53,29 +53,31 @@ test('preserve exact clipped streams, distinguish empty, unavailable and unknown
   assert.deepEqual(streamFlags(data, 'stdout'), ['empty'])
   assert.deepEqual(streamFlags(data, 'stderr'), ['truncated', 'redacted'])
   assert.equal(data.stderr.length, 16000)
-  delete data.stdout
+  Reflect.deleteProperty(data,'stdout')
   assert.deepEqual(streamFlags(data, 'stdout'), ['unavailable'])
   assert.deepEqual(streamFlags({stderr:'ok'}, 'stderr'), ['completeness unknown'])
 })
 
 const { checkSnapshot } = require('../shared/run-review.js')
-const { createHash } = require('node:crypto')
+const { createHash }: typeof import('node:crypto') = require('node:crypto')
 function example(text = 'Δ\r\n🧪\n') {
   const { project, state, read } = sample()
-  state.revision = 'a'.repeat(40)
-  project.history[0].record.proofPath = 'review/doc.md'
-  state.proof = { path:'review/doc.md', text, step:3, bytes:Buffer.byteLength(text),
+  Object.assign(state,{revision:'a'.repeat(40)})
+  Object.assign(project.history[0].record,{proofPath:'review/doc.md'})
+  const proof = { path:'review/doc.md', text, step:3, bytes:Buffer.byteLength(text),
     sha256:createHash('sha256').update(text).digest('hex') }
-  return read()[0]
+  Object.assign(state,{proof})
+  return read()[0] as {state:{proof:typeof proof,revision:string,unresolved?:{step:number}},
+    point:{proofPath?:string},outputs:{seq:number,data?:{exitCode:number}}[]}
 }
 
 test('snapshot integrity binds exact UTF-8 bytes to the designated pin and latest output, including failed commands', async () => {
   const run = example()
-  run.outputs[0].data.exitCode = 7
+  run.outputs[0].data!.exitCode = 7
   assert.equal(await checkSnapshot(run), null)
   assert.equal(await checkSnapshot(example('Δ'.repeat(8192))), null)
   for (const change of [
-    r => { r.state.proof = null },
+    r => { Object.assign(r.state,{proof:null}) },
     r => { delete r.point.proofPath },
     r => { r.state.proof.path = 'different.md' },
     r => { r.state.proof.bytes++ },
@@ -85,7 +87,7 @@ test('snapshot integrity binds exact UTF-8 bytes to the designated pin and lates
     r => { r.state.unresolved = { step:4 } },
     r => { r.state.revision = 'b'.repeat(40) },
     r => { r.outputs.push({ seq:16 }) }
-  ]) {
+  ] satisfies ((r:typeof run)=>void)[]) {
     const other = example()
     change(other)
     assert.ok(await checkSnapshot(other))
@@ -107,12 +109,13 @@ test('checkout labels preserve full revisions and distinguish unavailable worker
 })
 
 test('mobile snapshot hashing stays local and fails closed when the bridge cannot verify bytes', async () => {
-  const context = { module:{}, TextEncoder }
+  const context = { module:{} as {exports:{checkSnapshot(run:ReturnType<typeof example>):Promise<string|null>}},
+    TextEncoder, webkit:undefined as {messageHandlers:object}|undefined }
   require('node:vm').runInNewContext(require('node:fs').readFileSync(require.resolve('../shared/run-review.js'),'utf8'), context)
   const check = context.module.exports.checkSnapshot
   const run = example()
   assert.equal(await check(run), 'Digest check unavailable')
-  const sessions = { postMessage:({ snapshotText }) => createHash('sha256').update(snapshotText).digest('hex') }
+  const sessions = { postMessage:({ snapshotText }:{snapshotText:string}):unknown => createHash('sha256').update(snapshotText).digest('hex') }
   context.webkit = { messageHandlers:{ sessions } }
   assert.equal(await check(run), null)
   run.state.proof.sha256 = '0'.repeat(64)

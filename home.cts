@@ -4,7 +4,7 @@ const { validRepository }: {validRepository(value: unknown): value is string} = 
 const path: typeof import('node:path') = require('node:path')
 const fs: typeof import('node:fs/promises') = require('node:fs/promises')
 const { local }: {local: import('./local.cts').Local} = require('./local.cjs')
-const { createTree, removeTree } = require('./worktrees.cjs')
+const { createTree, removeTree }: import("./worktrees.cts").Worktrees = require('./worktrees.cjs')
 
 const string = { type: 'string' }
 function spec(name: string, description: string, properties: Args = {}, required = Object.keys(properties)) {
@@ -70,7 +70,7 @@ function home(root: string, dialog: Electron.Dialog, saved: Home | undefined, wr
     if (!parent.path || parent.source) throw Error()
     locked.add(id)
     try {
-      const created = await createTree(root, parent)
+      const created = await createTree(root, {path:parent.path, name:parent.name})
       data.projects.push(created)
       persist()
       return created
@@ -162,6 +162,8 @@ function home(root: string, dialog: Electron.Dialog, saved: Home | undefined, wr
   async function invoke(action: string, args: Args = {}, enforceDestination = false): Promise<ReturnType<typeof snapshot>> {
     for (const key of ['id','prompt','model','effort','approval','revisionId','token'])
       if (args[key] !== undefined && typeof args[key] !== 'string') throw Error('Invalid Home argument')
+    if (args.responses !== undefined && (!Array.isArray(args.responses) ||
+        args.responses.some((value: unknown) => typeof value !== 'string'))) throw Error('Invalid answers')
     if (args.writable !== undefined && typeof args.writable !== 'boolean') throw Error()
     const input = args as Start
     if (closed) throw Error()
@@ -268,3 +270,4 @@ function home(root: string, dialog: Electron.Dialog, saved: Home | undefined, wr
   return { invoke, tick, stop }
 }
 module.exports = { home, spec }
+export type HomeFactory = typeof home

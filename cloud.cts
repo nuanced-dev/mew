@@ -29,6 +29,19 @@ function pathFor(id: unknown) {
   return '/runs/' + encodeURIComponent(id)
 }
 
+function runFields(value: Fields) {
+  for (const key of ['status', 'project', 'prompt'])
+    if (value[key] !== undefined && typeof value[key] !== 'string') throw Error('Invalid run field')
+  if (value.id !== undefined) pathFor(value.id)
+  if (value.events !== undefined) {
+    for (const event of rows(value.events)) {
+      if (!Number.isSafeInteger(event.seq) || (event.text !== undefined && typeof event.text !== 'string') ||
+          (event.type !== undefined && typeof event.type !== 'string')) throw Error('Invalid run event')
+    }
+  }
+  return value
+}
+
 function cloud(store: Store, open: ((url: string) => void) | null,
     transport: (url: string, options: RequestInit) => Promise<Response> = fetch) {
   let session = store.read()
@@ -133,8 +146,11 @@ function cloud(store: Store, open: ((url: string) => void) | null,
         }
         return request('/sessions', body, owner)
       }
-      case 'list': return rows((await request('/runs', undefined, owner)).runs)
-      case 'get': return request(pathFor(args.id), undefined, owner)
+      case 'list': return rows((await request('/runs', undefined, owner)).runs).map(row => {
+        pathFor(row.id)
+        return runFields(row)
+      })
+      case 'get': return runFields(await request(pathFor(args.id), undefined, owner))
       case 'cancel': return request(pathFor(args.id) + '/cancel', {}, owner)
       case 'discard':
         if (posting) throw Error()

@@ -1,11 +1,22 @@
 // Browser demonstration only. No network or filesystem access.
+interface SimulatedRun {
+  id:string
+  start:number
+  status:string
+  events?:{seq:number,text:string}[]
+  result?:string
+}
+type DemoHandler = (action:string,args:Record<string,string>) => Promise<{value?:unknown,error?:boolean}>
+declare global {
+  interface Window {mew:DemoHandler, demoFile?:DemoHandler, demoHome?:DemoHandler}
+}
 document.title = 'Mew · Simulated'
-document.getElementById('hint').textContent = 'Browser preview · simulated services only'
+document.getElementById('hint')!.textContent = 'Browser preview · simulated services only'
 window.mew = async (action, args) => {
   if (window.demoFile && action.endsWith('Markdown')) return window.demoFile(action, args)
   if (window.demoHome && action.startsWith('home')) return window.demoHome(action, args)
-  const state = JSON.parse(sessionStorage.demo || '{"connected":false,"history":[]}')
-  const run = state.history.find(item => item.id === args?.id)
+  const state: {connected:boolean,history:SimulatedRun[],repository?:string} = JSON.parse(sessionStorage.demo || '{"connected":false,"history":[]}')
+  const run = state.history.find(item => item.id === args?.id)!
   let value
   switch (action) {
     case 'pair': value = { code: 'DEMO' }; break

@@ -2,8 +2,8 @@ const test: typeof import('node:test') = require('node:test')
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { EventEmitter }: typeof import('node:events') = require('node:events')
 const { createHash }: typeof import('node:crypto') = require('node:crypto')
-const { latest, stage } = require('../updater.cjs')
-const { validate, newer, versionParts } = require('../release.cjs')
+const { latest, stage }: import('../updater.cts').Updater = require('../updater.cjs')
+const { validate, newer, versionParts }: import('../release.cts').Release = require('../release.cjs')
 
 const bytes = Buffer.from('disposable Mew archive')
 const data = { version: '0.10.0', platform: 'darwin', arch: 'arm64', file: 'Mew-mac-arm64.zip',

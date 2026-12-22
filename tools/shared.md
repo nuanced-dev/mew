@@ -44,6 +44,10 @@ The fetch step verifies the pinned public GitHub archive and source tree before 
 
 The verifier rebuilds to a fresh directory and compares file bytes, executable bits and symbolic link destinations, excluding times, ownership and extended attributes. It checks the product identity, source receipts and license inventory. It launches the selected app hidden with a disposable profile and no update service, then checks rejection of changed script bytes and missing CSS in a temporary copy. Recovery requires restoring the original bytes. For another independent build, use a second fresh checkout of the same commit and compare the reported `bundleSha256` and `runtimeSha256`.
 
+## TypeScript and hosted builds
+
+Follow the [typecheck instructions](../docs/development.md#build-and-check-typescript) for both projects. The packaging commands above work without root dependencies. The existing `.cjs` command paths are relative symlinks to Node-native `.cts` tools. Preserve symlinks in the checkout. Operators reading Git blobs directly must read the TypeScript targets and use the pinned compiler for byte comparisons. Compare the packaged runtime paths against the rebuilt inventory.
+
 ## Package and host boundary
 
 - [The lock](ui.lock.json) selects GitHub source for `@nuanced/ui` 0.1.2. The package is marked private to npm. It provides `HomeThreads`, chat and priorities, `FileEditor`, editor history and selection APIs, the split view, footer, settings primitives, Detent and styles. Use one React and React DOM 19.2.4 pair and one CodeMirror state and view. No source edits or deep imports are needed.
@@ -59,7 +63,7 @@ Home uses the public view handle to preserve focus, transcript position and the 
 
 Docs stores unsent comments and replies in the same encrypted document record as the local draft. The host matches the exact document and passage or review and edit IDs. It uses the same passage checks to disable stale edits and to authorize a final replacement. Sign-out invalidates open handles and removes the local review records.
 
-Run `npm run design:check` for the headless host checks. With Playwright and its headless Chromium available, run `node test/document-restart.cjs out/shared-mac` after the verification build. This exercises the bundled renderer and document handler in separate browser and Node processes across restarts. The test uses a disposable profile, a local file, simulated provider output and a test replacement for the OS key store. The hidden Electron launch check remains separate.
+Run `npm run design:check` for the headless host checks. With Playwright and its headless Chromium available, run `node out/build/test/document-restart.cjs out/shared-mac` after the verification build. This exercises the bundled renderer and document handler in separate browser and Node processes across restarts. The test uses a disposable profile, a local file, simulated provider output and a test replacement for the OS key store. The hidden Electron launch check remains separate.
 
 ## Before distribution
 

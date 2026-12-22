@@ -12,7 +12,7 @@ const {
   destination
 }: import('../tools/shared.cts').Shared = require('../tools/shared.cts')
 const { pin, sha, inventory }: import('../tools/ui.cts').Ui = require('../tools/ui.cts')
-const { componentSource, verifyArchive } = require('../channel.cts')
+const { componentSource, verifyArchive }: import('../channel.cts').Channel = require('../channel.cts')
 const { compile, source }: import('../tools/compile.cts').Compile = require('../tools/compile.cts')
 const root = path.resolve(__dirname, '..')
 const out = path.join(root, 'out')

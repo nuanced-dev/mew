@@ -1,24 +1,26 @@
 // Use an isolated Codex profile and a loopback-only model. No account or external worker.
-const { spawn } = require('node:child_process')
-const fs = require('node:fs')
-const path = require('node:path')
+const { spawn }: typeof import('node:child_process') = require('node:child_process')
+const fs: typeof import('node:fs') = require('node:fs')
+const path: typeof import('node:path') = require('node:path')
 const { local } = require('../local.cjs')
 const { home } = require('../home.cjs')
-const assert = require('node:assert/strict')
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'mew-rpc-'))
-const seen = []
-const exits = []
+const seen: {tools:string[],input:string}[] = []
+const exits: Promise<unknown>[] = []
 const legacy = process.argv.includes('--legacy')
 const missing = process.argv.includes('--missing')
-let revision, snapshot, updates = 0
-const server = require('node:http').createServer(async (req, res) => {
+type Saved = {days?:unknown,sessions:Record<string, string | {id:string}>}
+let revision:string, snapshot:Saved, updates = 0
+const http: typeof import('node:http') = require('node:http')
+const server = http.createServer(async (req, res) => {
   let body = ''
   for await (const chunk of req) body += chunk
-  if (!req.url.endsWith('/responses')) return res.writeHead(404).end()
+  if (!req.url?.endsWith('/responses')) return res.writeHead(404).end()
   const { tools, input } = JSON.parse(body)
-  seen.push({ tools: tools.map(t => t.name), input: JSON.stringify(input) })
+  seen.push({ tools: tools.map((t:{name:string}) => t.name), input: JSON.stringify(input) })
   res.writeHead(200, { 'Content-Type': 'text/event-stream' })
-  function send(type, data) { res.write('data: ' + JSON.stringify({ type, ...data }) + '\n\n') }
+  function send(type:string, data:object) { res.write('data: ' + JSON.stringify({ type, ...data }) + '\n\n') }
   const item = seen.length === 2 ? { type: 'function_call', name: 'update_priorities',
     id: 'fc_example', call_id: 'call_example',
     arguments: JSON.stringify({ revision, changes: [{ action: 'add', title: 'Orchard' }] }) } :
@@ -30,38 +32,38 @@ const server = require('node:http').createServer(async (req, res) => {
   res.end()
 })
 server.listen(0, '127.0.0.1', async () => {
-  let supervisor
+  let supervisor: ReturnType<import('../home.cts').HomeFactory> | undefined
   try {
     for (let i = 0; i < 3; i++) {
-      supervisor = home(root, {}, structuredClone(snapshot), data => {
+      supervisor = home(root, {}, structuredClone(snapshot), (data: Saved) => {
         if (JSON.stringify(data.days) !== JSON.stringify(snapshot?.days)) updates++
         snapshot = structuredClone(data)
-      }, (dir, dialog, _, context) => local(dir, dialog, (cmd, args, opts) => {
+      }, (dir:string, dialog:unknown, _:undefined, context:{tools:{name:string}[]}) => local(dir, dialog, (cmd:string, _args:string[], opts:import('node:child_process').SpawnOptions) => {
         const proc = spawn(cmd, [
           '-c', 'model_provider="fixture"', '-c', 'features.apps=false',
-          '-c', 'model_providers.fixture={name="fixture",wire_api="responses",base_url="http://127.0.0.1:' + server.address().port + '/v1"}',
+          '-c', 'model_providers.fixture={name="fixture",wire_api="responses",base_url="http://127.0.0.1:' + (server.address() as import('node:net').AddressInfo).port + '/v1"}',
           '-c', 'cli_auth_credentials_store="file"', 'app-server'
         ], { ...opts, env: { ...opts.env, HOME: root } })
         exits.push(require('node:events').once(proc, 'close'))
         return proc
       }, legacy && !i ? { ...context, tools: context.tools.filter(t => !t.name.includes('priorities')) } : context))
-      revision = (await supervisor.invoke('homeState')).today.revision
+      revision = (await supervisor!.invoke('homeState')).today.revision
       const prompt = ['Remember apricots', 'Add Orchard once', 'Check Today'][i]
-      let state = await supervisor.invoke('homeStart', { id: 'home', model: 'gpt-5', prompt })
-      for (let n = 0; n < 200 && state.runs.at(-1).active; n++) {
+      let state = await supervisor!.invoke('homeStart', { id: 'home', model: 'gpt-5', prompt })
+      for (let n = 0; n < 200 && state.runs.at(-1)!.active; n++) {
         await new Promise(resolve => setTimeout(resolve, 50))
-        state = await supervisor.invoke('homeState')
+        state = await supervisor!.invoke('homeState')
       }
-      const run = state.runs.at(-1)
+      const run = state.runs.at(-1)!
       console.log(i, run.status, seen.length, state.today.items.length)
       assert.equal(run.status, 'completed')
       if (i) assert.deepEqual(state.today.items.map(item => item.title), ['Orchard'])
-      supervisor.stop()
+      supervisor!.stop()
       await exits.at(-1)
-      if (!i && missing) Object.values(snapshot.sessions)[0].id = crypto.randomUUID()
+      if (!i && missing) (Object.values(snapshot.sessions)[0] as {id:string}).id = crypto.randomUUID()
       if (!i && legacy) {
         const key = Object.keys(snapshot.sessions)[0]
-        snapshot.sessions[key] = snapshot.sessions[key].id
+        snapshot.sessions[key] = (snapshot.sessions[key] as {id:string}).id
       }
     }
     assert.equal(seen.length, 4)

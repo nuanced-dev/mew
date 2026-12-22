@@ -1,11 +1,11 @@
-const test = require('node:test')
-const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const path = require('node:path')
+const test: typeof import('node:test') = require('node:test')
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const fs: typeof import('node:fs') = require('node:fs')
+const path: typeof import('node:path') = require('node:path')
 const { writing } = require('../writing.cjs')
-const { disposable } = require('./disposable.cjs')
+const { disposable }: import('./disposable.cts').Disposable = require('./disposable.cjs')
 
-function fixture(t) {
+function fixture(t: import('node:test').TestContext) {
   const app = disposable()
   t.after(app.close)
   const file = path.join(app.root, 'Orchard', 'README.md')
@@ -15,8 +15,9 @@ function fixture(t) {
     showSaveDialog: async () => ({ filePath: copy })
   }
   const store = {
+    value: {} as import('../writing.cts').Records,
     read: () => structuredClone(store.value),
-    write: value => { store.value = structuredClone(value) }
+    write: (value: import('../writing.cts').Records) => { store.value = structuredClone(value) }
   }
   const restart = () => writing(dialog, store)
   return { store, restart, file, copy, dialog }
@@ -51,7 +52,7 @@ test('draft and review survive restart, scoped search and external edits without
   await edit('saveMarkdown', { ...resolved, content: 'Merged' })
   const after = await restart()('openMarkdown')
   assert.equal(after.original, 'Merged')
-  assert.deepEqual(after.versions.map(v => v.text), ['External', 'Pears'])
+  assert.deepEqual(after.versions.map((v:{text:string}) => v.text), ['External', 'Pears'])
   assert.deepEqual(after.review, review)
 })
 
@@ -101,7 +102,7 @@ test('project thread archive, rename and restore persist without starting work o
   const restored = await app.invoke('homeRestoreThread', { ...base, current })
   assert.equal(restored.threadBooks[id].current, id)
   assert.equal(restored.threadBooks[id].entries[0].name, 'Original task')
-  assert.deepEqual(restored.runs.map(r => r.group), [id, current])
+  assert.deepEqual(restored.runs.map((r:import('../home-types').Run) => r.group), [id, current])
   app.folder = app.root
   const { selected: other } = await app.invoke('homeAdd')
   await assert.rejects(app.invoke('homeRestoreThread', { id: other, current: other, thread: id }))

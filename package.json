@@ -13,13 +13,13 @@
   "main": "main.cjs",
   "scripts": {
     "typecheck:ui": "tsc -p tsconfig.ui.json",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json",
+    "typecheck": "node tools/check-sources.cts && tsc -p tsconfig.json && tsc -p tsconfig.browser.json",
     "build": "npm run typecheck && node tools/build.cts",
-    "start": "npm run build && node tools/run.cts",
-    "mew": "npm run build && node tools/run.cts",
+    "start": "node tools/run.cts",
+    "mew": "node tools/run.cts",
     "test": "npm run build && node --test out/build/test/*.test.cjs",
     "design:check": "npm run build && node --test out/build/test/design.test.cjs",
-    "preview": "npm run build && node out/build/test/preview.cjs",
+    "preview": "node tools/build.cts && node out/build/test/preview.cjs",
     "package:mac": "bash package-mac.sh",
     "test:package": "node test/package.cjs"
   },

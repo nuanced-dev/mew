@@ -6,6 +6,7 @@ const root = path.resolve(__dirname, '..')
 const renderer = process.env.MEW_RENDERER ?? 'shared'
 let program: string, args: string[]
 if (renderer === 'standalone') {
+  require('./build.cts')
   program = require('electron')
   args = [path.join(root, 'out/build')]
 } else if (renderer === 'shared') {

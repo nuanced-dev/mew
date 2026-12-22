@@ -1,22 +1,37 @@
-const test = require('node:test')
-const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const os = require('node:os')
-const path = require('node:path')
-const vm = require('node:vm')
-const { randomBytes, randomUUID } = require('node:crypto')
-const { startHost } = require('./fixtures/document-host.cjs')
-const helpers = {}
+const test: typeof import('node:test') = require('node:test')
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const fs: typeof import('node:fs') = require('node:fs')
+const os: typeof import('node:os') = require('node:os')
+const path: typeof import('node:path') = require('node:path')
+const vm: typeof import('node:vm') = require('node:vm')
+const { randomBytes, randomUUID }: typeof import('node:crypto') = require('node:crypto')
+const { startHost }: import('./fixtures/document-host.cts').Hosts = require('./fixtures/document-host.cjs')
+type Saved = {entry:string[],restore?:string}
+type StorageContext = {
+  composerStorage(destination:()=>string, update:()=>void): {
+    load():Promise<void>, leave():Promise<void>, unsaved():boolean
+    retain(request:{project:string,prompt:string,requestId:string}):void
+    store:{write(key:string, value:{text:string}):void}
+  }
+}
+const helpers = {} as {
+  carryPassage(source:string, passage:object, updated:string):{span:{from:number}}
+  reviewUnavailable(file:object, passage:object, id:string, candidate:object):string|undefined
+  documentDrafts(file:object, content:()=>string|undefined, save:(entries:object[])=>void):{
+    write(target:object,text:string):void, read(target:object):string|undefined
+    afterPost(target:object,text:string):object[]
+  }
+}
 vm.runInNewContext(fs.readFileSync(require.resolve('../ui/passages.js'), 'utf8'), helpers)
 const { carryPassage, documentDrafts, reviewUnavailable } = helpers
 
 test('a late cloud draft restore is still addressed to the original project', async () => {
-  const saved = []
+  const saved:Saved[] = []
   const controls = { retryDraft:{}, notice:{} }
   const context = {
     crypto:{ randomUUID }, setTimeout,
-    $:id => controls[id],
-    call:async (name, args) => {
+    $:(id:keyof typeof controls) => controls[id],
+    call:async (name:string, args:Saved) => {
       if (name === 'composerDrafts') return []
       assert.equal(name, 'saveComposerDraft')
       saved.push(args)
@@ -25,7 +40,7 @@ test('a late cloud draft restore is still addressed to the original project', as
   vm.runInNewContext(fs.readFileSync(require.resolve('../shared/drafts.js'), 'utf8'), context)
   const original = 'https://github.com/example/first'
   let visible = original
-  const drafts = context.composerStorage(() => visible, () => {})
+  const drafts = (context as typeof context & StorageContext).composerStorage(() => visible, () => {})
   await drafts.load()
   drafts.store.write('first', { text:'Review this' })
   drafts.store.write('first', { text:'' })
@@ -42,17 +57,17 @@ test('a late cloud draft restore is still addressed to the original project', as
 })
 
 test('draft retries stay with the original recipient and respect a later focus change', async () => {
-  const retry = { hidden:true }, input = {}, notice = {}
+  const retry:{hidden:boolean,onclick?:()=>Promise<void>,ariaDisabled?:string} = { hidden:true }, input = {}, notice = {textContent:''}
   const document = { activeElement:input }
-  const writes = []
+  const writes:string[][] = []
   const destination = 'https://github.com/example/first'
-  let retryWrite = Promise.withResolvers()
+  let retryWrite = Promise.withResolvers<void>()
   const context = {
     crypto:{ randomUUID }, document,
-    $:id => ({retryDraft:retry,notice})[id],
-    report:error => { notice.textContent = error.message },
+    $:(id:'retryDraft'|'notice') => ({retryDraft:retry,notice})[id],
+    report:(error:Error) => { notice.textContent = error.message },
     workspaceHost:{ focus:() => { document.activeElement = input } },
-    call:async (name, args) => {
+    call:async (name:string, args:{entries:string[][]}) => {
       if (name === 'composerDrafts') return []
       if (name === 'saveComposerDraft') throw Error('Storage unavailable')
       assert.equal(name,'saveComposerDrafts')
@@ -61,7 +76,7 @@ test('draft retries stay with the original recipient and respect a later focus c
     }
   }
   vm.runInNewContext(fs.readFileSync(require.resolve('../shared/drafts.js'),'utf8'),context)
-  const drafts = context.composerStorage(() => destination, () => {})
+  const drafts = (context as typeof context & StorageContext).composerStorage(() => destination, () => {})
   await drafts.load()
   for (const move of [false,true]) {
     const text = move ? 'Another edit' : 'First draft'
@@ -70,8 +85,8 @@ test('draft retries stay with the original recipient and respect a later focus c
     assert.equal(retry.hidden,false)
     assert.match(notice.textContent,/not saved/)
     document.activeElement = retry
-    const pending = retry.onclick()
-    await retry.onclick()
+    const pending = retry.onclick!()
+    await retry.onclick!()
     assert.equal(retry.ariaDisabled,'true')
     const other = {}
     if (move) document.activeElement = other
@@ -81,16 +96,16 @@ test('draft retries stay with the original recipient and respect a later focus c
     assert.equal(retry.hidden,true)
     assert.equal(notice.textContent,'')
     assert.equal(drafts.unsaved(),false)
-    assert.deepEqual(Array.from(writes.at(-1)).slice(0,3),['first',text,destination])
-    retryWrite = Promise.withResolvers()
+    assert.deepEqual(Array.from(writes.at(-1)!).slice(0,3),['first',text,destination])
+    retryWrite = Promise.withResolvers<void>()
   }
   assert.equal(writes.length,2)
 })
 
 test('review markers separate crowded rows without moving isolated passages', () => {
-  const panels = {}
+  const panels = {} as {markerPositions(tops:number[]):number[]}
   vm.runInNewContext(fs.readFileSync(require.resolve('../shared/panels.js'),'utf8'),panels)
-  const layout = tops => Array.from(panels.markerPositions(tops))
+  const layout = (tops:number[]) => Array.from(panels.markerPositions(tops))
   assert.deepEqual(layout([]),[])
   assert.deepEqual(layout([40,95.5,104.5,160]),[40,86,114,160])
   assert.deepEqual(layout([-9,0,9,35,200]),[0,28,56,84,200])
@@ -106,10 +121,10 @@ test('review availability and final validation require the original occurrence, 
   const range = { from, to:source.length }
   const passage = { ...range, id:'thread', source, quote:'Review', reply:'Check' }
   const edit = { id:'edit', status:'pending', find:passage.quote, replace:passage.reply }
-  const thread = { id:passage.id, status:'open', messages:[{edit}] }
-  const file = { id:'current', review:{annotations:[thread]} }
+  const thread = { id:passage.id, detached:false, status:'open', messages:[{edit}] }
+  const file = { id:'current', conflict:false, review:{annotations:[thread]} }
   const candidate = { threadId:passage.id, editId:edit.id, range, content:source, replacement:passage.reply }
-  const unavailable = overrides => reviewUnavailable(file, passage, file.id, { ...candidate, ...overrides })
+  const unavailable = (overrides:Partial<typeof candidate> = {}) => reviewUnavailable(file, passage, file.id, { ...candidate, ...overrides })
   assert.equal(unavailable(), undefined)
   assert.ok(unavailable({ range:{from:3, to:9} }))
   assert.ok(unavailable({ content:source + '\nReview' }))
@@ -130,9 +145,9 @@ test('review availability and final validation require the original occurrence, 
 })
 
 test('unposted text is bound to one passage, thread and pending edit, including on dismissal', () => {
-  let content = 'Review\nReview'
+  let content:string|undefined = 'Review\nReview'
   const thread = { id:'thread', status:'open', messages:[{edit:{id:'v1', status:'pending'}}] }
-  const file = { key:'file', review:{ annotations:[thread] } }
+  const file = { key:'file', review:{ noteDrafts:[] as object[], annotations:[thread] } }
   const store = documentDrafts(file, () => content, drafts => { file.review.noteDrafts = drafts })
   const comment = { kind:'comment', fileId:file.key, passage:{from:7, to:13, quote:'Review'} }
   const reply = { kind:'reply', fileId:file.key, threadId:thread.id, editId:'v1' }
@@ -164,15 +179,17 @@ test('process restart, refused saves and sign-out never redirect or disclose pri
   const draft = source.replaceAll('\r\n', '\n')
   const disk = path.join(profile, 'Release.md')
   fs.writeFileSync(disk, source)
-  let host
+  let host: {pid:number,stop():Promise<void>,call(name:string,args?:unknown):Promise<{
+    error?:string,value:{id:string,key:string,connected:boolean,review?:unknown}
+  }>} | undefined
   const stop = async () => { await host?.stop(); host = undefined }
   t.after(async () => { await stop(); fs.rmSync(profile, { recursive:true, force:true }) })
-  const boot = async seed => {
-    host = await startHost(profile, key, seed)
-    assert.ok((await host.call('state')).value.connected)
+  const boot = async (seed:boolean) => {
+    host = await startHost(profile, key, seed) as NonNullable<typeof host>
+    assert.ok((await host!.call('state')).value.connected)
   }
   await boot(true)
-  const { id, key:fileId } = (await host.call('openMarkdown')).value
+  const { id, key:fileId } = (await host!.call('openMarkdown')).value
   const threadId = randomUUID(), editId = randomUUID()
   const review = {
     comments:[], annotations:[{ id:threadId, quote:'Review', status:'open',
@@ -182,10 +199,10 @@ test('process restart, refused saves and sign-out never redirect or disclose pri
       {kind:'reply', fileId, threadId, editId, text:'Unposted suggestion reply'}
     ]
   }
-  const save = next => host.call('draftMarkdown', { id, draft, review:next })
+  const save = (next:object) => host!.call('draftMarkdown', { id, draft, review:next })
   assert.ok(!(await save(review)).error)
   const root = path.join(profile, 'dev.nuanced.mew')
-  const record = path.join(root, fs.readdirSync(root).find(name => name.startsWith('writing-')))
+  const record = path.join(root, fs.readdirSync(root).find(name => name.startsWith('writing-'))!)
   assert.equal(fs.statSync(record).mode & 0o777, 0o600)
   const bytes = fs.readFileSync(record)
   assert(!bytes.includes('Unposted'))
@@ -194,29 +211,29 @@ test('process restart, refused saves and sign-out never redirect or disclose pri
       { ...review.noteDrafts[0], source:'Changed' }, { ...review.noteDrafts[1], editId:randomUUID() },
       { ...review.noteDrafts[1], threadId:randomUUID() }])
     assert.ok((await save({ ...review, noteDrafts:[note] })).error)
-  await host.call('failStorage', true)
+  await host!.call('failStorage', true)
   assert.ok((await save({ ...review, noteDrafts:[] })).error)
   assert.deepEqual(fs.readFileSync(record), bytes)
-  const pid = host.pid
+  const pid = host!.pid
   await stop()
   await boot(false)
-  assert.notEqual(host.pid, pid)
-  const recovered = (await host.call('openMarkdown')).value
+  assert.notEqual(host!.pid, pid)
+  const recovered = (await host!.call('openMarkdown')).value
   assert.equal(recovered.key, fileId)
   assert.notEqual(recovered.id, id)
   assert.deepEqual(recovered.review, review)
   assert.ok((await save(review)).error)
-  assert.deepEqual((await host.call('searchMarkdown', {query:'Unposted'})).value, [])
-  await host.call('blockChooser')
-  const open = host.call('openMarkdown')
-  assert.equal((await host.call('logout')).value.connected, false)
-  await host.call('releaseChooser')
+  assert.deepEqual((await host!.call('searchMarkdown', {query:'Unposted'})).value, [])
+  await host!.call('blockChooser')
+  const open = host!.call('openMarkdown')
+  assert.equal((await host!.call('logout')).value.connected, false)
+  await host!.call('releaseChooser')
   assert.equal((await open).value, undefined)
   assert(!fs.existsSync(record))
-  assert.ok((await host.call('draftMarkdown', { id:recovered.id, draft, review })).error)
+  assert.ok((await host!.call('draftMarkdown', { id:recovered.id, draft, review })).error)
   await stop()
   await boot(true)
-  assert.ok((await host.call('recoverMarkdown', {key:fileId})).error)
-  assert.equal((await host.call('openMarkdown')).value.review, undefined)
+  assert.ok((await host!.call('recoverMarkdown', {key:fileId})).error)
+  assert.equal((await host!.call('openMarkdown')).value.review, undefined)
   assert.equal(fs.readFileSync(disk, 'utf8'), source)
 })

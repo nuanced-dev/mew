@@ -6,7 +6,7 @@ Start with the [product guide](README.md). The default Mac app uses Electron wit
 
 ## Engineering conventions
 
-- Write new JavaScript-family source in **strict TypeScript**, including tools and tests. Wire type checking and runtime or bundle support into the affected path before relying on it. The existing CommonJS and browser entry points have no project-wide TypeScript build. Keep focused fixes to existing files small.
+- Write new JavaScript-family source in **strict TypeScript**, including tools and tests. Wire type checking and runtime or bundle support into the affected path before relying on it. Follow the [TypeScript build guide](docs/development.md#build-and-check-typescript) for both renderers. Keep focused fixes to existing files small.
 - Use **Swift** for native iOS. Reuse the public **`@nuanced/ui`** exports on Mac. Keep host permissions, credentials, storage and service access behind narrow validated boundaries. Preserve renderer isolation, content security policy and existing feature gates.
 - Prefer cohesive modules and descriptive names. Split by responsibility before files become difficult to review. Document non-obvious constraints at their source. Keep published instructions usable from a clean checkout.
 - Protect concurrent edits. Check staged and unstaged changes before writing or committing. Keep synthetic fixtures, disposable profiles and an evidence index under an ignored task directory in `evidence/`. Leave installed apps and live user data alone.

@@ -1,24 +1,24 @@
-const { chromium } = require('playwright')
-const { disposable } = require('./disposable.cjs')
+const { chromium }: typeof import('playwright') = require('playwright')
+const { disposable }: import('./disposable.cts').Disposable = require('./disposable.cjs')
 const { writing } = require('../writing.cjs')
-const server = require('./preview.cjs')
-const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const path = require('node:path')
+const server: import('node:http').Server = require('./preview.cjs')
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const fs: typeof import('node:fs') = require('node:fs')
+const path: typeof import('node:path') = require('node:path')
 
 async function check() {
   const app = disposable()
-  const browser = await chromium.launch()
+  const browser = await chromium.launch({executablePath:process.env.MEW_TEST_CHROMIUM})
   const file = path.join(app.root, 'Orchard', 'README.md')
   const copy = path.join(app.root, 'Copy.md')
-  const errors = []
-  let snapshot, editor, unavailable = false
+  const errors: string[] = []
+  let snapshot: import('../writing.cts').Records = {}, editor: ReturnType<import('../writing.cts').Writing>, unavailable = false
   function restart() {
     app.restart()
     editor = writing({
       showOpenDialog: async () => ({ filePaths: [file] }),
       showSaveDialog: async () => ({ filePath: copy })
-    }, { read: () => structuredClone(snapshot), write: data => {
+    }, { read: () => structuredClone(snapshot), write: (data: import('../writing.cts').Records) => {
       if (unavailable) throw Error('Storage offline')
       snapshot = structuredClone(data)
     } })
@@ -30,8 +30,8 @@ async function check() {
     const page = await browser.newPage()
     page.setDefaultTimeout(4500)
     page.on('pageerror', e => errors.push(e.message))
-    await page.exposeFunction('demoHome', async (action, args) => ({ value: await app.invoke(action, args) }))
-    await page.exposeFunction('demoFile', async (action, args) => {
+    await page.exposeFunction('demoHome', async (action: string, args: Record<string,unknown>) => ({ value: await app.invoke(action, args) }))
+    await page.exposeFunction('demoFile', async (action: string, args: Record<string,unknown>) => {
       try { return { value: await editor(action, args) } } catch { return { error: true } }
     })
     await page.goto('http://127.0.0.1:4178')

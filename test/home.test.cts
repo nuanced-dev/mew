@@ -1,15 +1,15 @@
-const test = require('node:test')
-const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const { disposable } = require('./disposable.cjs')
+const test: typeof import('node:test') = require('node:test')
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const fs: typeof import('node:fs') = require('node:fs')
+const { disposable }: import('./disposable.cts').Disposable = require('./disposable.cjs')
 
 test('project selection persists without polling workers and the next tick still updates them', async t => {
   const saved = { projects: [{ id: 'orchard', name: 'Orchard' }], selected: 'home', runs: [], sessions: {} }
   let polls = 0, finished = false
-  const writes = []
-  const supervisor = require('../home.cjs').home('', {}, saved, state => writes.push(state.selected), () => ({
+  const writes: string[] = []
+  const supervisor = require('../home.cjs').home('', {}, saved, (state: import('../home-types').Home) => writes.push(state.selected), () => ({
     stop() {},
-    async invoke(action) {
+    async invoke(action: string) {
       if (action === 'localState') polls++
       return finished ? { active: false, status: 'completed', output: 'Done' } : { active: true, status: 'Running' }
     }
@@ -23,11 +23,11 @@ test('project selection persists without polling workers and the next tick still
   assert.equal(state.selected, 'orchard')
   assert.deepEqual(writes, ['orchard'])
   assert.equal(polls, before)
-  assert.equal(state.runs.filter(run => run.active).length, 2)
+  assert.equal(state.runs.filter((run: import('../home-types').Run) => run.active).length, 2)
   finished = true
   await supervisor.tick()
   assert.equal(polls, before + 2)
-  assert.deepEqual((await supervisor.invoke('homeState')).runs.map(run => run.output), ['Done', 'Done'])
+  assert.deepEqual((await supervisor.invoke('homeState')).runs.map((run: import('../home-types').Run) => run.output), ['Done', 'Done'])
 })
 
 test('failed or invalid project selection leaves the previous destination intact', async t => {
@@ -67,6 +67,7 @@ test('Home approves managed work, tracks concurrent projects and recovers interr
   assert.match(state.runs[0].status, /Interrupted/)
   assert.match(state.runs[1].prompt, /Count trees/)
   const tree = state.projects.at(-1)
+  assert(tree?.path && tree.branch)
   assert.equal(tree.base, app.git('rev-parse', 'HEAD').trim())
   fs.writeFileSync(tree.path + '/note.md', 'unsaved')
   await assert.rejects(app.invoke('homeRemove', { id: tree.id }))

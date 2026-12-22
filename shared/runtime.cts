@@ -128,3 +128,4 @@ function open(win: Electron.BrowserWindow) {
   return win.loadURL(start)
 }
 module.exports = { init, open, start }
+export type Runtime = {init:typeof init,open:typeof open,start:string}

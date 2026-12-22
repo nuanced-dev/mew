@@ -1,8 +1,8 @@
-const server = require('./preview.cjs')
-const { chromium } = require('playwright')
+const server: import('node:http').Server = require('./preview.cjs')
+const { chromium }: typeof import('playwright') = require('playwright')
 async function run() {
   server.listen(4178, '127.0.0.1')
-  const browser = await chromium.launch()
+  const browser = await chromium.launch({executablePath:process.env.MEW_TEST_CHROMIUM})
   try {
     const page = await browser.newPage({ viewport: { width: 1080, height: 760 },
       recordVideo: process.env.MEW_NO_VIDEO ? undefined : { dir: 'evidence', size: { width: 1080, height: 760 } } })
@@ -13,13 +13,13 @@ async function run() {
     await page.click('#ready')
     await page.locator('#composer').click({ position: { x: 100, y: 10 } })
     if (!await page.locator('#prompt:focus').count()) throw Error('Composer gap did not focus the prompt')
-    for (const colorScheme of ['dark', 'light']) {
+    for (const colorScheme of ['dark', 'light'] as const) {
       await page.emulateMedia({ colorScheme })
       await page.setViewportSize({ width: 390, height: 724 })
       await page.fill('#prompt', 'First line\nSecond line\nThird line')
       const fits = await page.evaluate(theme => {
-        const prompt = document.querySelector('#prompt')
-        const messages = document.querySelector('#messages')
+        const prompt = document.querySelector('#prompt')!
+        const messages = document.querySelector('#messages')!
         return getComputedStyle(document.documentElement).colorScheme === theme &&
           prompt.getBoundingClientRect().left === messages.getBoundingClientRect().left &&
           prompt.scrollHeight <= prompt.clientHeight && document.documentElement.scrollWidth <= innerWidth

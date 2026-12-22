@@ -5,7 +5,7 @@ description: Change Mew Home threads, composer, Active Work, draft recovery or s
 
 # Follow a conversation
 
-Read [DESIGN.md](../../../DESIGN.md) first. Start at [shared components](../../../shared/components.jsx) and [thread rendering](../../../shared/threads.js). Use the pinned public UI for the transcript and composer. Keep project routing, permissions and storage in Mew. Trace [local](../../../local.cjs) and [cloud](../../../cloud.cjs) separately.
+Read [DESIGN.md](../../../DESIGN.md) first. Start at [shared components](../../../shared/components.tsx) and [thread rendering](../../../shared/threads.ts). Use the pinned public UI for the transcript and composer. Keep project routing, permissions and storage in Mew. Trace [local](../../../local.cts) and [cloud](../../../cloud.cts) separately.
 
 ## Preserve identity
 

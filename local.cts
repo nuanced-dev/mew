@@ -47,7 +47,7 @@ function catalogModels(value: unknown) {
     id: textField(item.model), name: textField(item.displayName), isDefault: item.isDefault === true,
     efforts: Array.isArray(item.supportedReasoningEfforts)
       ? item.supportedReasoningEfforts.map(option => textField(object(option).reasoningEffort)) : [],
-    defaultEffort: item.defaultReasoningEffort
+    defaultEffort: item.defaultReasoningEffort == null ? undefined : textField(item.defaultReasoningEffort)
   }))
 }
 function local(root: string, dialog: Pick<Electron.Dialog, 'showMessageBox' | 'showOpenDialog'>, launch = spawn, context: Context = {}) {
@@ -100,16 +100,17 @@ function local(root: string, dialog: Pick<Electron.Dialog, 'showMessageBox' | 's
     const { id, method, params, error, result } = object(message)
     if (id !== undefined && typeof id !== 'string' && typeof id !== 'number') throw Error('Invalid RPC identifier')
     if (proc !== child) return
+    if (method !== undefined && (typeof method !== 'string' || !method)) throw Error('Invalid RPC method')
     if (!method) {
       if (id === undefined) throw Error('Missing RPC identifier')
       const waiting = requests.get(id)
-      requests.delete(id)
       if (error) {
         const failure: Error & {missingThread?: boolean} = Error()
         failure.missingThread = /^(?:no rollout found for thread id|thread not found|unknown thread id)\b/i.test(textField(object(error).message))
         waiting?.reject(failure)
       }
       else waiting?.resolve(result)
+      requests.delete(id)
       return
     }
     const p = object(params ?? {})
