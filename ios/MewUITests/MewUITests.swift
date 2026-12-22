@@ -78,7 +78,40 @@ final class MewUITests: XCTestCase {
     XCTAssertTrue(address.waitForExistence(timeout: 5))
     capture("projectAddress")
     app.buttons["Cancel"].firstMatch.tap()
-    XCTAssertTrue(app.buttons["Use project"].waitForNonExistence(timeout: 5))
+    let use = app.buttons["Use project"]
+    XCTAssertTrue(use.waitForNonExistence(timeout: 5))
+
+    // Check the enabled action on the raised dark sheet. Closing the keyboard
+    // must preserve the address for review until an explicit choice.
+    app.buttons["projectPicker"].tap()
+    let url = app.textFields["Repository URL"]
+    XCTAssertTrue(url.waitForExistence(timeout: 6))
+    url.tap()
+    let typed = "https://github.com/octocat/Docs"
+    url.typeText(typed)
+    XCTAssertTrue(use.isEnabled && use.isHittable)
+    XCTAssertEqual(url.value as? String, typed)
+    capture("projectReadyDark")
+    try auditHome(app)
+    app.buttons["Dismiss keyboard"].firstMatch.tap()
+    let preview = app.buttons["Edit repository URL"]
+    XCTAssertTrue(preview.waitForExistence(timeout: 5))
+    XCTAssertEqual(preview.value as? String, typed)
+    let clear = app.buttons["Clear address"]
+    XCTAssertTrue(clear.waitForExistence(timeout: 5))
+    XCTAssertTrue(use.isHittable && clear.isHittable)
+    XCTAssertFalse(details.exists)
+    capture("projectReviewDark")
+    try auditHome(app)
+    clear.tap()
+    XCTAssertTrue(clear.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(details.waitForExistence(timeout: 5))
+    XCTAssertFalse(use.isEnabled)
+    capture("projectListRestored")
+    try auditHome(app)
+    app.buttons["Cancel"].firstMatch.tap()
+    XCTAssertTrue(use.waitForNonExistence(timeout: 5))
+    XCTAssertEqual(app.buttons["projectPicker"].label, name)
     let field = app.textFields["composer"]
     field.tap()
     field.typeText("Check the next draft")
@@ -566,7 +599,11 @@ final class MewUITests: XCTestCase {
       .withOffset(CGVector(dx: 0, dy: 19)).tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
     url.typeText("https://github.com/octocat/Docs")
-    app.buttons["Use project"].tap()
+    let use = app.buttons["Use project"]
+    XCTAssertTrue(use.isEnabled && use.isHittable)
+    capture("projectReady")
+    try auditHome(app)
+    use.tap()
     XCTAssertTrue(app.buttons["Use project"].waitForNonExistence(timeout: 4))
     XCTAssertTrue(app.buttons["projectPicker"].label.contains("octocat/Docs"))
     open("Documents", in: app)

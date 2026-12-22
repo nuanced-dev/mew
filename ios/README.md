@@ -10,7 +10,7 @@ Switching projects changes the destination and restores that project’s draft. 
 
 Tap the destination in the composer to see the full owner and repository. For similar names, the compact labels emphasize the part that differs. VoiceOver reads the full destination.
 
-To add a project, enter its public GitHub URL and tap Use project or press Go. Dismiss the keyboard to read the entire address, then tap it to edit again. When the address contains text, swiping down keeps the picker open. Tap Cancel to leave without switching projects.
+To add a project, enter its public GitHub URL and tap Use project or press Go. While you enter an address, the picker keeps saved projects out of the way. Dismiss the keyboard to review the full address. Tap the address to edit it again or tap Clear address to return to saved projects. Swiping down preserves an unfinished address. Tap Cancel to leave without switching projects.
 
 In iPhone landscape, Use project appears in the toolbar for a valid address. When you type in Home, the keyboard controls move into the composer. The compact count opens Active Work. While space is tight, tap the cloud warning to retry a refresh. History always has the full progress log.
 
@@ -36,7 +36,7 @@ In Debug only, launch with both `-fixture -exercise` on a disposable simulator. 
 
 Run the shared Mew scheme’s tests on disposable iPhone and iPad simulators. Unit tests cover persistence, upgrade compatibility, stale drafts, Markdown transformations, project labels, run states, session response codes and CryptoKit verification of UTF-8 snapshots.
 
-UI tests use a separate fixture Keychain entry and exercise first use, interrupted submission, recovery, retry, Active Work, cancellation, failure details, History, projects, shared session recovery after relaunch, document editing and drafts, Settings, keyboard input and rotation. The suite audits Home for contrast, hit regions, accessibility descriptions and traits. The large-text cases inject a dark appearance and the first and largest accessibility text sizes. They cover a long project name, reduced motion and the return of the shared project shortcut after cancellation. Physical haptics and spoken VoiceOver require separate review.
+UI tests use a separate fixture Keychain entry and exercise first use, interrupted submission, recovery, retry, Active Work, cancellation, failure details, History, projects, shared session recovery after relaunch, document editing and drafts, Settings, keyboard input and rotation. The suite audits Home and the project picker for contrast, hit regions, accessibility descriptions and traits. It checks the enabled project action in both appearances and the return to saved projects after clearing an address. The large-text cases inject a dark appearance and the first and largest accessibility text sizes. They cover a long project name, reduced motion and the return of the shared project shortcut after cancellation. Physical haptics and spoken VoiceOver require separate review.
 
 For a compile-only device check, run the following from this directory.
 

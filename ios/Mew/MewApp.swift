@@ -36,7 +36,8 @@ struct MewApp: App {
         )
         .transformEnvironment(\.dynamicTypeSize) { size in
           if home.cloud.fixture && CommandLine.arguments.contains("-largeDark") {
-            size = CommandLine.arguments.contains("-maximumType") ? .accessibility5 : .accessibility1
+            size =
+              CommandLine.arguments.contains("-maximumType") ? .accessibility5 : .accessibility1
           }
         }
       #endif
@@ -162,6 +163,7 @@ struct Workspace: View {
   @State private var history = false
   @State private var failure: Run?
   @State private var repo = ""
+  @State private var editingRepository = false
   @State private var jump: String?
   @State private var readingPosition: ReadingPosition?
   @State private var sent = false
@@ -291,7 +293,7 @@ struct Workspace: View {
           .toolbar { Button("Done") { failure = nil }.tint(.primary) }
       }
     }
-    .sheet(isPresented: $project) {
+    .sheet(isPresented: $project, onDismiss: { editingRepository = false }) {
       if #available(iOS 18, *), twoColumns, largeText {
         projectPicker.presentationSizing(.page)
       } else {
@@ -306,12 +308,13 @@ struct Workspace: View {
   private var projectPicker: some View {
     let url = repo.trimmingCharacters(in: .whitespacesAndNewlines)
     let valid = Home.validProject(url)
+    let adding = editingRepository || !repo.isEmpty
     let compact = height == .compact
     let useProject = Button("Use project") { select(url) }
     return NavigationStack {
       List {
         Section {
-          RepositoryField(repo: $repo, compact: compact) {
+          RepositoryField(repo: $repo, editing: $editingRepository, compact: compact) {
             if valid { select(url) }
           }
           if !compact {
@@ -322,8 +325,16 @@ struct Workspace: View {
           if !compact {
             Text("Public GitHub repository").foregroundStyle(Color.primary.opacity(0.72))
           }
+        } footer: {
+          if !editingRepository && !repo.isEmpty && !valid {
+            Text(verbatim: "Use a URL like https://github.com/owner/repo")
+              .foregroundStyle(Color.primary.opacity(0.78))
+              .fixedSize(horizontal: false, vertical: true)
+          }
         }
-        if !home.projects.isEmpty {
+        // Keep a new address separate until the user confirms or clears it.
+        // A tap in the saved list would otherwise abandon the address.
+        if !adding && !home.projects.isEmpty {
           Section {
             projectRows(expanded: true)
           } header: {
@@ -341,7 +352,8 @@ struct Workspace: View {
       .scrollContentBackground(.hidden)
       .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
       .scrollDismissesKeyboard(.interactively)
-      .navigationTitle("Choose project").navigationBarTitleDisplayMode(.inline)
+      .navigationTitle(adding ? "Add project" : "Choose project")
+      .navigationBarTitleDisplayMode(.inline)
       .toolbarBackground(Color(uiColor: .systemGroupedBackground), for: .navigationBar)
       .toolbarBackground(.visible, for: .navigationBar)
       .toolbar {
@@ -590,7 +602,9 @@ struct Workspace: View {
       // At maximum type, a separate work row leaves too little room for both
       // requests in an SE-sized or floating window.
       window.size.height < 620
-    } action: { shortWindow = $0 }
+    } action: {
+      shortWindow = $0
+    }
     .toolbar(inlineComposer || shortRecovery ? .hidden : .automatic, for: .navigationBar)
     .toolbarBackground(.hidden, for: .navigationBar)
     .toolbar {
@@ -873,11 +887,11 @@ struct Workspace: View {
 
 private struct RepositoryField: View {
   @Binding var repo: String
+  @Binding var editing: Bool
   let compact: Bool
   let submit: () -> Void
   @Environment(\.dynamicTypeSize) private var size
   @FocusState private var active: Bool
-  @State private var editing = false
 
   private var prompt: String {
     if compact { return "Public GitHub URL" }
@@ -888,14 +902,28 @@ private struct RepositoryField: View {
     // Go submits a single line. Show the entire address after closing
     // the keyboard and make the address itself the edit button.
     if !repo.isEmpty && !editing {
-      Button { editing = true } label: {
-        Text(verbatim: repo).multilineTextAlignment(.leading)
-          .fixedSize(horizontal: false, vertical: true)
-          .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-          .contentShape(Rectangle())
+      HStack(alignment: .top, spacing: 4) {
+        Button {
+          editing = true
+        } label: {
+          Text(verbatim: repo).multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Edit repository URL").accessibilityValue(repo)
+        Button {
+          repo = ""
+        } label: {
+          Label("Clear address", systemImage: "xmark.circle.fill")
+            .labelStyle(.iconOnly).font(.system(size: 19))
+            .foregroundStyle(Color.primary.opacity(0.72))
+            .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Return to the project picker")
       }
-      .buttonStyle(.plain)
-      .accessibilityLabel("Edit repository URL").accessibilityValue(repo)
     } else {
       HStack(spacing: 4) {
         VStack {
@@ -923,6 +951,7 @@ private struct RepositoryField: View {
               .frame(width: 44, height: 44).contentShape(Rectangle())
           }
           .buttonStyle(.plain)
+          .accessibilityHint("Review the full address")
         }
       }
     }
@@ -1094,13 +1123,22 @@ extension String {
 
 private struct ProjectActionStyle: ButtonStyle {
   @Environment(\.isEnabled) private var enabled
+  @Environment(\.colorScheme) private var scheme
+
+  private var labelColor: Color {
+    guard enabled else { return .primary.opacity(0.78) }
+    // The dark grouped row is lighter than the Home canvas. Mix the Docs
+    // accent with 25% white for text on that elevated surface.
+    return scheme == .dark
+      ? Color(red: 163 / 255, green: 163 / 255, blue: 244 / 255) : .docsAccent
+  }
 
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
-      .foregroundStyle(enabled ? Color.docsAccent : Color.primary.opacity(0.78))
+      .foregroundStyle(configuration.isPressed ? Color.primary : labelColor)
+      .fontWeight(enabled ? .medium : .regular)
       .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
       .contentShape(Rectangle())
-      .opacity(configuration.isPressed ? 0.6 : 1)
   }
 }
 
