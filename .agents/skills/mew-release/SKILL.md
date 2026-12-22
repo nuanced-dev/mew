@@ -33,6 +33,6 @@ Verify nested Developer ID signatures, hardened runtime, timestamp, notarization
 
 ## Verify publication
 
-Use the [README asset contract](../../../README.md#mac-release-builds) with shared manifest fields. Hash the final ZIP after signing and stapling. Keep the release in draft until all assets, tag target, manifest and notes match the handoff.
+Use the [developer guide asset contract](../../../docs/development.md#mac-release-builds) with shared manifest fields. Hash the final ZIP after signing and stapling. Keep the release in draft until all assets, tag target, manifest and notes match the handoff.
 
 After publication check downloads and `SHA256SUMS`, then confirm an older signed build sees the update and the current version sees none. Stop on mismatches and report the failing step. Fix a published defect with a higher version.

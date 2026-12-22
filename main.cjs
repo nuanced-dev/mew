@@ -14,6 +14,16 @@ if (pkg.renderer && !shared && pkg.renderer !== 'standalone') throw Error('Unkno
 if (!shared && (process.env.MEW_RENDERER === 'shared' || fs.existsSync(path.join(__dirname, 'components.json'))))
   throw Error('Missing shared UI declaration')
 app.setName('Mew')
+if (typeof app.setAboutPanelOptions === 'function') {
+  app.setAboutPanelOptions({
+    applicationName: 'Mew',
+    applicationVersion: pkg.version,
+    version: '',
+    copyright: '© 2026 Nuanced · MIT license (artwork excluded)',
+    credits: 'Open-source Home for local Codex, Markdown docs, and optional Nuanced Cloud runs.\nnuanced.dev · github.com/nuanced-dev/mew',
+    website: 'https://nuanced.dev'
+  })
+}
 const root = path.join(app.getPath('appData'), 'dev.nuanced.mew')
 const floor = path.join(root, 'renderer-generation')
 function profileGeneration() {

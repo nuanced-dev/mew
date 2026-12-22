@@ -533,6 +533,14 @@ function groupSettings(container, open) {
           {row('textSize', 'Text size')}
           {control('permissions')}
         </SettingsSection>
+        <SettingsSection title="About">
+          <SettingsRow
+            label="Mew"
+            description="Open-source workspace for local Codex, Markdown docs, and optional Nuanced Cloud runs. MIT license (Nuanced artwork excluded)."
+          >
+            <small>nuanced.dev</small>
+          </SettingsRow>
+        </SettingsSection>
         {control('out')}
       </SettingsPage>
     )

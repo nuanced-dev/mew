@@ -1103,6 +1103,21 @@ struct Settings: View {
           )
         }
         Section {
+          if let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+            !version.isEmpty
+          {
+            LabeledContent("Version", value: version)
+          }
+          Link("Nuanced", destination: URL(string: "https://nuanced.dev")!)
+          Link("Source on GitHub", destination: URL(string: "https://github.com/nuanced-dev/mew")!)
+        } header: {
+          Text("About")
+        } footer: {
+          Text(
+            "Mew is open-source software (MIT; Nuanced artwork excluded). Cloud runs require a Nuanced account."
+          )
+        }
+        Section {
           Button("Sign out", role: .destructive) { signingOut = true }.disabled(home.busy)
         }
       }.navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)

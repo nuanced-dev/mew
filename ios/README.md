@@ -1,6 +1,8 @@
 # Mew for iPhone and iPad
 
-Open Mew.xcodeproj and run the Mew scheme on an iOS 17 or newer simulator. The universal target uses `dev.nuanced.mew.ios`. To regenerate the project after target changes, run `xcodegen generate` in this directory. No package dependencies or embedded service credentials are needed.
+Native SwiftUI client for Nuanced Cloud runs on public GitHub repositories, run history, and local UTF-8 Markdown drafts on iPhone and iPad.
+
+Open [Mew.xcodeproj](Mew.xcodeproj) and run the `Mew` scheme on an iOS 17 or newer simulator. The universal target uses `dev.nuanced.mew.ios`. To regenerate the project after target changes, run `xcodegen generate` in this directory. No package dependencies or embedded service credentials are needed.
 
 ## Cloud Home
 
