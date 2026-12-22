@@ -1,0 +1,30 @@
+name: iOS source checks
+on:
+  pull_request:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  push:
+    branches: [main]
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mobile:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: ios/scripts/testflight.sh --unsigned
+      - name: Exercise the offline cloud fixture
+        run: |
+          for device in iPhone iPad; do
+            id=$(xcrun simctl list devices available -j | jq -er --arg device "$device" '
+              [.devices | to_entries[] | select(.key | contains("iOS")) |
+              .value[] | select(.name | startswith($device))] | first.udid')
+            xcodebuild test -project ios/Mew.xcodeproj -scheme Mew \
+              -parallel-testing-enabled NO -destination "platform=iOS Simulator,id=$id"
+          done

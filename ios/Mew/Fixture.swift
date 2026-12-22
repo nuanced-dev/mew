@@ -42,6 +42,7 @@
         }
         guard id == requestID else { throw Failure.invalid }
         return ["id": "new:1"]
+      case "/runs" where CommandLine.arguments.contains("-firstUse"): return ["runs": []]
       case "/runs":
         return ["runs": [["id": "old", "project": repo, "prompt": "What does the README say?"]]]
       case "/runs/old":
@@ -62,6 +63,13 @@
   extension Home {
     func exercise() async {
       guard cloud.fixture else { return }
+      var projects = Timeline()
+      projects.select(cloud.mock.repo)
+      projects.draft = "First project"
+      projects.select("https://github.com/octocat/Docs")
+      precondition(projects.draft.isEmpty)
+      projects.select(cloud.mock.repo)
+      precondition(projects.draft == "First project")
       if session != nil { logout() }
       await pair()
       await refresh()
@@ -85,6 +93,12 @@
       await cancel("new:1")
       await refresh()
       precondition(timeline.runs.last?.status == "cancelled")
+      if CommandLine.arguments.contains("-interactive") {
+        timeline.runs.removeLast()
+        cloud.mock.cancelled = false
+        cloud.mock.requestID = nil
+        save()
+      }
       let report =
         "MEW PASS pairing, list, result, timeout, Keychain restore, reconnect, retry, progress, cancel"
       try! report.write(

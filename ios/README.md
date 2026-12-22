@@ -6,15 +6,17 @@ Open Mew.xcodeproj and run the Mew scheme on an iOS 17 or newer simulator. The u
 
 Sign in, open Nuanced in the browser and approve only the matching code. Return to Mew to finish pairing. Select a public GitHub repository in Projects or below the composer. Sending starts an independent cloud run and can incur usage. The client follows the [desktop contract](../cloud.cjs) at `https://app.nuanced.dev/api/mew/v1`.
 
-Home combines the local transcript and account-visible runs. Use Active Work to jump to a running task, cancel in the transcript, or pull down to refresh. Foreground polling resumes when you return. If submission is uncertain, check Home and retry with the saved request ID. Dismissing forgets that request locally and cannot cancel server work.
+Switching projects changes the destination and restores that project’s draft. A message typed before choosing a first project stays in the composer. Home combines the local transcript and account-visible runs. Use Active Work to jump to a running task, cancel in the transcript, or pull down to refresh. Foreground polling resumes when you return. If submission is uncertain, check Home and retry with the saved request ID. Dismissing forgets that request locally and cannot cancel server work.
 
-The bearer token lives in device-only Keychain storage. Home, draft, selected project and pending request use a protected local file excluded from backup. Sign out clears this session locally. There is no local agent, desktop profile access, worktree management, automation, cloud steering, shared thread context or background progress notification.
+The bearer token lives in device-only Keychain storage. Home, project drafts, a document draft, selected project and pending request use a protected local file excluded from backup. Sign out clears this session locally. There is no local agent, desktop profile access, worktree management, automation, cloud steering, shared thread context or background progress notification.
 
-Writing opens UTF-8 text from Files, previews inline Markdown and exports a copy. Export edits before closing. Document sync, block rendering, revision history and agent-assisted edits are unavailable.
+Open Documents from the sidebar or navigation menu to edit UTF-8 text, preview inline Markdown and export a copy to Files. Keep draft retains one local working copy. Discard removes it. Settings contains manual refresh and sign-out. Document sync, block rendering, revision history and agent-assisted edits are unavailable.
 
 ## Offline verification
 
 In Debug only, launch with both `-fixture -exercise` on a disposable simulator. This resets only the fixture session, intercepts constructed requests before transport and tests simulated pairing, history, timeout, restore, reconnect, retry, progress and cancellation. Check Library/Caches/exercise.txt in the app data container on a fresh install. Relaunch with `-fixture -keyboard` to check persistence and composer focus. These checks cannot establish hosted API availability or browser approval.
+
+Run the shared Mew scheme’s UI tests on disposable iPhone and iPad simulators. The tests use a separate fixture Keychain entry. They exercise first use, interruption during an uncertain send, recovery, retry, Active Work, cancellation, projects, document drafts, Settings and keyboard input. The large-text case injects a dark appearance and the first accessibility text size, disables custom animations and audits accessibility descriptions and traits. Physical haptics and spoken VoiceOver require separate review.
 
 For a compile-only device check, run the following from this directory.
 

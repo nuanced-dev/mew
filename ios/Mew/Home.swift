@@ -12,12 +12,15 @@ final class Home {
   var loaded = false
   var projects: [String] {
     var items = [String]()
-    for item in [timeline.project] + timeline.runs.reversed().map(\.project)
+    for item in [timeline.project] + (timeline.savedProjects ?? [])
+      + timeline.runs.reversed().map(\.project)
     where !item.isEmpty && !items.contains(item) { items.append(item) }
     return items
   }
   var valid: Bool {
-    let url = timeline.project
+    Self.validProject(timeline.project)
+  }
+  static func validProject(_ url: String) -> Bool {
     return url.wholeMatch(of: /https:\/\/github\.com\/[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+/) != nil
       && !url.hasSuffix("/.") && !url.hasSuffix("/..")
   }
@@ -147,7 +150,9 @@ final class Home {
         else { continue }
         timeline.runs.append(Run(id: id, project: project, prompt: row["prompt"] as? String ?? id))
       }
-      if timeline.project.isEmpty { timeline.project = projects.first ?? "" }
+      if timeline.project.isEmpty && timeline.draft.isEmpty {
+        timeline.project = projects.first ?? ""
+      }
       var failed = false
       var updated = false
       for run in timeline.runs.reversed() where run.active {
@@ -180,7 +185,11 @@ final class Home {
       guard session?.file == owner.file, !Task.isCancelled else { return }
       if updated || timeline.runs.count != initialCount { save() }
       if failed { throw Failure.invalid }
-      if problem == "Reconnecting…" { problem = nil }
+      if problem == "Reconnecting…"
+        || problem == "Cancellation unconfirmed." && !timeline.runs.contains(where: \.active)
+      {
+        problem = nil
+      }
     } catch {
       if session?.file == owner.file && !Task.isCancelled {
         problem =

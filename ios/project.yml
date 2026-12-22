@@ -20,3 +20,20 @@ targets:
       SWIFT_VERSION: "5.0"
       SWIFT_ENABLE_BARE_SLASH_REGEX: YES
       SUPPORTS_MACCATALYST: NO
+  MewUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [MewUITests]
+    dependencies:
+      - target: Mew
+    settings:
+      GENERATE_INFOPLIST_FILE: YES
+      PRODUCT_BUNDLE_IDENTIFIER: dev.nuanced.mew.ios.uitests
+      TEST_TARGET_NAME: Mew
+schemes:
+  Mew:
+    build:
+      targets:
+        Mew: all
+    test:
+      targets: [MewUITests]

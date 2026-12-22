@@ -27,6 +27,21 @@ struct Timeline: Codable {
   var pending: Submission?
   var project = ""
   var draft = ""
+  var documentDraft: String?
+  var drafts: [String: String]?
+  var savedProjects: [String]?
+
+  mutating func select(_ url: String) {
+    guard url != project else { return }
+    var other = drafts ?? [:]
+    if !project.isEmpty {
+      other[project] = draft.isEmpty ? nil : draft
+      draft = other.removeValue(forKey: url) ?? ""
+    }
+    drafts = other
+    savedProjects = [url] + (savedProjects ?? []).filter { $0 != url }
+    project = url
+  }
 }
 
 struct Session: Codable {
