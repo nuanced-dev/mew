@@ -1,5 +1,11 @@
 # Mew release notes
 
+## v0.1.5 - 2026-12-22
+
+- Review commands and edits inline, answer questions and see each step in order when you reopen a local thread.
+- Attach images and text files, choose local skills and steer a running conversation.
+- Keep your document beside the conversation in a compact window without a top bar.
+
 ## v0.1.4 - 2026-12-22
 
 - Sign out of Nuanced in Settings to return to Welcome. Cancel keeps your work. Confirming removes local drafts and history from Mew and leaves saved files and your separate ChatGPT login alone.
