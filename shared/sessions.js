@@ -9,7 +9,7 @@
     <header class="row">
       <button id="back">Sessions</button>
       <strong id="heading">Shared sessions</strong>
-      <button id="reviewSource" title="Open the read-only proof example">Review</button>
+      <button id="reviewSource" title="Review shared run evidence">Review</button>
       <button class="push" id="leave">Done</button>
     </header>
     <div class="scroll" id="lobby">
@@ -80,7 +80,9 @@
   let paint, directory
   if (!mobile) {
     input.hidden = mode.hidden = el('send').hidden = true
-    el('reviewSource').onclick = () => window.reviewExample()
+    el('reviewSource').onclick = () => {
+      if (online && room) window.runReview.open(scope(), project, reviewStates, events)
+    }
     window.addEventListener('DOMContentLoaded', () => {
       paint = MewUI.sessionComposer(el('docsComposer'), value => {
         input.value = value
@@ -94,7 +96,12 @@
   } else el('reviewSource').hidden = true
   const drafts = new Map()
   let projectId, room, timer, busy, pending, running, execute, online, generation = 0
-  let messages = [], events = [], cursor = 0
+  let messages = [], events = [], cursor = 0, reviewStates = []
+  function clearEvidence() {
+    reviewStates = []
+    if (!mobile) window.runReview?.clear()
+    evidence([])
+  }
   const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
   const scope = () => ({ projectId, sessionId: room.sessionId })
   async function api(body) {
@@ -198,6 +205,7 @@
     show('retrySession', pending && !busy)
     show('back', room)
     show('reviewSource', room && !mobile)
+    el('reviewSource').disabled = busy || !online
     show('lobby', !room)
     show('members', room && online)
     show('projectPane', room && online && project)
@@ -235,10 +243,8 @@
     generation++
     room = running = pending = project = checkpoint = null
     el('projectNote').value = ''
+    clearEvidence()
     el('proof').open = false
-    show('proof', false)
-    el('effect').textContent = el('receipts').textContent = ''
-    delete el('receipts').dataset.key
     el('leave').textContent = 'Done'
     el('kind').value = 'decision'
     el('projectPane').open = false
@@ -410,6 +416,7 @@
     return bottom
   }
   function failed(error) {
+    clearEvidence()
     if ([401,403,404].includes(error.status)) {
       forget(room ? cacheKey() : pin)
       drafts.clear()
@@ -441,10 +448,10 @@
       if (ticket !== generation) return
       let more = page.more
       let states = []
-      if (project && project.revision !== recovered?.revision) {
+      if (project?.revision !== recovered?.revision) {
         events = []
         el('feed').replaceChildren()
-        evidence([])
+        clearEvidence()
       }
       try {
         const next = await api({ ...ids, op:'history', after:events.at(-1)?.seq || 0 })
@@ -455,10 +462,15 @@
         const seen = [...new Set(events.filter(e => e.kind === 'invoke').map(e => e.run))].reverse()
         const recent = seen.slice(0, 3)
         if (running && !recent.includes(running)) recent.push(running)
-        states = (await Promise.all(recent.map(run => api({ ...ids, op:'checkpoint', run }).catch(error => {
-          if (error.status !== 400) throw error
-          return null
-        })))).filter(Boolean)
+        states = (await Promise.all(recent.map(async run => {
+          try {
+            const state = await api({ ...ids, op:'checkpoint', run })
+            return state.run === run && state.projectId === ids.projectId ? state : null
+          } catch (error) {
+            if (error.status !== 400) throw error
+            return null
+          }
+        }))).filter(Boolean)
         if (ticket !== generation) return
       } catch (error) {
         if (ticket !== generation) return
@@ -473,6 +485,8 @@
       projectInfo(recovered)
       const follow = render(page.people)
       evidence(states)
+      reviewStates = states
+      if (!mobile) window.runReview.update(ids, project, states, events)
       if (follow) el('feed').scrollTop = el('feed').scrollHeight
       show('refreshSession', false)
       status(pending ? 'Delivery unconfirmed. Retry the same request.' :
@@ -600,6 +614,7 @@
       if (ticket !== generation) return
       busy = false
       if (error.status === 403 && room) {
+        clearEvidence()
         pending = null
         online = false
         execute = false
