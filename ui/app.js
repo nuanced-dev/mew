@@ -74,6 +74,13 @@ function statusTone(status) {
   if (/^(completed|complete|succeeded|success|done|connected)$/i.test(status)) return 'success'
   return ''
 }
+// Preserve the reader's selection across polls and append-only output.
+function updateText(node, value) {
+  const text = node.firstChild
+  if (text?.nodeType === Node.TEXT_NODE && !text.nextSibling && value.startsWith(text.data)) {
+    if (value.length > text.length) text.appendData(value.slice(text.length))
+  } else if (text || value) node.textContent = value
+}
 function card(prompt, at) {
   $('empty').hidden = true
   const box = element($('messages'), 'div', '')
@@ -142,18 +149,18 @@ async function refresh(id) {
     const done = terminal.test(run.status)
     const lines = new Map()
     for (const event of run.events ?? []) lines.set(event.seq, event.text || event.type)
-    view.events.textContent = [...lines].sort(([a], [b]) => a - b).map(([, text]) => text).join('\n')
+    updateText(view.events, [...lines].sort(([a], [b]) => a - b).map(([, text]) => text).join('\n'))
     view.details.hidden = !lines.size
     if (done && !view.done && run.result) view.details.open = false
-    view.result.textContent = typeof run.result === 'string' ? run.result : JSON.stringify(run.result ?? '', null, 2).replace(/^""$/, '')
+    updateText(view.result, typeof run.result === 'string' ? run.result : JSON.stringify(run.result ?? '', null, 2).replace(/^""$/, ''))
     view.label.dataset.tone = statusTone(run.status)
-    view.label.textContent = view.project + ' · Cloud · ' + run.status
+    updateText(view.label, view.project + ' · Cloud · ' + run.status)
     view.cancel.hidden = view.done = done
     view.status = run.status
     renderWork()
   } catch (e) {
     view.label.dataset.tone = 'warn'
-    view.label.textContent = view.project + ' · Cloud · Reconnecting… ' + e.message
+    updateText(view.label, view.project + ' · Cloud · Reconnecting… ' + e.message)
   } finally { view.busy = false; filterRuns() }
 }
 async function reconnect() {
@@ -171,6 +178,9 @@ async function start(args, retrying = false) {
   if ($('send').disabled || !args) return
   $('send').disabled = true
   const draft = $('prompt').value
+  const feed = $('feed')
+  const position = feed.scrollTop
+  const following = feed.scrollHeight - feed.clientHeight - position <= 2
   try {
     if (!args.project) {
       await sendLocal(args.prompt)
@@ -186,7 +196,7 @@ async function start(args, retrying = false) {
       resetDraft()
     }
     $('notice').textContent = ''
-    $('feed').scrollTop = $('feed').scrollHeight
+    if (following && feed.scrollTop === position) feed.scrollTop = feed.scrollHeight
   } catch (e) {
     if (args.project && e.message !== 'Session changed') retry((await call('state')).pending)
     throw e

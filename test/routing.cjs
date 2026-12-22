@@ -56,6 +56,9 @@ async function check() {
     }
     await send('Plan today')
     await page.getByText('Home · Local · Running').waitFor()
+    await page.locator('#messages .question').first().selectText()
+    await page.evaluate(() => syncHome())
+    assert.equal(await page.evaluate(() => getSelection().toString()), 'Plan today')
     assert.ok(await app.tool('read_priorities'))
     await send('Keep planning')
     await page.getByText(/↳ Keep planning/).waitFor()
