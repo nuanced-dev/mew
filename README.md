@@ -50,7 +50,7 @@ Follow [the pinned shared build](tools/shared.md) to assemble and check the Home
 
 ### Mac release builds
 
-Use [the release staging commands](tools/shared.md#stage-the-release) on Apple silicon. The output of `npm run package:mac` is an unsigned shared app in `out/Mew-darwin-arm64/Mew.app`. The hosted release operator verifies the exact public revision and CI run before signing and notarizing it. See [release notes](RELEASE_NOTES.md) and the [release skill](.codex/skills/mew-release/SKILL.md).
+Use [the release staging commands](tools/shared.md#stage-the-release) on Apple silicon. The output of `npm run package:mac` is an unsigned shared app in `out/Mew-darwin-arm64/Mew.app`. The hosted release operator verifies the exact public revision and CI run before signing and notarizing it. See [release notes](RELEASE_NOTES.md) and the [release skill](.agents/skills/mew-release/SKILL.md).
 
 Developer ID builds check [Mew releases](https://github.com/nuanced-dev/mew/releases) after startup and every six hours. Use **Mew → Check for Updates…** to check manually. Downloading requires confirmation. Finish active runs and save work before restarting or quitting to install. Development and ad hoc copies require a manual first installation of a signed release. Preserve the existing profile. If macOS denies Keychain access after the signer changes, stop and resolve access before attempting to pair again.
 
