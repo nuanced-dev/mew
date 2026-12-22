@@ -116,7 +116,10 @@
       </div>
       <div id="editingTools" hidden>
         <div id="saved" role="status"></div>
-        <small id="checkpoint" role="status"></small>
+        <div class="review-recovery">
+          <small id="checkpoint" role="status"></small>
+          <button id="retryReview" class="secondary" aria-describedby="checkpoint" hidden>Retry saving</button>
+        </div>
         <div id="reviewError" role="alert"></div>
         <details id="conflict" hidden>
           <summary>File changed on disk · Compare versions</summary>

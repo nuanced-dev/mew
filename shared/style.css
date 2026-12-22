@@ -305,8 +305,15 @@ aside:has(#Writing:not([hidden])) {background:var(--surface-app)}
 #workspace .beside-toolbar .breadcrumbs span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #workspace #editingTools{min-height:0;flex:1;display:flex;flex-direction:column}
 #workspace :is(#suggestion,#conflict,#versions){overflow:auto;max-height:42%;flex:none}
-#workspace #saved,#workspace #checkpoint{margin:0;font-size:12px;padding:4px 16px}
-#workspace #saved:is(:empty,[data-tone=warn],[data-tone=success]),#workspace #checkpoint:is(:empty,[data-tone=success]){display:none}
+#workspace #saved{margin:0;font-size:12px;padding:4px 16px}
+#workspace #saved:is(:empty,[data-tone=warn],[data-tone=success]){display:none}
+/* Reserve no space for successful background checkpoints. Keep failures in
+   the layout so neither the text nor the action covers the editor. */
+#workspace .review-recovery:has(#retryReview[hidden]){display:none}
+#workspace .review-recovery{display:flex;gap:10px;align-items:center;padding:6px 12px;
+ background:color-mix(in srgb,var(--warn) 8%,var(--bg));border-bottom:1px solid var(--line)}
+#workspace #checkpoint{margin:0;flex:1;color:var(--text);font-size:12px;line-height:1.4}
+#workspace #retryReview{flex:none;white-space:nowrap}
 #workspace #conflict{background:color-mix(in srgb,var(--warn) 8%,var(--bg));padding:0 16px 0;font-size:12px}
 #workspace #conflict summary{min-height:40px;line-height:40px;list-style-position:inside;font-weight:500}
 #comparison pre,#disk{margin:3px 0 8px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;padding:5px 10px;background:var(--panel)}

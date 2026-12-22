@@ -100,6 +100,39 @@ const editor = () => page.locator('#fileEditor')
 const accept = () => editor().getByRole('button', {name:/^Accept( edit)?$/}).first()
 const commentInput = () => page.getByLabel('Comment on this passage')
 const replyInput = () => page.getByLabel('Reply in thread: Suggested revision',{exact:true})
+async function retryDraft(input, text, count, keyboard) {
+  await host.call('failStorage',true)
+  await input.fill(text)
+  await page.waitForSelector('#checkpoint[data-tone=error]')
+  const retry = page.getByRole('button',{name:'Retry saving',exact:true})
+  assert.equal(await retry.getAttribute('aria-describedby'),'checkpoint')
+  assert.match(await page.textContent('#checkpoint'), /copies omit comments and replies/)
+  await page.locator('#fileFacts .save-dirty').waitFor()
+  assert.equal(await input.inputValue(),text)
+  assert(await input.evaluate(node => document.activeElement === node))
+  await input.evaluate(node => node.setSelectionRange(2,6,'backward'))
+  // A second failure must not dismiss the inline draft or steal its caret.
+  await retry.click()
+  await page.waitForFunction(() => dirty && !pendingWrite)
+  assert(await input.evaluate(node => document.activeElement === node))
+  assert.equal(await input.inputValue(),text)
+  if (keyboard) {
+    await page.locator('#homeView .composer-textarea').focus()
+    for (let i = 0; i < 16 && !await retry.evaluate(node => node === document.activeElement); i++)
+      await page.keyboard.press('Tab')
+    assert(await retry.evaluate(node => node === document.activeElement && node.matches(':focus-visible')))
+    await capture('comment-storage-failed')
+  } else await capture('reply-storage-failed')
+  await host.call('failStorage',false)
+  if (keyboard) await retry.press('Enter')
+  else await retry.click()
+  await saved(count)
+  assert(await retry.isHidden())
+  await page.locator('#fileFacts .save-saved').waitFor()
+  assert.deepEqual(await input.evaluate(node =>
+    [node === document.activeElement,node.selectionStart,node.selectionEnd,node.selectionDirection]),[true,2,6,'backward'])
+  assert.equal(await page.evaluate(() => file.review.noteDrafts.at(-1).text),text)
+}
 async function openNotes() {
   await page.click('#fileToggle')
   const notes = page.locator('#unsentNotes')
@@ -170,18 +203,16 @@ async function run() {
   await checkStale()
   const marker = page.getByRole('button',{name:'Comment: Suggested revision', exact:true})
   if (await marker.getAttribute('aria-expanded') === 'false') await marker.click()
-  await replyInput().fill(reply)
-  await saved(1)
+  await retryDraft(replyInput(),reply,1,false)
   await capture('reply-draft')
   await select(lines[1],0)
   await page.getByRole('button',{name:'Add comment'}).click()
-  await host.call('failStorage',true)
-  await commentInput().fill('Confirm')
-  await page.waitForSelector('#checkpoint[data-tone=error]')
-  assert.equal(await commentInput().inputValue(),'Confirm')
-  await host.call('failStorage',false)
-  await commentInput().fill(comment)
-  await saved(2)
+  await page.setViewportSize({width:680,height:560})
+  await page.emulateMedia({colorScheme:'dark'})
+  await retryDraft(commentInput(),comment,2,true)
+  await page.setViewportSize({width:1080,height:760})
+  await page.emulateMedia({colorScheme:'light'})
+  await openNotes()
   await capture('comment-draft')
   assert.equal(fs.readFileSync(disk,'utf8'),crlf(source))
   await open(false,'dark')
@@ -262,7 +293,8 @@ async function run() {
   assert.deepEqual(errors,[])
   console.log(JSON.stringify({ revision:require(path.join(app,'package.json')).revision,
     hosts:hosts.size, browsers:browsers.size, isolatedStorage:true, restored:['comment','suggestion reply'],
-    storageFailureRecovered:true, staleAcceptBlocked:true, keyboardReject:true, crlfPreserved:true,
+    storageFailureRecovered:true, explicitRetries:['pointer','keyboard'],
+    staleAcceptBlocked:true, keyboardReject:true, crlfPreserved:true,
     reducedMotion:true, readingSizes:[12,13,17],
     exactOccurrence:6, total:11, signOutCleared:true, errors }))
 }

@@ -43,20 +43,36 @@ const draft = workspaceHost.editor({
   }
 })
 let file, passage, comments = [], versions = [], dirty = false, pendingWrite, switching = false
+const retryReview = $('retryReview')
+let retryField
+// A pointer retry should not dismiss the inline comment being recovered.
+retryReview.onmousedown = event => { if (event.button === 0) event.preventDefault() }
+retryReview.onclick = () => {
+  if (!pendingWrite && dirty && !switching) checkpoint()
+}
 function checkpoint() {
   if (!file || switching) return
   dirty = true
-  $('checkpoint').dataset.tone = 'warn'
-  $('checkpoint').textContent = 'Keeping draft…'
-  flushDraft().catch(() => {
+  if (pendingWrite) return
+  if (retryReview.hidden) {
+    $('checkpoint').dataset.tone = 'warn'
+    $('checkpoint').textContent = 'Keeping draft…'
+  }
+  flushDraft().catch(error => {
+    if (error.message === 'Session changed') return
+    const active = document.activeElement
+    if ($('Writing').contains(active) && active.matches('textarea,input')) retryField = active
     $('checkpoint').dataset.tone = 'error'
-    $('checkpoint').textContent = 'Recovery storage failed. Save a copy before leaving.'
+    $('checkpoint').textContent = 'Draft not saved. Markdown copies omit comments and replies.'
     $('saveCopy').hidden = false
+    retryReview.hidden = false
+    workspaceHost.updateFileTools?.()
   })
 }
 async function flushDraft() {
   if (pendingWrite) return pendingWrite
   if (!dirty) return
+  if (!retryReview.hidden) retryReview.setAttribute('aria-disabled', 'true')
   pendingWrite = (async () => {
     while (dirty) {
       dirty = false
@@ -66,10 +82,23 @@ async function flushDraft() {
             annotationSource: file.review?.annotations?.length ? draft.value : undefined, comments, passage, note: $('note').value } })
       } catch (error) { dirty = true; throw error }
     }
+    const recovered = !retryReview.hidden
     $('checkpoint').dataset.tone = 'success'
     $('checkpoint').textContent = 'Draft and review kept locally'
+    if (recovered) {
+      if (document.activeElement === retryReview) {
+        if (retryField?.getClientRects().length) retryField.focus({ preventScroll: true })
+        else draft.focus()
+      }
+      retryField = undefined
+      retryReview.hidden = true
+      workspaceHost.updateFileTools?.()
+    }
   })()
-  try { await pendingWrite } finally { pendingWrite = undefined }
+  try { await pendingWrite } finally {
+    pendingWrite = undefined
+    retryReview.removeAttribute('aria-disabled')
+  }
 }
 window.addEventListener('beforeunload', event => {
   if ((dirty || pendingWrite || workspaceHost.unsaved?.()) && !confirm('Draft recovery is incomplete. Leave anyway?')) {

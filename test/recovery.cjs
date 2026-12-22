@@ -12,13 +12,16 @@ async function check() {
   const file = path.join(app.root, 'Orchard', 'README.md')
   const copy = path.join(app.root, 'Copy.md')
   const errors = []
-  let snapshot, editor
+  let snapshot, editor, unavailable = false
   function restart() {
     app.restart()
     editor = writing({
       showOpenDialog: async () => ({ filePaths: [file] }),
       showSaveDialog: async () => ({ filePath: copy })
-    }, { read: () => structuredClone(snapshot), write: data => { snapshot = structuredClone(data) } })
+    }, { read: () => structuredClone(snapshot), write: data => {
+      if (unavailable) throw Error('Storage offline')
+      snapshot = structuredClone(data)
+    } })
   }
   try {
     server.listen(4178, '127.0.0.1')
@@ -36,7 +39,14 @@ async function check() {
     await page.click('#ready')
     await page.click('[data-pane=Writing]')
     await page.click('#openFile')
+    unavailable = true
     await page.fill('#draft', 'Draft pears')
+    await page.waitForSelector('#checkpoint[data-tone=error]')
+    assert.equal(await page.inputValue('#draft'), 'Draft pears')
+    unavailable = false
+    await page.getByRole('button', { name:'Retry saving' }).click()
+    await page.getByText('Draft and review kept locally').waitFor()
+    assert.equal(Object.values(snapshot)[0].draft, 'Draft pears')
     await page.locator('#draft').selectText()
     await page.fill('#note', 'Check orchard')
     await page.click('#comment')

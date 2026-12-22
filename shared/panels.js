@@ -222,18 +222,19 @@ function renderPanels(chrome) {
   $('fileMenu').hidden = !!file && !menuOpen
   $('fileMenu').classList.toggle('floating', !!file)
   if (!open) $('selectionActions')?.setAttribute('hidden', '')
+  const recoveryFailed = !$('retryReview').hidden
   chrome({
     open,
     expanded,
     menuOpen,
     title: file?.name,
     content: draft.value,
-    error: $('saved').textContent,
+    error: recoveryFailed ? $('checkpoint').textContent : $('saved').textContent,
     saveState: file?.conflict
       ? 'conflict'
       : file?.detached
         ? 'missing'
-        : draft.value !== file?.original
+        : recoveryFailed || draft.value !== file?.original
           ? 'dirty'
           : 'saved'
   })
@@ -263,6 +264,12 @@ function fileUpdated() {
 function configurePanels() {
   for (const summary of document.querySelectorAll('#Settings summary,#conflict summary,#fileMenu summary'))
     disclosure(summary)
+  // Retrying storage belongs to the open editor. Let the button's click
+  // through without treating its pointer press as a click outside the comment.
+  window.addEventListener('pointerdown', event => {
+    if (event.button === 0 && event.target === $('retryReview') && $('fileEditor').contains(document.activeElement))
+      event.stopPropagation()
+  }, true)
   const add = $('addProject')
   add.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || !add.open) return
