@@ -89,6 +89,12 @@ final class MewUITests: XCTestCase {
     let retry = app.buttons["Retry submission"]
     XCTAssertTrue(retry.waitForExistence(timeout: 4))
     capture("retry")
+    app.buttons["Dismiss"].tap()
+    app.buttons["Return to draft"].tap()
+    XCTAssertTrue(field.waitForExistence(timeout: 4))
+    XCTAssertTrue((field.value as? String)?.contains("Review") == true)
+    app.buttons["Send cloud run"].tap()
+    XCTAssertTrue(retry.waitForExistence(timeout: 4))
     retry.tap()
     let active = app.buttons["activeWork"]
     XCTAssertTrue(active.waitForExistence(timeout: 4))

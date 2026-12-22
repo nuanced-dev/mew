@@ -100,6 +100,7 @@ struct Workspace: View {
   @State private var repo = ""
   @State private var jump: String?
   @State private var sent = false
+  @State private var dismissPending = false
   @FocusState private var focused: Bool
 
   var active: [Run] { home.timeline.runs.filter(\.active) }
@@ -305,9 +306,7 @@ struct Workspace: View {
 
   var composer: some View {
     VStack(alignment: .leading, spacing: 0) {
-      if let problem = home.problem,
-        home.timeline.pending == nil || !problem.hasPrefix("Submission unconfirmed")
-      {
+      if let problem = home.problem {
         Button {
           Task { await home.refresh() }
         } label: {
@@ -385,26 +384,40 @@ struct Workspace: View {
           .disabled(home.timeline.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
       }
-    }.padding(.leading, 17).padding(.trailing, 12).padding(.bottom, 6)
-      .background(Color(uiColor: .systemBackground), in: .rect(cornerRadius: 24))
-      .overlay {
-        RoundedRectangle(cornerRadius: 24).stroke(
-          .primary.opacity(focused ? 0.28 : 0.14), lineWidth: 1)
-      }
-      .shadow(color: .black.opacity(0.05), radius: 9, y: 3)
-      .animation(motion, value: focused)
-      .animation(motion, value: active.count)
-      .frame(maxWidth: 720).padding(.horizontal, 14).padding(.vertical, 8)
-      .frame(maxWidth: .infinity).background(Color(uiColor: .systemBackground))
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.leading, 17).padding(.trailing, 12).padding(.bottom, 6)
+    .background(Color(uiColor: .systemBackground), in: .rect(cornerRadius: 24))
+    .overlay {
+      RoundedRectangle(cornerRadius: 24).stroke(
+        .primary.opacity(focused ? 0.28 : 0.14), lineWidth: 1)
+    }
+    .shadow(color: .black.opacity(0.05), radius: 9, y: 3)
+    .animation(motion, value: focused)
+    .animation(motion, value: active.count)
+    .frame(maxWidth: 720).padding(.horizontal, 14).padding(.vertical, 8)
+    .frame(maxWidth: .infinity).background(Color(uiColor: .systemBackground))
   }
 
   @ViewBuilder var retryButtons: some View {
     Button("Retry submission") { submit() }.frame(minHeight: 44)
-    Button("Dismiss", role: .destructive) {
-      home.timeline.pending = nil
-      home.problem = nil
-      home.save()
-    }.frame(minHeight: 44)
+    Button("Dismiss") { dismissPending = true }.frame(minHeight: 44)
+      .confirmationDialog(
+        "Stop retrying this request?", isPresented: $dismissPending, titleVisibility: .visible
+      ) {
+        Button("Return to draft") {
+          guard let item = home.timeline.pending, !home.busy else { return }
+          home.timeline.select(item.project)
+          home.timeline.draft = item.prompt
+          home.timeline.pending = nil
+          home.problem = nil
+          home.save()
+        }
+      } message: {
+        Text(
+          "The run may already exist. Check your conversation before sending again. Sending a draft creates a new request."
+        )
+      }
   }
 
   func submit() {

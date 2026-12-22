@@ -108,8 +108,11 @@ final class Home {
     guard let item = timeline.pending else { return }
     busy = true
     defer { busy = false }
+    do { try persist() } catch {
+      problem = "Couldn’t save the request. Retry when storage is available."
+      return
+    }
     do {
-      try persist()
       let response = try await cloud.request(
         "/runs",
         [
@@ -124,7 +127,11 @@ final class Home {
       timeline.pending = nil
       problem = nil
       save()
-    } catch { problem = "Submission unconfirmed. Check Home before retrying." }
+    } catch Failure.expired {
+      problem = "Session expired. Sign out and pair again."
+    } catch {
+      // The pending request itself presents the retry UI after an uncertain POST.
+    }
   }
 
   func cancel(_ id: String) async {

@@ -36,7 +36,7 @@
         guard body?["project"] == repo, body?["prompt"] != nil, let id = body?["requestId"] else {
           throw Failure.invalid
         }
-        if requestID == nil {
+        if requestID == nil || (CommandLine.arguments.contains("-interactive") && requestID != id) {
           requestID = id
           throw URLError(.timedOut)
         }
