@@ -26,6 +26,12 @@ async function call(action: string, args?: object) {
       'Could not complete sign-in. Check your connection and try signing in again.')
   if (error) throw Error(status === 401 ? 'Session expired. Sign out and reconnect.' :
     'Could not finish ' + action + (status ? ' (HTTP ' + status + ')' : '') + '. Check connection and secure storage.')
+  if (action === 'homeSkills') {
+    if (!Array.isArray(value) || value.some(skill => !skill || typeof skill.name !== 'string' ||
+        typeof skill.path !== 'string' || typeof skill.description !== 'string' ||
+        typeof skill.cwd !== 'string' || skill.enabled !== true)) throw Error('Invalid skill catalog')
+    return value
+  }
   if (action.startsWith('home') && (!value || typeof value !== 'object' || !('projects' in value) ||
       !Array.isArray(value.projects) || !('runs' in value) || !Array.isArray(value.runs))) throw Error('Invalid Home state')
   if (action === 'list' && !Array.isArray(value)) throw Error('Invalid run list')

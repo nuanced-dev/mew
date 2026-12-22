@@ -238,6 +238,20 @@ test('process restart, refused saves and sign-out never redirect or disclose pri
   assert.equal(fs.readFileSync(disk, 'utf8'), source)
 })
 
+test('only the skill catalog accepts a list in place of a Home snapshot', async () => {
+  const skill = {name:'review', path:'/project/SKILL.md', description:'Review', cwd:'/project', enabled:true}
+  const context = {
+    document:{getElementById:()=>({}), querySelector:()=>null, querySelectorAll:()=>[]},
+    window:{mew:async () => ({value:[skill]})}, setInterval(){}
+  }
+  vm.runInNewContext(fs.readFileSync(require.resolve('../ui/app.js'),'utf8'),context)
+  const {call} = context as typeof context & {call(action:string):Promise<unknown>}
+  assert.deepEqual(await call('homeSkills'),[skill])
+  await assert.rejects(call('homeState'), /Invalid Home state/)
+  skill.enabled = false
+  await assert.rejects(call('homeSkills'), /Invalid skill catalog/)
+})
+
 test('pairing clears failed codes and ignores late polls and copies during restart', async () => {
   const controls = new Map<string, HTMLElement>()
   function control(id:string) {
