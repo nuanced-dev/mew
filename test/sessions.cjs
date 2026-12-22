@@ -25,8 +25,7 @@ const service = http.createServer(async (req,res) => {
   let raw = ''
   for await (const chunk of req) raw += chunk
   const data = JSON.parse(raw || '{}')
-  assert.equal(data.projectId,projectId)
-  assert.equal(req.url,'/api/mew/v1/sessions')
+
   assert.equal(req.method,'POST')
   assert.equal(req.headers['content-type'],'application/json')
   requests.push(data)
@@ -35,6 +34,21 @@ const service = http.createServer(async (req,res) => {
     if (drop && data.op === 'message') { drop = false; return res.destroy() }
     res.writeHead(code, {'Content-Type':'application/json'}).end(JSON.stringify(response))
   }
+  if (data.op === 'projects' || data.op === 'members') {
+    assert.equal(req.url,'/api/mew/v1/sessions')
+    return send({},400)
+  }
+  if (req.url === '/api/canvas/projects') {
+    assert.deepEqual(data,{op:'list'})
+    return send({projects:[{id:projectId,name:'Decoder',role:person.role}]})
+  }
+  assert.equal(data.projectId,projectId)
+  if (req.url === '/api/canvas/sharing') {
+    assert.equal(index,0)
+    assert.equal(data.op,'project-status')
+    return send({you:person.userId,roster:users.map(u=>({id:u.userId,githubLogin:u.login}))})
+  }
+  assert.equal(req.url,'/api/mew/v1/sessions')
   if (index && revoked) return send({},404)
   if (offline) return res.destroy()
   if (legacy && ['project','history'].includes(data.op)) return send({},400)
@@ -111,7 +125,7 @@ async function client(engine, width, height, mobile) {
   page.setDefaultTimeout(9000)
   page.on('pageerror',e => { errors.push(e.message); console.error(e.message) })
   const invoke = cloud({read:()=>({token:mobile?'lee':'sam',history:[]})}, null, (url,options) => {
-    assert(url.startsWith('https://app.nuanced.dev/api/mew/v1/sessions'))
+    assert(url.startsWith('https://app.nuanced.dev/api/'))
     return fetch('http://127.0.0.1:' + service.address().port + new URL(url).pathname + new URL(url).search,options)
   })
   await page.exposeFunction('sessionCall', async args => {
@@ -121,8 +135,9 @@ async function client(engine, width, height, mobile) {
     catch(e) { return {status:e.status || 0} }
   })
   if (mobile) {
-    await page.setContent(`<meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;font:17px system-ui}${read(ios+'/sessions.css')}</style><body>
-      <script>window.webkit={messageHandlers:{sessions:{postMessage:window.sessionCall}}};${read(ios+'/sessions.js')}</script>`)
+    await page.setContent(`<meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;font:17px system-ui}${read(ios+'/run-review.css')}${read(ios+'/sessions.css')}</style><body>
+      <script>window.webkit={messageHandlers:{sessions:{postMessage:window.sessionCall}}};${read(ios+'/sessions.js')}
+      ${read(ios+'/run-review.js')}</script>`)
   } else {
     const { composer } = require(require('node:path').resolve(mac,'preferences.cjs'))
     let profile = { history:[] }
@@ -159,13 +174,21 @@ async function client(engine, width, height, mobile) {
     await page.click('#openSessions')
   }
   if (mobile && saved) return page
-  await page.fill('#project',projectId)
-  await page.click('#lookup button')
+  await page.locator('#projectName').getByText('Decoder').waitFor()
   return page
 }
 async function capture(page,name) {
   assert(await page.evaluate(()=> Array.from(document.querySelectorAll('#sessions[open],#sessions .compose,#sessions .scroll'))
     .every(n=>n.scrollWidth<=n.clientWidth+1)))
+  const inset = await page.evaluate(() => {
+    const box = document.querySelector('#docsComposer .composer-shell')?.getBoundingClientRect()
+    const rail = document.getElementById('compose').getBoundingClientRect()
+    if (box?.width) return [box.left - rail.left,rail.right - box.right]
+  })
+  if (inset) {
+    console.log(name, 'composer insets', inset)
+    assert(Math.abs(inset[0]-inset[1]) <= 1)
+  }
   await page.screenshot({path:(process.env.CAPTURES || 'evidence')+'/'+name+'.png'})
 }
 async function message(page,text,mode='message') {
@@ -174,8 +197,8 @@ async function message(page,text,mode='message') {
     await page.fill('#docsComposer textarea',text)
     await page.locator('#docsComposer textarea').press('Enter')
   } else {
-    await page.selectOption('#mode',mode)
-    await page.fill('#sessions textarea',text)
+    await page.locator('#docsComposer').getByRole('button',{name:mode==='message'?'People':mode==='steer'?'Steer agent':/Ask agent|Queue agent/}).click()
+    await page.fill('#compose textarea',text)
     await page.keyboard.press('Meta+Enter')
   }
   await page.locator('#feed').getByText(text,{exact:false}).first().waitFor()
@@ -186,9 +209,9 @@ async function run() {
   await a.fill('#titleField','Delta reconstruction')
   await a.click('#create button')
   await a.click('#names')
-  await a.fill('#person',users[1].userId)
+  await a.getByText('@Lee',{exact:true}).click()
   await capture(a,'invite')
-  await a.click('#invite button')
+  await a.click('#invite button[type=submit]')
   await a.click('#names')
   await message(a,'Should the proof cover wire decoding?')
   let b = await client(webkit,390,844,true)
@@ -196,13 +219,17 @@ async function run() {
   await capture(b,'join')
   await b.getByText('Join · Delta reconstruction',{exact:false}).click()
   await b.locator('#feed').getByText(/wire decoding/).waitFor()
-  await b.fill('#sessions textarea','Private draft')
+  await b.fill('#compose textarea','Private draft')
   assert(!JSON.stringify(requests).match(/Private draft|Personal note/))
   await message(b,'Keep the claim to decoded COPY and INSERT.')
   assert.equal(events.length,0)
   await a.locator('#feed').getByText(/decoded COPY/).waitFor()
   assert.equal(await a.locator('#feed strong').allTextContents().then(x=>x.join()),'Sam,Lee')
   await capture(b,'phone')
+  await b.click('#reviewSource')
+  await b.locator('#RunReview').getByText(/Run receipts, Git diff/).waitFor()
+  await capture(b,'phone-receipts')
+  await b.getByText('Back to session').click()
   await a.click('#projectLine')
   await a.fill('#projectNote','Exclude wire decoding from the claim.')
   await a.click('#record button')
@@ -268,7 +295,7 @@ async function run() {
   await b.locator('#feed').getByText(/Confirm once/).waitFor()
   await b.setViewportSize({width:320,height:460})
   await b.click('#names')
-  await b.fill('#sessions textarea','A longer message that wraps around the keyboard without hiding the controls.')
+  await b.fill('#compose textarea','A longer message that wraps around the keyboard without hiding the controls.')
   await capture(b,'narrow')
   await b.setViewportSize({width:430,height:900})
   await b.emulateMedia({colorScheme:'dark',reducedMotion:'reduce'})
@@ -286,7 +313,7 @@ async function run() {
   revoked = true
   await b.getByText(/Access unavailable/).waitFor()
   assert.equal(await b.locator('#feed').textContent(),'')
-  assert.equal(await b.locator('#sessions textarea').inputValue(),'')
+  assert.equal(await b.locator('#compose textarea').inputValue(),'')
   await capture(b,'revoked')
   await returned.keyboard.press('Escape')
   assert.equal(await returned.locator('#homeView .composer-textarea').inputValue(),'Personal note')
@@ -316,7 +343,7 @@ async function run() {
     const fixture = JSON.parse(read(0))
     for (const item of Object.values(fixture)) {
       if (item.op === 'revoke') continue
-      const found = requests.find(body => body.op === item.op)
+      const found = requests.find(body => body.projectId && body.op === item.op)
       assert(found, item.op)
       const { projectId:project, sessionId:session, invitationId, userId, ...shape } = found
       assert.equal(project,projectId)

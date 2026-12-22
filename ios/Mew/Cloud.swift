@@ -72,7 +72,7 @@ final class Cloud {
   func request(_ path: String, _ body: Object? = nil, token: String? = nil) async throws
     -> Object
   {
-    guard let url = URL(string: origin + "/api/mew/v1" + path) else { throw Failure.invalid }
+    guard let url = URL(string: origin + (path.hasPrefix("/api/canvas/") ? path : "/api/mew/v1" + path)) else { throw Failure.invalid }
     var request = URLRequest(url: url, timeoutInterval: 20)
     request.httpShouldHandleCookies = false
     if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }

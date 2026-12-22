@@ -45,7 +45,28 @@ struct SharedSessions: UIViewRepresentable {
       guard let body = data["body"] as? Object else { replyHandler(nil, "Missing request"); return }
       Task {
         do {
-          let value = try await home.cloud.request("/sessions", body, token: session.token)
+          let value: Object
+          switch body["op"] as? String {
+          case "discoverProjects":
+            let list = try await home.cloud.request("/api/canvas/projects", ["op": "list"], token: session.token)
+            guard let projects = list["projects"] as? [Object] else { throw Failure.invalid }
+            value = ["projects": projects.map { item -> Object in
+              let ref = (item["source"] as? Object)?["ref"] as? String
+              let name = item["name"] as? String
+              return ["id": item["id"] ?? "", "role": item["role"] ?? "",
+                      "name": name?.isEmpty == false ? name ?? "" : ref ?? "Shared project"]
+            }]
+          case "discoverMembers":
+            let list = try await home.cloud.request("/api/canvas/sharing",
+              ["op": "project-status", "projectId": body["projectId"] ?? ""], token: session.token)
+            guard let roster = list["roster"] as? [Object], let you = list["you"] as? String else { throw Failure.invalid }
+            value = ["members": roster.filter { $0["id"] as? String != you }.map { item -> Object in
+              let handle = (item["githubLogin"] as? String).map { "@" + $0 }
+              return ["id": item["id"] ?? "", "name": handle ?? (item["name"] as? String ?? "Member")]
+            }]
+          default:
+            value = try await home.cloud.request("/sessions", body, token: session.token)
+          }
           guard home.session?.file == owner else { throw Failure.expired }
           replyHandler(["value": value], nil)
         } catch Failure.expired {
@@ -68,17 +89,18 @@ struct SharedSessions: UIViewRepresentable {
     let html = """
       <meta name="viewport" content="width=device-width, initial-scale=1">
       <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-local'; script-src 'nonce-local'; form-action 'none'">
-      <style nonce="local">body{margin:0;font:-apple-system-body}\(Self.resource("css"))</style>
-      <body><script nonce="local">\(Self.resource("js"))</script></body>
+      <style nonce="local">body{margin:0;font:-apple-system-body}\(Self.resource("css", "run-review"))\(Self.resource("css"))</style>
+      <body><script nonce="local">\(Self.resource("js"))
+      \(Self.resource("js", "run-review"))</script></body>
       """
     web.loadHTMLString(html, baseURL: nil)
     return web
   }
 
-  private static func resource(_ ext: String) -> String {
-    guard let url = Bundle.main.url(forResource: "sessions", withExtension: ext),
+  private static func resource(_ ext: String, _ name: String = "sessions") -> String {
+    guard let url = Bundle.main.url(forResource: name, withExtension: ext),
       let source = try? String(contentsOf: url, encoding: .utf8)
-    else { preconditionFailure("Missing sessions." + ext) }
+    else { preconditionFailure("Missing \(name)." + ext) }
     return source
   }
 

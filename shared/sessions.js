@@ -15,10 +15,10 @@
     <div class="scroll" id="lobby">
       <h2>Open a shared project</h2>
       <div class="hint">Only messages sent here are shared. Home and drafts stay private.</div>
-      <form id="lookup" class="row">
-        <input required id="project" placeholder="Docs project ID" aria-label="Docs project ID">
-        <button>Find sessions</button>
-      </form>
+      <div id="lobbyStatus" role="status"></div>
+      <button id="findProjects">Refresh projects</button>
+      <div id="projectsList"></div>
+      <strong id="projectName"></strong>
       <div id="rooms"></div>
       <form hidden id="create" class="row">
         <input required maxlength="160" id="titleField" placeholder="New session name" aria-label="New session name">
@@ -40,16 +40,16 @@
       <details><summary id="names"></summary>
         <div id="roster"></div>
         <form id="invite" class="row">
-          <input required id="person" placeholder="Project member ID" aria-label="Project member ID">
+          <div id="candidates" role="group" aria-label="Project members"></div>
           <select id="role" aria-label="Session role"><option value="member">Member</option><option value="viewer">Viewer</option></select>
-          <button>Invite</button>
+          <button type="submit">Invite</button>
         </form>
       </details>
     </div>
     <div class="scroll" id="feed" role="log" aria-label="Conversation" tabindex="0"></div>
     <details id="proof" class="people" hidden>
       <summary id="effect" aria-live="polite"></summary>
-      <div id="receipts"></div>
+      <div id="receipts" tabindex="0" aria-label="Worker receipts"></div>
     </details>
     <div id="status" role="status"></div>
     <div class="row"><button id="retrySession">Retry same request</button><button id="refreshSession">Reconnect</button></div>
@@ -77,12 +77,13 @@
   const el = id => dialog.querySelector('#' + id)
   const input = dialog.querySelector('textarea')
   const mode = el('mode')
-  let paint, directory
+  let paint, memberId, currentPeople = new Set()
+  el('reviewSource').onclick = () => {
+    if (online && room) window.runReview.open(scope(), project, reviewStates, events)
+  }
+  mode.hidden = true
   if (!mobile) {
-    input.hidden = mode.hidden = el('send').hidden = true
-    el('reviewSource').onclick = () => {
-      if (online && room) window.runReview.open(scope(), project, reviewStates, events)
-    }
+    input.hidden = el('send').hidden = true
     window.addEventListener('DOMContentLoaded', () => {
       paint = MewUI.sessionComposer(el('docsComposer'), value => {
         input.value = value
@@ -91,15 +92,35 @@
         mode.value = value
         controls()
       })
-      window.mew('sessionDirectory').then(result => { directory = result?.value })
     })
-  } else el('reviewSource').hidden = true
+  } else {
+    const targets = el('docsComposer')
+    targets.className = 'recipients'
+    targets.setAttribute('role','group')
+    targets.setAttribute('aria-label','Send to')
+    for (const choice of mode.options) button(targets, choice.text, () => {
+      mode.value = choice.value
+      controls()
+    })
+    paint = state => {
+      state.choices.forEach((choice,i) => {
+        const target = targets.children[i]
+        target.textContent = choice.label
+        target.disabled = state.locked || choice.disabled
+        target.setAttribute('aria-pressed',String(choice.value === state.mode))
+      })
+      input.style.height = 'auto'
+      input.style.height = Math.min(input.scrollHeight + 2, 138) + 'px'
+    }
+    const viewport = window.visualViewport
+    viewport?.addEventListener('resize', () => { dialog.style.height = viewport.height + 'px' })
+  }
   const drafts = new Map()
   let projectId, room, timer, busy, pending, running, execute, online, generation = 0
   let messages = [], events = [], cursor = 0, reviewStates = []
   function clearEvidence() {
     reviewStates = []
-    if (!mobile) window.runReview?.clear()
+    window.runReview?.clear()
     evidence([])
   }
   const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
@@ -109,6 +130,21 @@
     const result = await (mobile ? mobile.postMessage(data) : window.mew('session', data))
     if (!result?.value) throw Object.assign(Error(), { status: result?.status, unsupported: result?.unsupported })
     return result.value
+  }
+  // Prefer the Mew-scoped directory. Older servers may only support
+  // discovery for desktop sessions. Never fall back on an access denial.
+  async function directory(op) {
+    const scope = op === 'projects' ? {} : { projectId }
+    try {
+      const data = await api({ op, ...scope })
+      if (op === 'projects') return { projects:data.projects.map(p =>
+        ({id:p.projectId, name:p.name, role:p.role})) }
+      return { members:data.members.filter(m => m.userId !== data.you).map(m =>
+        ({id:m.userId, name:'@' + m.login})) }
+    } catch (error) {
+      if (error.status !== 400) throw error
+      return api({op:op === 'projects' ? 'discoverProjects' : 'discoverMembers', ...scope})
+    }
   }
   // Persist an account-scoped pointer only. Always recover content with current permissions.
   let pin = '', project, checkpoint, homeRead = 0
@@ -194,7 +230,10 @@
       entry:{ kind:el('kind').value, text }, requestId:requestId() } }, () => { el('projectNote').value = '' })
   })
   function show(id, visible) { el(id).hidden = !visible }
-  function status(text) { el('status').textContent = text }
+  function status(text) {
+    el('status').textContent = room ? text : ''
+    el('lobbyStatus').textContent = room ? '' : text
+  }
   function controls() {
     const locked = busy || !!pending
     for (const node of dialog.querySelectorAll('button,input,select')) if (!node.closest('#docsComposer')) node.disabled = locked
@@ -204,7 +243,7 @@
     el('retrySession').disabled = busy
     show('retrySession', pending && !busy)
     show('back', room)
-    show('reviewSource', room && !mobile)
+    show('reviewSource', room)
     el('reviewSource').disabled = busy || !online
     show('lobby', !room)
     show('members', room && online)
@@ -213,6 +252,7 @@
     show('compose', room && room.role !== 'viewer')
     if (!online) for (const node of el('running').querySelectorAll('button')) node.disabled = true
     show('invite', room?.role === 'owner')
+    el('invite').querySelector('button[type=submit]').disabled = locked || !memberId
     el('heading').textContent = room?.title || 'Shared sessions'
     if (room) el('heading').title = room.title
     else el('heading').removeAttribute('title')
@@ -220,13 +260,15 @@
     mode.options[2].disabled = !execute || !running
     mode.options[1].textContent = running ? 'Queue agent' : 'Ask agent'
     show('objective', mode.value === 'invoke')
+    el('objective').parentElement.classList.toggle('choosing',mode.value === 'invoke')
     show('context', mode.value === 'invoke')
     if (mode.value === 'invoke') {
       el('included').textContent = messages.slice(-12).map(m => m.login + ' · ' + m.text).join('\n') || 'No shared discussion yet.'
     }
     input.readOnly = !!pending
     const verb = mode.value === 'message' ? 'Send' : mode.value === 'steer' ? 'Steer' : running ? 'Queue' : 'Invoke'
-    el('send').textContent = verb
+    el('send').textContent = '↑'
+    el('send').setAttribute('aria-label', verb)
     input.placeholder = mode.value === 'message' ? 'Message people' : verb + ' the cloud agent'
     el('send').disabled = locked || !online || !input.value.trim() ||
       (mode.value === 'invoke' && !el('objective').value) ||
@@ -244,6 +286,8 @@
     room = running = pending = project = checkpoint = null
     el('projectNote').value = ''
     clearEvidence()
+    dialog.classList.remove('reviewing')
+    if (mobile && el('RunReview')) el('RunReview').hidden = true
     el('proof').open = false
     el('leave').textContent = 'Done'
     el('kind').value = 'decision'
@@ -259,7 +303,10 @@
     delete el('objective').dataset.ids
     el('objective').replaceChildren()
     mode.value = 'message'
-    input.value = el('person').value = ''
+    input.value = ''
+    memberId = null
+    el('candidates').replaceChildren()
+    el('refreshSession').textContent = 'Reconnect'
     for (const id of ['feed','roster','running','names','rooms','included']) el(id).replaceChildren()
     show('refreshSession', false)
     show('create', false)
@@ -312,13 +359,22 @@
       ? 'Step ' + current.unresolved.step + ' unconfirmed · Check effects before retrying'
       : 'Worker evidence · ' + (current.lastConfirmed ? 'Step ' + current.lastConfirmed + ' confirmed' : 'No step confirmed') + ' · ' + current.status
     el('receipts').replaceChildren()
+    let earlier
     for (const state of [current, ...states.filter(s => s !== current)]) {
+      if (!earlier && state !== current && !state.unresolved) {
+        earlier = document.createElement('details')
+        const summary = document.createElement('summary')
+        summary.textContent = 'Other runs'
+        earlier.append(summary)
+        el('receipts').append(earlier)
+      }
+      const group = state === current || state.unresolved ? el('receipts') : earlier
       const title = document.createElement('strong')
       title.textContent = 'Run ' + state.run.slice(0,8) + ' · ' + state.status
       const detail = document.createElement('div')
       detail.textContent = 'Checkout ' + (state.revision || 'unconfirmed') +
         (state.lastConfirmed ? ' · Last confirmed step ' + state.lastConfirmed : ' · No step confirmed')
-      el('receipts').append(title, detail)
+      group.append(title, detail)
       if (state.unresolved) {
         const warning = document.createElement('p')
         warning.textContent = 'Step ' + state.unresolved.step + ' may have changed files. No receipt confirms its effect. Do not replay it.'
@@ -333,14 +389,16 @@
           (receipt[key+'Redacted'] ? ' (redacted)' : '') + '\n' + (receipt[key] ?? 'Missing')
         pre.textContent = (receipt.reconciled ? 'Recovered receipt' : 'Receipt') + ' · Exit ' +
           (receipt.exitCode ?? 'unknown') + '\n' + stream('stdout') + '\n' + stream('stderr')
-        el('receipts').append(pre)
+        group.append(pre)
       }
     }
     const note = document.createElement('p')
-    note.textContent = 'These receipts do not establish a proof. The separate Git delta example uses synthetic evidence.'
-    el('receipts').append(note)
+    note.textContent = 'These receipts do not establish a proof.'
+    if (earlier) earlier.before(note)
+    else el('receipts').append(note)
   }
   function render(people) {
+    currentPeople = new Set(people.map(p => p.userId))
     const names = new Map(people.map(p => [p.userId, p.login]))
     el('names').textContent = people.map(p => p.login).join(', ') +
       ' · ' + people.filter(p => p.online).length + ' online' + (room.role === 'owner' ? ' · Invite' : '')
@@ -356,10 +414,13 @@
     const rows = messages.map(m => ({ key: 'm'+m.cursor, author:m.login, text:m.text, date:m.sentAt }))
     for (const event of events) {
       const { kind, run, actor, data } = event
+      const queued = runs.get(run) === 'queued'
       if (kind === 'invoke') runs.set(run, 'queued')
       if (['running','cancelling'].includes(kind)) runs.set(run, kind)
       if (['completed','failed','cancelled'].includes(kind)) runs.delete(run)
       let action = { invoke:'Asked agent', steer:'Steering submitted', cancel:'Requested stop', chat:'', worker:'' }[kind] ?? kind
+      if (kind === 'cancel' && queued) action = 'Requested queue cancellation'
+      if (kind === 'cancelled') action = queued ? 'Queued run cancelled' : 'Run cancelled'
       if (kind === 'grant' || kind === 'message') continue
       if (data.steersRequested > 0 && Number.isInteger(data.steersObserved))
         action += ' · Worker observed ' + data.steersObserved + ' of ' + data.steersRequested + ' steering requests'
@@ -388,11 +449,14 @@
       list.dataset.signature = signature
       list.replaceChildren()
       for (const [run, state] of runs) {
+        const row = document.createElement('div')
+        row.className = 'run-row'
+        list.append(row)
         const label = document.createElement('small')
         label.textContent = 'Cloud agent · ' + state
-        list.append(label)
+        row.append(label)
         if (execute && state !== 'cancelling')
-          button(list, state === 'queued' ? 'Cancel queued' : 'Stop', () =>
+          button(row, state === 'queued' ? 'Cancel queued' : 'Stop', () =>
             write({ op:'cancel', ...scope(), run }), 'danger')
       }
     }
@@ -434,7 +498,9 @@
     if ([401,403,404].includes(error.status)) {
       forget(room ? cacheKey() : pin)
       drafts.clear()
-      el('project').value = el('titleField').value = ''
+      projectId = undefined
+      el('projectsList').replaceChildren()
+      el('projectName').textContent = el('titleField').value = ''
       remember('')
       publish('')
       online = false
@@ -446,7 +512,7 @@
     if (error.status === 400 || error.status === 409) {
       pending = null
       status('Request declined. Check the details before sending again.')
-    } else status(pending ? 'Delivery unconfirmed. Retry with the same request ID.' : 'Connection interrupted. Your draft is private.')
+    } else { el('refreshSession').textContent = 'Reconnect'; status(pending ? 'Delivery unconfirmed. Retry with the same request ID.' : 'Connection interrupted. Your draft is private.') }
     show('refreshSession', !pending)
   }
   async function refresh() {
@@ -500,7 +566,7 @@
       const follow = render(page.people)
       evidence(states)
       reviewStates = states
-      if (!mobile) window.runReview.update(ids, project, states, events)
+      window.runReview.update(ids, project, states, events)
       if (follow) el('feed').scrollTop = el('feed').scrollHeight
       show('refreshSession', false)
       status(pending ? 'Delivery unconfirmed. Retry the same request.' :
@@ -555,11 +621,47 @@
     refresh()
     if (!mobile && room.role !== 'viewer') requestAnimationFrame(() => el('docsComposer').querySelector('textarea')?.focus())
   }
+  let projectRole
+  async function discover(resume = false) {
+    reset()
+    projectId = projectRole = undefined
+    el('findProjects').textContent = 'Refresh projects'
+    el('projectsList').replaceChildren()
+    el('projectName').textContent = ''
+    const ticket = generation
+    status('Checking project access…')
+    try {
+      const { projects } = await directory('projects')
+      if (ticket !== generation) return
+      const [id,session] = pin.split(':')
+      const available = projects.filter(p => uuid.test(p.id) && ['member','owner'].includes(p.role))
+      const previous = available.find(p => p.id === id)
+      if (pin && !previous) { forget(pin); remember(''); publish(''); drafts.clear() }
+      status(available.length ? '' : 'No accessible projects. Join a shared project in Docs first.')
+      function choose(item, target) {
+        projectId = item.id
+        projectRole = item.role
+        el('projectsList').replaceChildren()
+        el('projectName').textContent = item.name
+        el('findProjects').textContent = available.length > 1 ? 'All projects' : 'Refresh projects'
+        lookup(target)
+      }
+      if (resume && previous) return choose(previous,session)
+      if (available.length === 1) return choose(available[0])
+      for (const item of available) button(el('projectsList'),item.name + ' · ' + item.role, () => choose(item), 'entry')
+    } catch (e) {
+      if (ticket !== generation) return
+      if (unsupported(e)) return failed(e)
+      if ([401,403].includes(e.status)) {
+        forget(pin); remember(''); publish(''); drafts.clear()
+        status('Project access unavailable. This account needs Docs project access.')
+      } else status('Could not load projects. Refresh to check access.')
+    }
+  }
   async function lookup(resumeId) {
     unavailable = false
     reset()
-    projectId = el('project').value.trim().toLowerCase()
-    if (!uuid.test(projectId)) return status('Enter the project UUID from Docs.')
+    if (!projectId) return discover()
     const ticket = generation
     busy = true
     controls()
@@ -575,7 +677,7 @@
         drafts.clear()
         status('Session no longer available.')
       }
-      show('create', true)
+      show('create', projectRole === 'owner')
       if (!result.sessions.length) status('No sessions or invitations yet.')
       for (const item of result.sessions) {
         button(el('rooms'), (item.accepted ? '' : 'Join · ') + item.title + ' · ' + item.role,
@@ -633,6 +735,7 @@
         pending = null
         online = false
         execute = false
+        el('refreshSession').textContent = 'Check access'
         status('Permission denied. Check project access before trying again.')
         show('refreshSession', true)
       } else failed(error)
@@ -658,7 +761,34 @@
   function form(id, action) {
     el(id).onsubmit = event => { event.preventDefault(); action() }
   }
-  form('lookup', lookup)
+  el('findProjects').onclick = () => {
+    el('findProjects').textContent = 'Refresh projects'
+    discover()
+  }
+  async function candidates() {
+    const selected = room, list = el('candidates')
+    memberId = null
+    list.textContent = 'Checking membership…'
+    controls()
+    try {
+      const { members } = await directory('members')
+      if (selected !== room || !list.closest('details').open) return
+      list.replaceChildren()
+      for (const person of members) {
+        if (!uuid.test(person.id) || !person.name || currentPeople.has(person.id)) continue
+        button(list, person.name, () => {
+          memberId = person.id
+          for (const choice of list.children) choice.setAttribute('aria-pressed', String(choice === target))
+          controls()
+        })
+        const target = list.lastElementChild
+        target.setAttribute('aria-pressed','false')
+      }
+      if (!list.children.length) list.textContent = 'No other project members available.'
+    } catch {
+      if (selected === room) list.textContent = 'Cannot verify members. Reopen to check access.'
+    }
+  }
   form('create', () => {
     const title = el('titleField').value.trim()
     if (title) write({ op:'create', projectId, title }, result => {
@@ -667,16 +797,16 @@
     })
   })
   form('invite', () => {
-    const userId = directory?.member?.id || el('person').value.trim().toLowerCase()
-    if (!uuid.test(userId)) return status('Enter a project member UUID.')
+    const userId = memberId
+    if (!userId || currentPeople.has(userId)) return
     write({ op:'invite', ...scope(), userId, role:el('role').value }, () => {
-      el('person').value = ''
+      memberId = null
+      el('candidates').textContent = 'Invitation sent.'
       status('Invitation sent.')
     })
   })
   el('send').onclick = submit
-  el('project').oninput = reset
-  el('back').onclick = lookup
+  el('back').onclick = () => lookup()
   el('leave').onclick = close
   el('refreshSession').onclick = () => room ? refresh() : lookup()
   el('retrySession').onclick = retry
@@ -698,7 +828,10 @@
     if (el('projectPane').open) el('members').querySelector('details').open = false
   }
   el('members').querySelector('details').ontoggle = event => {
-    if (event.target.open) el('projectPane').open = false
+    if (event.target.open) {
+      el('projectPane').open = false
+      if (room?.role === 'owner') candidates()
+    }
   }
   dialog.onkeydown = event => {
     event.stopPropagation()
@@ -722,22 +855,7 @@
       dialog.setAttribute('open','')
       dialog.focus()
     }
-    if (directory?.projectId) {
-      el('project').type = 'hidden'
-      el('lookup').querySelector('button').textContent = directory.name + ' · Refresh'
-      if (directory.member) {
-        el('person').type = 'hidden'
-        el('invite').querySelector('button').textContent = 'Invite ' + directory.member.name
-      }
-    }
-    if (pin) {
-      const [id, session] = pin.split(':')
-      el('project').value = id
-      lookup(resume ? session : undefined)
-    } else if (directory?.projectId) {
-      el('project').value = directory.projectId
-      lookup()
-    } else el('project').focus()
+    discover(resume)
   }
   if (mobile) {
     mobile.postMessage({ restore:true }).then(value => { pin = value || ''; start(true) })

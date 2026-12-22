@@ -83,11 +83,11 @@
 #sessions :focus-visible,#Review :focus-visible{outline:2px solid color-mix(in srgb,var(--accent,#7373de) 45%,transparent);outline-offset:1px}
 #sessions :is(textarea,input):focus{outline:none;box-shadow:inset 0 0 0 1px var(--rule)}
 #sessions select{appearance:none;padding-right:22px;background:linear-gradient(45deg,transparent 50%,currentColor 50%) right 12px center/4px 4px no-repeat,linear-gradient(135deg,currentColor 50%,transparent 50%) right 8px center/4px 4px no-repeat}
-:is(#sessions,#Review) summary{list-style:none}
-:is(#sessions,#Review) summary::-webkit-details-marker{display:none}
-:is(#sessions,#Review) summary:before{content:'';display:inline-block;vertical-align:middle;width:6px;height:6px;
+:is(#sessions,#Review,#RunReview) summary{list-style:none}
+:is(#sessions,#Review,#RunReview) summary::-webkit-details-marker{display:none}
+:is(#sessions,#Review,#RunReview) summary:before{content:'';display:inline-block;vertical-align:middle;width:6px;height:6px;
   margin:0 10px 3px 3px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);opacity:.65}
-:is(#sessions,#Review) details[open]>summary:before{transform:rotate(45deg)}
+:is(#sessions,#Review,#RunReview) details[open]>summary:before{transform:rotate(45deg)}
 #sessions #feed{padding:18px 5px 28px;scroll-padding-block:20px;mask-image:linear-gradient(transparent,#000 14px,#000 calc(100% - 16px),transparent)}
 #sessions #feed article{line-height:1.55;padding:9px 0}
 #sessions #feed small{font-size:.86em;margin-inline-start:5px;white-space:normal}
@@ -116,3 +116,64 @@
   #sessions header.row{flex-wrap:wrap}
   #sessions header button{min-height:38px}
 }
+
+/* The session rail owns the gutters, including when the Docs host is split. */
+#workspace #sessions .composer-wrap{padding:0;background:transparent}
+#workspace #sessions .composer-shell{width:100%;max-width:none;margin:0;border-radius:17px}
+#workspace #sessions .composer-destination{padding:8px 10px 0}
+#workspace #sessions .composer-textarea{padding-inline:12px}
+#workspace #sessions .compose{padding:10px;background:var(--sidebar);border-radius:24px}
+#sessions .compose{margin-top:8px}
+#sessions #context{padding:2px 6px 8px}
+#sessions #objective{background:var(--paper);border:1px solid var(--rule);border-radius:10px;padding:6px 10px;font-size:.9em;min-height:34px;appearance:none}
+#sessions .choosing{padding-top:8px}
+#sessions #running{display:grid;gap:6px}
+#sessions #running:empty{display:none}
+#sessions .run-row{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#sessions #feed{margin-block:8px;min-height:32px;padding:12px 5px 22px;mask-image:linear-gradient(transparent,#000 16px,#000 calc(100% - 20px),transparent)}
+#sessions #proof{padding:3px 12px 8px;overflow:hidden}
+#sessions #proof[open]{min-height:100px;overflow:auto;scroll-padding-block:12px}
+#sessions #proof[open]::details-content{min-height:0;overflow:auto}
+#sessions #proof[open]>summary{position:sticky;top:0;background:inherit;z-index:1}
+#sessions #receipts{max-height:min(24dvh,212px);overflow:auto;min-height:0;padding:6px 2px 22px;mask-image:linear-gradient(#000 calc(100% - 20px),transparent)}
+#sessions #receipts strong{display:block;margin-block:6px}
+#sessions #rooms,#sessions #projectsList,#sessions #candidates{display:grid;gap:6px}
+#sessions :is(#rooms,#projectsList):not(:empty){margin:12px 0 20px}
+#sessions #findProjects{margin:12px 0}
+#sessions #projectName{display:block}
+#sessions #create{margin-top:14px}
+#sessions .entry{text-align:left;padding:12px;border:0;border-radius:12px}
+#sessions #lobbyStatus:not(:empty){margin-top:10px;color:var(--ink)}
+#sessions #candidates{width:100%;margin-block:6px}
+#sessions #candidates button{text-align:left}
+#sessions #candidates [aria-pressed=true]::after{content:' ✓'}
+#sessions #candidates:empty~*,#sessions #candidates:not(:has(button))~*{display:none}
+dialog#sessions .recipients{display:flex;flex-wrap:wrap;background:color-mix(in srgb,var(--ink) 6%,transparent);padding:3px;border-radius:12px;gap:2px}
+dialog#sessions .recipients button{flex:1 1 auto;background:none;padding:6px 4px;min-height:36px;font-size:.85em}
+dialog#sessions :is(.recipients,.review-pages) [aria-pressed=true]{background:var(--paper);box-shadow:0 1px 3px #0002;border-radius:9px}
+dialog#sessions .compose{padding:9px;max-height:56%}
+dialog#sessions .compose textarea{min-height:2.6em;border:0;box-shadow:none;padding:8px 5px;line-height:1.45;overflow:auto}
+dialog#sessions #send{border-radius:50%;width:44px;height:44px;font-size:22px;background:var(--ink);color:var(--paper);padding:0}
+dialog#sessions.reviewing>:not(#RunReview){display:none!important}
+dialog#sessions #RunReview{height:100%;overflow:auto;padding:8px 5px 30px;--surface-app:color-mix(in srgb,var(--ink) 5%,transparent);--docs-text:var(--ink)}
+@media(max-height:520px){
+  dialog#sessions .compose{max-height:52%;padding:5px}
+  dialog#sessions:has(#compose textarea:focus) #members:not(:has(details[open])),dialog#sessions:has(#compose textarea:focus) #projectPane:not([open]){display:none}
+  dialog#sessions .compose textarea{max-height:5.4em}
+  dialog#sessions header.row{max-height:50px;flex-wrap:nowrap}
+  dialog#sessions #heading{flex:1;order:0}
+}
+dialog#sessions .recipients button:not(.send){background:none;border-radius:9px}
+dialog#sessions .recipients button[aria-pressed=true]{background:var(--paper)}
+dialog#sessions .run-row{font-size:.87em}
+dialog#sessions .run-row button{white-space:nowrap;padding:6px}
+dialog#sessions #running:not(:empty){margin-bottom:5px}
+@media(max-height:520px){
+  dialog#sessions .compose{max-height:64%}
+  dialog#sessions #running{max-height:48px;overflow:auto}
+}
+dialog#sessions #RunReview{--line:var(--rule);--dim:var(--muted);--sidebar:var(--surface-app);--warn:light-dark(#805000,#ffcf86)}
+dialog#sessions #RunReview article{white-space:normal}
+dialog#sessions #RunReview small{display:block;margin:10px 0;color:var(--muted)}
+dialog#sessions #RunReview summary{font-weight:600;color:var(--ink)}
+dialog#sessions #RunReview pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface-app)}

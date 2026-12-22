@@ -39,7 +39,23 @@ function streamFlags(data, name) {
 
 if (typeof module !== 'undefined') module.exports = { reviewRuns, streamFlags }
 else window.addEventListener('DOMContentLoaded', () => {
-  const panel = element(aside, 'section', '')
+  function element(parent, tag, text, click) {
+    const item = document.createElement(tag)
+    item.textContent = text
+    if (click) item.onclick = click
+    parent.append(item)
+    return item
+  }
+  const mobile = !!window.webkit?.messageHandlers?.sessions
+  const panel = element(mobile ? document.getElementById('sessions') : aside, 'section', '')
+  function back() {
+    panel.hidden = true
+    panel.parentElement.classList.remove('reviewing')
+    document.getElementById('reviewSource').focus()
+  }
+  function header() {
+    if (mobile) element(panel, 'button', 'Back to session', back)
+  }
   panel.id = 'RunReview'
   panel.hidden = true
   let signature
@@ -81,6 +97,7 @@ else window.addEventListener('DOMContentLoaded', () => {
     if (signature === next) return
     signature = next
     panel.replaceChildren()
+    header()
     element(panel, 'small', 'Shared session · Recent runs · Read only')
     element(panel, 'h2', goal?.record.text || 'Project goal unavailable')
     element(panel, 'p', decision ? 'Decision · Revision ' + decision.revision + ' · ' + decision.record.text : 'Decision unavailable')
@@ -111,14 +128,21 @@ else window.addEventListener('DOMContentLoaded', () => {
   }
   window.runReview = {
     open(...args) {
-      pane('RunReview')
-      $('title').textContent = 'Review'
+      if (mobile) {
+        panel.parentElement.classList.add('reviewing')
+        panel.hidden = false
+      } else {
+        pane('RunReview')
+        $('title').textContent = 'Review'
+      }
       draw(...args)
+      if (mobile) panel.firstElementChild?.focus()
     },
     update:draw,
     clear() {
       signature = undefined
       panel.replaceChildren()
+      if (!panel.hidden) header()
       if (!panel.hidden) element(panel, 'p', 'Review unavailable. Reconnect to check access.')
     }
   }

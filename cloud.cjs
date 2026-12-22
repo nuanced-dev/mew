@@ -18,7 +18,7 @@ function cloud(store, open, transport = fetch) {
     session = value
   }
   async function request(path, body, owner = null) {
-    const response = await transport(base + path, {
+    const response = await transport(path.startsWith("/api/canvas/") ? origin + path : base + path, {
       method: body ? 'POST' : 'GET', redirect: 'error',
       signal: AbortSignal.timeout(20000),
       headers: {
@@ -77,8 +77,19 @@ function cloud(store, open, transport = fetch) {
     }
     if (!owner) throw Error()
     switch (action) {
-      case 'session':
+      case 'session': {
+        if (args.body.op === 'discoverProjects') {
+          const { projects } = await request('/api/canvas/projects', { op:'list' }, owner)
+          return { projects: projects.map(({ id, name, role, source }) => ({ id, name:name || source.ref, role })) }
+        }
+        if (args.body.op === 'discoverMembers') {
+          const { roster, you } = await request('/api/canvas/sharing',
+            { op:'project-status', projectId:args.body.projectId }, owner)
+          return { members: roster.filter(m => m.id !== you).map(({ id, name, githubLogin }) =>
+            ({ id, name:githubLogin ? '@' + githubLogin : name })) }
+        }
         return request('/sessions', args.body, owner)
+      }
       case 'list': return (await request('/runs', undefined, owner)).runs
       case 'get': return request(pathFor(args.id), undefined, owner)
       case 'cancel': return request(pathFor(args.id) + '/cancel', {}, owner)

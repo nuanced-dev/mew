@@ -10,6 +10,10 @@ targets:
       - Mew
       - path: ../shared/sessions.js
         buildPhase: resources
+      - path: ../shared/run-review.js
+        buildPhase: resources
+      - path: ../shared/run-review.css
+        buildPhase: resources
       - path: ../shared/sessions.css
         buildPhase: resources
     settings:
