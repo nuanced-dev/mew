@@ -74,6 +74,7 @@
           <option value="message">People</option>
           <option value="invoke">Ask agent</option>
           <option value="steer">Steer agent</option>
+          <option value="" hidden></option>
         </select>
         <select aria-label="Agent checkpoint" id="objective"></select>
         <button class="push send" id="send">Send</button>
@@ -96,6 +97,9 @@
   type Pending = {body: SessionBody, blocked?: boolean, done?: (result: {sessionId: string}) => void}
   const input = dialog.querySelector('textarea')!
   const mode = el('mode')
+  // Without a matching empty option, changing availability can silently select
+  // People on a restored, unaddressed draft. Only show real destinations.
+  const choices = Array.from(mode.options).filter(option => option.value)
   let paint: (state: SessionDisplay) => void, memberId: string | null, currentPeople = new Set<string>()
   el('reviewSource').onclick = () => {
     if (online && room) window.runReview.open(scope(), project, reviewStates, events)
@@ -117,7 +121,7 @@
     targets.className = 'recipients'
     targets.setAttribute('role','group')
     targets.setAttribute('aria-label','Send to')
-    for (const choice of mode.options) button(targets, choice.text, () => chooseRecipient(choice.value))
+    for (const choice of choices) button(targets, choice.text, () => chooseRecipient(choice.value))
     paint = state => {
       state.choices.forEach((choice,i) => {
         const target = targets.children[i] as HTMLButtonElement
@@ -450,7 +454,7 @@
     paint?.({
       session: room && cacheKey(), text:input.value, locked, focus, canSend:!el('send').disabled,
       mode:blocked ? '' : mode.value, placeholder:input.placeholder,
-      choices:Array.from(mode.options, o => ({ label:o.text, value:o.value, disabled:o.disabled }))
+      choices:choices.map(o => ({ label:o.text, value:o.value, disabled:o.disabled }))
     })
   }
   function reset() {

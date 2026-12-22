@@ -424,6 +424,15 @@ async function run() {
   await a.locator('#recipientWarning').getByText(/Choose a recipient/).waitFor()
   assert.equal(await privateDraft.inputValue(),'For the second checkpoint only')
   assert.equal(await a.inputValue('#mode'),'')
+  assert.equal(await a.locator('#docsComposer [aria-pressed]').count(),3)
+  assert.equal(await a.locator('#docsComposer [aria-pressed=true]').count(),0)
+  const unaddressed = 'Edited after restoring the private draft'
+  await privateDraft.fill(unaddressed)
+  await privateDraft.press('Enter')
+  assert.equal(await privateDraft.inputValue(),unaddressed)
+  assert.equal(await a.inputValue('#mode'),'')
+  assert(await a.locator('#send').isDisabled())
+  assert(!JSON.stringify(requests).includes(unaddressed))
   await a.getByRole('button',{name:'Ask agent'}).click()
   await a.selectOption('#objective', objectives[0].checkpointId)
   agentAvailable = false
@@ -431,8 +440,8 @@ async function run() {
   assert.equal(await a.inputValue('#mode'),'')
   assert(await a.getByRole('button',{name:'Ask agent'}).isDisabled())
   await privateDraft.press('Enter')
-  assert.equal(await privateDraft.inputValue(),'For the second checkpoint only')
-  assert(!JSON.stringify(requests).includes('For the second checkpoint only'))
+  assert.equal(await privateDraft.inputValue(),unaddressed)
+  assert(!JSON.stringify(requests).includes(unaddressed))
   await capture(a,'credentials-changed')
   agentAvailable = true
   await a.waitForFunction(() => !document.querySelector<HTMLSelectElement>('#mode')!.options[1].disabled)
