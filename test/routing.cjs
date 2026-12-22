@@ -11,7 +11,7 @@ async function check() {
   let app = disposable()
   try {
     let session = { token: 'fixture', history: [] }
-    let offline = false
+    let offline = false, cancelFails = false
     const posts = [], errors = []
     const repository = 'https://github.com/example/Orchard'
     let api = cloud({ read: () => session, write: value => { session = value } }, () => {}, async (url, options) => {
@@ -28,6 +28,7 @@ async function check() {
     page.setDefaultTimeout(4500)
     await page.exposeFunction('mew', async (action, args) => {
       try {
+        if (action === 'homeCancel' && cancelFails) throw Error()
         if (action === 'logout') { app.close(); app = disposable() }
         if (action.endsWith('Markdown')) return { value: await app.edit(action, args) }
         return { value: await (action.startsWith('home') ? app.invoke(action, args) : api(action, args)) }
@@ -107,7 +108,14 @@ async function check() {
     await page.locator('#retry').waitFor({ state: 'hidden' })
     assert.deepEqual(posts[1], posts[2])
     assert.equal(await prompt.inputValue(), 'local next turn')
-    await page.getByText('Cancel local task').last().click()
+    const cancel = page.getByText('Cancel local task').last()
+    cancelFails = true
+    await cancel.press('Enter')
+    await page.locator('#notice', { hasText: 'homeCancel' }).waitFor()
+    assert.equal(await cancel.getAttribute('aria-busy'), 'false')
+    assert.equal(await cancel.evaluate(el => el === document.activeElement), true)
+    cancelFails = false
+    await page.keyboard.press('Enter')
     await page.getByText('Orchard · Local · interrupted').waitFor()
     await page.click('#project')
     await page.getByText('Execution · Local').click()
@@ -121,6 +129,12 @@ async function check() {
     assert.equal(posts.at(-1).prompt, 'Override')
     await page.click('[data-pane=Writing]')
     await page.click('#openFile')
+    await prompt.fill('Keep this message')
+    await page.locator('#draft').selectText()
+    await page.click('#suggest')
+    await page.locator('#notice', { hasText: 'clear your draft' }).waitFor()
+    assert.equal(await prompt.inputValue(), 'Keep this message')
+    await prompt.fill('')
     await page.locator('#draft').selectText()
     await page.click('#discuss')
     await page.locator('#project', { hasText: 'Home' }).waitFor()

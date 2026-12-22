@@ -203,6 +203,7 @@ function focusPassage(saved) {
 function discuss(revise) {
   if (!file) throw Error('Open a Markdown file first.')
   const selected = selection()
+  if ($('prompt').value) throw Error('Send or clear your draft before discussing a passage.')
   clearReview()
   aside.classList.remove('expanded')
   $('prompt').value = revise ? 'Suggest a revision for this passage in ' + file.name +
