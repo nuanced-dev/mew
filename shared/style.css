@@ -98,8 +98,11 @@ aside:has(#Writing:not([hidden])) {background:var(--surface-app)}
 #homeView :is(button,input,textarea,select,summary,a),#workspace #paneHeader button{-webkit-app-region:no-drag}
 #homeView[data-home] .chat-log-column:empty{background:center/48px auto no-repeat url(mark.png)}
 #homeView .chat-log {padding-block:20px 24px}
+#homeView :where(.chat:has(button[aria-label="Scroll to bottom"])) .chat-log {
+  --fade-bottom:24px;
+  mask-image:linear-gradient(#000 calc(100% - var(--fade-bottom)),transparent)
+}
 #homeView .chat-log[data-reading]{--fade-top:6px;mask-image:linear-gradient(transparent var(--fade-top),#000 calc(var(--fade-top) + 26px),#000 calc(100% - var(--fade-bottom,0px)),transparent)}
-#homeView .chat:has(button[aria-label="Scroll to bottom"]) .chat-log{--fade-bottom:24px}
 #homeView .chat-message-assistant .assistant-document-body{min-width:0}
 #homeView .composer-destination{display:flex;align-items:center;gap:8px;min-width:0}
 #homeView .composer-destination>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -368,7 +371,7 @@ body[data-size=Compact] #fileEditor .cm-content{font-size:13px}
 #homeView button[aria-label="Scroll to bottom"]{top:50%;bottom:auto;transform:translate(-50%,-50%)}
 @media (forced-colors:active),(prefers-contrast:more){
   #homeView .relative:has(>button[aria-label="Scroll to bottom"]){flex-basis:48px}
-  #homeView .chat-log[data-reading]{mask-image:none}
+  #homeView .chat-log,#homeView .chat-log[data-reading]{mask-image:none}
   #homeView .chat-log{scroll-padding-bottom:32px;padding-bottom:32px}
   #homeView .composer-shell[role=group]:focus-visible{outline-color:Highlight}
 }
