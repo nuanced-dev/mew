@@ -237,8 +237,8 @@ test('inline approvals stay with the active turn and completed items retain star
   reply({ method:'item/completed', params:{ item:{ ...item, status:'declined' } } })
   reply({ method:'turn/completed', params:{ turn:{ id:'b', status:'completed' } } })
   const state = await agent.invoke('localState')
-  assert.deepEqual(state.timeline.map((e:import('../home-types').ThreadEvent) => [e.id,e.state]),
-    [['one','failed'],['two','completed']])
+  assert.deepEqual(state.messages.map((e:import('../thread-types').ChatMessage) => e.kind === 'activity' ? [e.activityItemId,e.activityState] : [e.agentMessageItemId,e.content]),
+    [['one','failed'],['two','Stopped']])
 })
 
 test('local inputs resolve skills against the destination and send attachment content without file access', async t => {
@@ -264,4 +264,59 @@ test('local inputs resolve skills against the destination and send attachment co
   await assert.rejects(agent.invoke('localSteer',{prompt:'Read',skills:[{...skill,path:'/other'}]}))
   await assert.rejects(agent.invoke('localSteer',{prompt:'Read',images:[{dataUrl:'file:///other'}]}))
   assert.equal(turns.length,1)
+})
+
+test('Desktop stream persists ordered steps across Home restart and never restores queued authority', async t => {
+  const root = fixture(t)
+  const folder = path.join(root,'Orchard')
+  fs.mkdirSync(folder)
+  const {home} = require('../home.cjs')
+  const proc = Object.assign(new EventEmitter(), {stdin:new PassThrough(),stdout:new PassThrough(),kill(){}})
+  const reply = (data:unknown) => proc.stdout.write(JSON.stringify(data)+'\n')
+  const results:unknown[] = []
+  proc.stdin.on('data', data => {
+    const {method,id,result} = JSON.parse(data)
+    if (result) results.push(result)
+    if (method && id) reply({id,result:{thread:{id:'thread'},turn:{id:'turn'}}})
+  })
+  const file = path.join(root,'state.json')
+  const save = (data:unknown) => fs.writeFileSync(file,JSON.stringify(data))
+  save({projects:[{id:'p',name:'Orchard',path:folder}],selected:'p',runs:[],sessions:{}})
+  const open = ():ReturnType<import('../home.cts').HomeFactory> => home(root,{},JSON.parse(fs.readFileSync(file,'utf8')),save,
+    (_:string, __:unknown, ___:undefined, context:unknown) => local(root,{},()=>proc,context),Date.now,true)
+  const app = open()
+  t.after(app.stop)
+  const {runs:[{id}]} = await app.invoke('homeStart',{id:'p',current:'p',prompt:'Inspect and edit'},true)
+  const event = (method:string, params:object, rpc?:number) =>
+    reply({method,id:rpc,params:{threadId:'thread',turnId:'turn',...params}})
+  event('item/agentMessage/delta',{itemId:'intro',delta:'Checking'})
+  event('item/completed',{item:{id:'intro',type:'agentMessage',phase:'commentary',text:'Checking files'}})
+  const command = {type:'commandExecution',id:'cmd',command:'ls'}
+  event('item/started',{item:command})
+  event('item/commandExecution/requestApproval',command,44)
+  event('item/tool/requestUserInput',{questions:[{id:'fruit',question:'Which fruit?'}]},45)
+  const first = (await app.invoke('homeState')).decisions[id]
+  await app.invoke('homeSelect',{id:'home'})
+  await assert.rejects(app.invoke('homeDecision',{id,token:first.token,decision:'accept'},true))
+  assert.equal(results.length,0)
+  await app.invoke('homeSelect',{id:'p'})
+  const second = await app.invoke('homeDecision',{id,token:first.token,decision:'accept'},true)
+  assert.deepEqual(results,[{decision:'accept'}])
+  event('item/completed',{item:{...command,aggregatedOutput:'Orchard.txt'}})
+  await app.invoke('homeAnswer',{id,token:second.questions[id]!.token,responses:['Pear']},true)
+  event('item/started',{item:{type:'fileChange',id:'edit',changes:[{path:'Orchard.txt'}]}})
+  event('item/fileChange/requestApproval',{itemId:'edit'},46)
+  const edit = (await app.invoke('homeState')).decisions[id]
+  assert(edit.token && edit.token !== first.token)
+  assert(!fs.readFileSync(file,'utf8').includes(edit.token))
+  app.stop()
+  const reopened = open()
+  t.after(reopened.stop)
+  const restored = await reopened.invoke('homeState')
+  assert.deepEqual(restored.decisions,{})
+  assert.equal(restored.runs[0].status,'Interrupted on exit')
+  assert.deepEqual(restored.runs[0].messages?.map(m => m.kind === 'activity'
+    ? [m.activityItemId,m.activityState,m.activityToolOutput] : m.content),
+    ['Checking files',['cmd','completed','Orchard.txt'],'Input decisions:\n- Which fruit?: Pear',['edit','canceled',undefined]])
+  await assert.rejects(reopened.invoke('homeDecision',{id,token:edit.token,decision:'accept'},true))
 })

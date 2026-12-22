@@ -9,6 +9,8 @@ type Fields = Record<string, unknown>
 // Only deliberately authored guidance may cross the tool boundary.
 class ToolError extends Error {}
 interface Context {
+  requestId?:string
+  workspaceId?:string
   folder?: string
   threadGroup?: string
   unattended?: boolean
@@ -114,72 +116,8 @@ function catalogModels(value: unknown) {
     defaultEffort: item.defaultReasoningEffort == null ? undefined : textField(item.defaultReasoningEffort)
   }))
 }
-// Desktop's command display and tool text extraction. Keep raw structured payloads out of history.
-const TOOL_OUTPUT_MAX_LENGTH = 8000
-function cleanCommandPreview(command: string | undefined): string | undefined {
-  if (!command) {
-    return undefined;
-  }
-
-  const unwrapped = unwrapShellWrappedCommand(command).trim();
-  return unwrapped.length > 0 ? unwrapped : command;
-}
-
-function unwrapShellWrappedCommand(command: string): string {
-  const shellMatch = command.match(/^\S*(?:bash|zsh)\s+.*?-\w*c\w*\s+(['"])(.*)\1$/s);
-  return shellMatch ? shellMatch[2] : command;
-}
-
-function extractToolCallOutput(item: Record<string, unknown>): string | undefined {
-  const text =
-    readToolOutputText(item.aggregated_output) ??
-    readToolOutputText(item.aggregatedOutput) ??
-    readToolOutputText(item.output) ??
-    readToolOutputText(item.result) ??
-    readToolOutputText(item.error);
-  const trimmed = text?.trim();
-  if (!trimmed) {
-    return undefined;
-  }
-  if (trimmed.length <= TOOL_OUTPUT_MAX_LENGTH) {
-    return trimmed;
-  }
-  return `${trimmed.slice(0, TOOL_OUTPUT_MAX_LENGTH)}\n… (output truncated)`;
-}
-
-function readToolOutputText(value: unknown): string | undefined {
-  if (typeof value === "string") {
-    return value.trim().length > 0 ? value : undefined;
-  }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return
-  const record = object(value)
-  if (Array.isArray(record.content)) return record.content.flatMap(block =>
-    block && typeof block === 'object' && 'text' in block && typeof block.text === 'string' ? [block.text] : []).join('\n')
-  for (const key of ['output', 'text', 'value', 'message']) {
-    if (typeof record[key] === 'string') return record[key]
-  }
-}
-
-type ThreadEvent = import('./home-types').ThreadEvent
-function describeItem(item: Fields, complete: boolean, cwd: string): Partial<ThreadEvent> | undefined {
-  const output = complete ? extractToolCallOutput(item) : undefined
-  switch (item.type) {
-    case 'agentMessage': return { content: typeof item.text === 'string' ? item.text : '' }
-    case 'commandExecution':
-      return { phase: 'running_command', content: 'Running command', output,
-        command: cleanCommandPreview(textField(item.command)), cwd: typeof item.cwd === 'string' ? item.cwd : cwd }
-    case 'fileChange':
-      return { phase: 'editing_files', content: 'Editing files',
-        paths: Array.isArray(item.changes) ? item.changes.map(c => textField(object(c).path)) : [] }
-    case 'mcpToolCall':
-    case 'dynamicToolCall':
-      return { phase: 'tool_call', content: 'Calling tool', tool: textField(item.tool), output }
-    case 'webSearch': return { phase: 'web_search', content: 'Searching web' }
-    case 'reasoning': return { phase: 'thinking', content: 'Thinking' }
-    case 'plan': return { phase: 'planning', content: 'Updating plan', output: typeof item.text === 'string' ? item.text : undefined }
-  }
-}
-
+const {threadEngine}:import('./thread-engine.cts').Engine = require('./thread-engine.cjs')
+const {handleNotification}:import('./thread-events.cts').Events = require('./thread-events.cjs')
 function local(root: string, dialog: Pick<Electron.Dialog, 'showMessageBox' | 'showOpenDialog'>, launch = spawn, context: Context = {}) {
   const home = path.join(root, 'codex')
   const scratch = path.join(root, 'Home')
@@ -193,19 +131,14 @@ function local(root: string, dialog: Pick<Electron.Dialog, 'showMessageBox' | 's
   let turn: {threadId: string, turnId: string} | undefined
   let usage: {observed: number, limits: Fields[], allowed: unknown} | undefined
   let models: ReturnType<typeof catalogModels> | undefined, accountLabel: string | undefined
-  let output = '', status = 'Idle', progress = '', active = false
+  let status = 'Idle', progress = '', active = false
   let sequence = 0
   const requests = new Map<Id, {resolve(value: unknown): void, reject(error: Error): void}>()
   const threads = new Map<string, string>()
-  let question: {id: Id, token: string, questions: Question[]} | undefined, approvals = 0
-  let pending: (import('./home-types').Decision & {id: Id}) | undefined
-  let timeline: ThreadEvent[] = []
-  function record(id: string, patch: Partial<ThreadEvent>) {
-    const index = timeline.findIndex(event => event.id === id)
-    const event: ThreadEvent = { role: 'assistant', content: '', id, at: Date.now(), ...(index < 0 ? {} : timeline[index]), ...patch }
-    if (index < 0) timeline = [...timeline.slice(-199), event]
-    else timeline = timeline.with(index, event)
-  }
+  let approvals = 0
+  const createStream = () => threadEngine({workspaceId:context.workspaceId ?? folder,
+    specId:context.threadGroup ?? context.workspaceId ?? folder},context.requestId ?? crypto.randomUUID(),send)
+  let stream = createStream()
   const changes = new Map<string, string>()
 
   function stop() {
@@ -216,10 +149,10 @@ function local(root: string, dialog: Pick<Electron.Dialog, 'showMessageBox' | 's
     for (const request of requests.values()) request.reject(Error())
     requests.clear()
     threads.clear()
-    pending = question = undefined
+    stream.finish("canceled")
     changes.clear()
     folder = context.folder || scratch
-    output = progress = ''
+    progress = ''
     status = 'Idle'
     active = false
   }
@@ -269,9 +202,9 @@ function local(root: string, dialog: Pick<Electron.Dialog, 'showMessageBox' | 's
         if (child === proc) send({ id, result: { success, contentItems: [{ type: 'inputText', text }] } })
         return
       }
-      if (method === 'item/tool/requestUserInput' && active && !question && !pending && !context.unattended &&
+      if (method === 'item/tool/requestUserInput' && active && !context.unattended &&
           questions(p.questions)) {
-        question = { id, token: crypto.randomUUID(), questions: p.questions }
+        stream.enqueue({rpcId:id,kind:'user_input',request:{id:crypto.randomUUID(),questions:p.questions}})
         return
       }
       const command = method === 'item/commandExecution/requestApproval'
@@ -287,10 +220,11 @@ function local(root: string, dialog: Pick<Electron.Dialog, 'showMessageBox' | 's
         if (context.inline) {
           const edit = typeof p.itemId === 'string' && changes.get(p.itemId)
           if (turn && p.turnId === turn.turnId && p.threadId === turn.threadId &&
-              (!command || !p.kind || p.kind === 'command') && !pending && !question && !p.additionalPermissions && !p.networkApprovalContext &&
+              (!command || !p.kind || p.kind === 'command') && !p.additionalPermissions && !p.networkApprovalContext &&
               (command ? !!context.folder : !!edit && !!context.folder) &&
               (!Array.isArray(p.availableDecisions) || p.availableDecisions.includes('accept'))) {
-            pending = { id, token: crypto.randomUUID(), command, detail: folder + '\n' + detail }
+            const token = crypto.randomUUID()
+            stream.enqueue({rpcId:id,kind:'approval',request:{id:token,token,command,detail:folder + '\n' + detail}})
             return
           }
           send({ id, result: { decision } })
@@ -308,29 +242,13 @@ function local(root: string, dialog: Pick<Electron.Dialog, 'showMessageBox' | 's
       return
     }
     if (!active) return
-    if (method === 'item/started' || method === 'item/completed') {
-      const item = object(p.item)
-      const done = method === 'item/completed'
-      const patch = describeItem(item, done, folder)
-      if (patch && typeof item.id === 'string') {
-        const failed = item.status === 'failed' || item.status === 'declined' || item.success === false ||
-          (typeof item.exitCode === 'number' && item.exitCode !== 0)
-        record(item.id, { ...patch, state: done ? failed ? 'failed' : 'completed' : 'running',
-          ended: done ? Date.now() : undefined })
-        if (item.type === 'agentMessage') output = patch.content || ''
-      }
-    }
     if (method === 'item/started' && object(p.item).type === 'fileChange')
       changes.set(textField(object(p.item).id), JSON.stringify(object(p.item).changes, null, 2))
     if (method === 'item/started' && object(p.item).type === 'commandExecution') progress = textField(object(p.item).command)
-    if (method === 'item/agentMessage/delta') {
-      output += textField(p.delta)
-      if (typeof p.itemId === 'string') record(p.itemId, { content: output, state: 'running' })
-    }
-    if (method === 'item/completed' && object(p.item).type === 'agentMessage') output = textField(object(p.item).text)
-    if (method === 'turn/completed') {
-      pending = question = undefined
-      status = textField(object(p.turn).status)
+    if (method.startsWith('item/')) return handleNotification(stream,method,p,folder)
+    if (method === 'turn/completed' || method === 'turn/failed') {
+      status = method === 'turn/failed' ? 'failed' : textField(object(p.turn).status)
+      stream.finish(status === 'completed' ? 'completed' : status === 'interrupted' ? 'canceled' : 'failed')
       active = false
       progress = ''
       changes.clear()
@@ -409,23 +327,13 @@ function local(root: string, dialog: Pick<Electron.Dialog, 'showMessageBox' | 's
   }
   async function invoke(action: string, { images, skills, files, prompt, model, effort, serviceTier, writable, approval, decision, token, responses }: LocalInput = {}) {
     if (action === 'localDecision') {
-      if (!active || !turn || !pending || pending.token !== token || !['accept','decline'].includes(decision || '')) throw Error()
-      send({ id: pending.id, result: { decision } })
-      pending = undefined
+      if (!active || !turn || !token || (decision !== 'accept' && decision !== 'decline')) throw Error()
+      await stream.approve(token,decision)
     } else if (action === 'localAnswer') {
-      if (!active || !question || token !== question.token) throw Error()
-      const answers = Object.fromEntries(question.questions.map((q, index) => {
-        const answer = responses?.[index]?.trim()
-        if (!answer) throw Error()
-        return [q.id, { answers: [answer] }]
-      }))
-      send({ id: question.id, result: { answers } })
-      record(crypto.randomUUID(), {role:'user', content:question.questions.map(q =>
-        q.question + '\n' + answers[q.id].answers[0]).join('\n\n')})
-      question = undefined
+      if (!active || !token || !responses) throw Error()
+      await stream.answer(token,responses)
     } else if (action === 'localCancel') {
-      if (pending) send({ id: pending.id, result: { decision: 'decline' } })
-      pending = question = undefined
+      stream.cancel()
       if (turn) await rpc('turn/interrupt', turn)
       else if (active) stop()
     } else if (action === 'localFolder' && !active) {
@@ -469,15 +377,15 @@ function local(root: string, dialog: Pick<Electron.Dialog, 'showMessageBox' | 's
     } else if (action === 'localSteer') {
       if (!turn || typeof prompt !== 'string') throw Error()
       const expected = turn
-      const input = await turnInput(prompt, { images, skills, files })
-      if (!active || turn !== expected || pending || question) throw Error('Turn changed')
-      await rpc('turn/steer', { threadId: turn.threadId, expectedTurnId: turn.turnId, input })
-      record(crypto.randomUUID(), { role: 'user', content: prompt })
+      await stream.steer(prompt,async () => {
+        const input = await turnInput(prompt, {images,skills,files})
+        if (!active || turn !== expected || stream.prompt) throw Error('Turn changed')
+        await rpc('turn/steer',{threadId:expected.threadId,expectedTurnId:expected.turnId,input})
+      })
     } else if (action === 'localStart') {
       if (active || typeof prompt !== 'string' || !prompt.trim() || (writable !== undefined && typeof writable !== 'boolean') || (model && !/^[\w.-]+$/.test(model))) throw Error()
       active = true
-      timeline = []
-      output = ''
+      stream = createStream()
       status = 'Running'
       const unavailable = Error('Could not confirm speed. Refresh models in Settings. Nothing sent.')
       let submitted = false, resuming = false
@@ -552,7 +460,10 @@ function local(root: string, dialog: Pick<Electron.Dialog, 'showMessageBox' | 's
           'Could not start Codex. Check login and model.'
       }
     }
-    return { project: path.basename(folder), output, progress, question, pending, timeline, status: (pending || approvals) && active ? 'Approval' : question ? 'Question' : status, active, usage, models, accountLabel, steering: !!turn }
+    const current = stream.prompt
+    const question = current?.kind === 'user_input' ? {token:current.request.id,questions:current.request.questions} : undefined
+    const pending = current?.kind === 'approval' ? current.request : undefined
+    return { project: path.basename(folder), output:stream.output, progress, question, pending, messages:stream.messages, status: (pending || approvals) && active ? 'Approval' : question ? 'Question' : status, active, usage, models, accountLabel, steering: !!turn }
   }
   return { invoke, stop, listSkills }
 }

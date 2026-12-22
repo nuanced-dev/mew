@@ -87,7 +87,7 @@ function inspect(report: Report) {
   assert.equal(sha(read(app, 'runtime-files.json')), report.runtimeSha256)
   for (const name of ['loopback.cjs', 'ui/review-project.js', 'ui/review.js', 'ui/review.css'])
     assert.equal(Object.hasOwn(files, name), localOnly, name)
-  for (const name of ['local.cjs', 'cloud.cjs', 'main.cjs', 'preferences.cjs'])
+  for (const name of ['local.cjs', 'activity.cjs', 'thread-events.cjs', 'thread-engine.cjs', 'cloud.cjs', 'main.cjs', 'preferences.cjs'])
     assert.equal(files[name], sha(compile(source(name), read(root, source(name)))), name)
   for (const name of ['sessions.js', 'sessions.css', 'run-review.js', 'run-review.css'])
     assert.equal(files['ui/' + name], sha(compile(source('shared/' + name), read(root, source('shared/' + name)))), name)

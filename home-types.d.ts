@@ -20,7 +20,7 @@ export interface Run {
   at:number
   output:string
   progress?:string
-  timeline?:ThreadEvent[]
+  messages?:import('./thread-types').ChatMessage[]
   report?:{outcome:string, summary:string}
 }
 export interface Job {
@@ -52,20 +52,6 @@ export interface Home {
 export type Spec = (name:string, description:string, properties?:Record<string,unknown>, required?:string[]) => unknown
 export type Args = Record<string,unknown>
 
-export interface ThreadEvent {
-  id:string
-  at:number
-  content:string
-  role:'assistant'|'user'
-  phase?:string
-  state?:'running'|'completed'|'failed'|'canceled'
-  command?:string
-  cwd?:string
-  output?:string
-  paths?:string[]
-  tool?:string
-  ended?:number
-}
 export interface Decision {
   token:string
   command:boolean

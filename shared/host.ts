@@ -66,7 +66,7 @@ const workspaceHost: SharedHost = (() => {
     const current = target()
     if (message.role !== 'assistant' || !equals(view?.current(), current) || destination().repository) return
     const name = message.content?.match(/`([^`/\\\r\n]+\.(?:md|markdown))`/i)?.[1]
-    if (!name || !turns(current).some(run => run.id + '-output' === message.id)) return
+    if (!name || !turns(current).some(run => run.id + '-output' === message.id || run.messages?.some(m => m.id === message.id))) return
     const known = () => file?.name === name && openedArtifact?.id === file.id &&
       openedArtifact.message === message.id && equals(openedArtifact.target, current)
     return { name, hint: known() ? 'Show open document' : 'Choose this Markdown file…', open() {
@@ -220,23 +220,10 @@ const workspaceHost: SharedHost = (() => {
           ? message + '\n\n' + r.status
           : message || (!/^(complete|completed|done|success|succeeded)$/i.test(r.status) ? r.status : '')
       const prompt = r.attachments?.length ? r.prompt + '\n' + r.attachments.join(' · ') : r.prompt
-      if (!repository && r.timeline?.length) {
-        const events = r.timeline
-        const history: Message[] = [{ ...common, role: 'user', id: r.id + '-prompt', content: prompt }]
-        const last = events.findLast(event => !event.phase && event.role === 'assistant')
-        for (const event of events) {
-          const base = { requestId: r.id, timestamp: stamp(event.at), role: event.role,
-            id: event === last ? r.id + '-output' : r.id + '-item-' + event.id, content: event.content }
-          const state = event.state === 'running' && !r.active ? 'canceled' : event.state || 'completed'
-          if (event.phase) history.push({ ...base, kind: 'activity', isStreaming: false,
-            activityLabel: event.content, activityPhase: event.phase, activityState: state,
-            activityItemId: event.id, activityCommandDisplay: event.command, activityCommandCwd: event.cwd,
-            activityToolOutput: event.output, activityFilePaths: event.paths, activityToolName: event.tool,
-            activityStartedAtMs: event.at, activityEndedAtMs: event.ended })
-          else if (event.content) history.push({ ...base, kind: 'text', isStreaming: state === 'running' })
-        }
-        if (failed || (!last && r.output)) history.push({ ...common, role: 'assistant', id: r.id + '-status',
-          content: last ? r.status : response })
+      if (!repository && r.messages?.length) {
+        const history:Message[] = [{ ...common, role:'user', id:r.id + '-prompt', content:prompt }, ...r.messages]
+        if (failed || (r.output && !r.messages.some(m => m.role === 'assistant' && m.kind === 'text')))
+          history.push({ ...common, role:'assistant', id:r.id + '-status', content:failed ? r.status : response })
         return history
       }
       return [

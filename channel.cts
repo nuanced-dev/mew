@@ -280,7 +280,7 @@ async function verifyArchive(file: string, data: Inventory) {
     'runtime.cjs',
     'preferences.cjs',
     'home.cjs',
-    'local.cjs',
+    'local.cjs', 'activity.cjs', 'thread-engine.cjs', 'thread-events.cjs',
     'cloud.cjs',
     'writing.cjs',
     'worktrees.cjs',
