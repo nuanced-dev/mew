@@ -88,7 +88,7 @@ function describeItemStatus(method:string,itemType:string,item:Fields,cwd:string
   switch (itemType.replaceAll('_','').toLowerCase()) {
     case 'commandexecution': {
       const commandDisplay = cleanCommandPreview(readString(item.command))
-      return {phase:failed?'error':'running_command',summary:failed?'Command failed':'Running command',
+      return {phase:failed?'error':'running_command',summary:item.status === 'declined'?'Command declined':failed?'Command failed':done?'Command completed':'Running command',
         commandDisplay,commandPreview:commandDisplay?.slice(0,80),commandCwd:readString(item.cwd) ?? cwd,toolOutput}
     }
     case 'filechange':
@@ -98,16 +98,16 @@ function describeItemStatus(method:string,itemType:string,item:Fields,cwd:string
     case 'applypatch': {
       const filePaths = Array.isArray(item.changes) ? item.changes.flatMap(change =>
         change && typeof change.path === 'string' ? [change.path] : []) : []
-      return {phase:failed?'error':'editing_files',summary:failed?'Edit failed':'Editing files',filePaths}
+      return {phase:failed?'error':'editing_files',summary:item.status === 'declined'?'Edit declined':failed?'Edit failed':done?'Files edited':'Editing files',filePaths}
     }
     case 'mcptoolcall':
     case 'toolcall':
     case 'dynamictoolcall':
-      return {phase:failed?'error':'tool_call',summary:failed?'Tool failed':'Calling tool',
+      return {phase:failed?'error':'tool_call',summary:failed?'Tool failed':done?'Tool completed':'Calling tool',
         toolName:readString(item.tool) ?? readString(item.tool_name),toolOutput}
-    case 'websearch': return {phase:'web_search',summary:'Searching web'}
-    case 'reasoning': return {phase:'thinking',summary:'Thinking'}
-    case 'plan': return {phase:'planning',summary:'Updating plan',toolOutput:readString(item.text)}
+    case 'websearch': return {phase:'web_search',summary:done?'Web search completed':'Searching web'}
+    case 'reasoning': return {phase:'thinking',summary:done?'Finished thinking':'Thinking'}
+    case 'plan': return {phase:'planning',summary:done?'Plan updated':'Updating plan',toolOutput:readString(item.text)}
   }
 }
 

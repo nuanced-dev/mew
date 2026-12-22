@@ -316,6 +316,7 @@ test('Desktop stream persists ordered steps across Home restart and never restor
   const restored = await reopened.invoke('homeState')
   assert.deepEqual(restored.decisions,{})
   assert.equal(restored.runs[0].status,'Interrupted on exit')
+  assert.equal(restored.runs[0].messages?.find(m => m.kind === 'activity')?.activityLabel,'Command completed')
   assert.deepEqual(restored.runs[0].messages?.map(m => m.kind === 'activity'
     ? [m.activityItemId,m.activityState,m.activityToolOutput] : m.content),
     ['Checking files',['cmd','completed','Orchard.txt'],'Input decisions:\n- Which fruit?: Pear',['edit','canceled',undefined]])
