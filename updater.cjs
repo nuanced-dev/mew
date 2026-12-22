@@ -118,7 +118,7 @@ function installUpdates({ app, Menu, MenuItem, autoUpdater, dialog }) {
   if (process.platform !== 'darwin' || process.arch !== 'arm64' || !app.isPackaged) return
   try {
     execFileSync('/usr/bin/codesign', ['--verify', '-R',
-      'identifier "dev.nuanced.mew" and anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists',
+      '=identifier "dev.nuanced.mew" and anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists',
       join(process.execPath, '../../..')], { stdio: 'ignore' })
   } catch { return } // Development and ad hoc builds cannot migrate via Squirrel.
   const application = Menu.getApplicationMenu()
