@@ -20,7 +20,7 @@ if (typeof app.setAboutPanelOptions === 'function') {
     applicationVersion: pkg.version,
     version: '',
     copyright: '© 2026 Nuanced · MIT license (artwork excluded)',
-    credits: 'Open-source Home for local Codex, Markdown docs, and optional Nuanced Cloud runs.\nnuanced.dev · github.com/nuanced-dev/mew',
+    credits: 'Mew is the harness for serious engineering work—specify what must hold, steer coding agents, and verify the evidence.\nnuanced.dev · github.com/nuanced-dev/mew',
     website: 'https://nuanced.dev'
   })
 }

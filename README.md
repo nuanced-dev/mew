@@ -1,63 +1,31 @@
 # Mew
 
-Mew is an open-source workspace for macOS, iPhone, and iPad built by [Nuanced](https://nuanced.dev). It brings local Codex conversations, Markdown editing, and optional Nuanced Cloud runs into one Home—designed for developers and writers who want a calm place to work across local repositories, documents, and cloud tasks without juggling separate tools.
+Mew is the harness for serious engineering work.
 
-## What you can do today
+Picture working on Git delta reconstruction in a real repository. You write down what must hold—decoded deltas reconstruct the exact target bytes, and one wrong byte breaks the test—then steer an agent in your checkout, inspect the diff, and check the test output before trusting the result. That is the kind of work Mew is built for: keeping the spec beside the conversation and the evidence alongside the change, so you can pick it back up tomorrow.
 
-- **Work across projects in one Home (macOS):** Chat locally with Codex in Home or a trusted Git repository, create or switch Git worktrees, steer active turns, and keep **Active work** and **Today** priorities right above the composer.
-- **Write and review Markdown beside the conversation (macOS, iPhone, and iPad):** Open local UTF-8 Markdown files, discuss passages or review inline edit suggestions on Mac (with local draft history and recovery), and draft or preview Markdown on iPhone and iPad.
-- **Schedule local read-only checks (macOS):** Set up manual, interval, or weekday automations that run in fresh Git worktrees while Mew is open.
-- **Start cloud runs on public GitHub repositories (macOS, iPhone, and iPad):** Submit prompts against public GitHub repos through Nuanced Cloud (`app.nuanced.dev`), track progress in **Recent / History**, and retry unconfirmed submissions safely.
+We’re building Mew so a teammate can join that same work, see what the agent actually ran, and take the next step without reconstructing the story from scratch.
 
-### Open source and Nuanced Cloud
+## What works today
 
-- **Mew is open source** under the [MIT License](LICENSE) (the glossy Nuanced `n` artwork is excluded).
-- **Local work uses your own tools:** After pairing with a Nuanced account (`app.nuanced.dev`), local conversations, worktrees, automations, and Markdown editing run on your Mac using your own Codex CLI and ChatGPT login.
-- **Cloud runs are optional:** Submitting repository runs to cloud workers uses the paid [Nuanced](https://nuanced.dev) Cloud service.
-- **Build from source today:** Prebuilt Mac and iOS downloads are not published yet.
+- **One Home across projects.** Work across local Git repositories and worktrees in one conversation on Mac, steer active agent runs, keep active work and daily priorities above the composer, or schedule read-only recurring checks.
+- **Specs and notes beside the code.** Open local Markdown documents next to the conversation, discuss a passage, and review proposed edits inline before saving.
+- **Cloud runs from Mac, iPhone, and iPad.** Submit prompts against public GitHub repositories through Nuanced Cloud, track progress across devices, and verify status before retrying an unconfirmed request.
+- **Shared sessions (in development).** Multiplayer rooms where teammates and agents share a conversation, inspect run receipts, and resume from a project checkpoint are in development and require a compatible Nuanced server.
 
-## Try Mew today
+## Try it
 
-### 1. Quick browser preview (no account or Codex required)
+Prebuilt downloads aren’t published yet. You can try Mew from source today:
 
-Requires Node 24 or newer (no `npm install` needed):
+- **Simulated browser walkthrough** (no account or install): run `npm run preview` with Node 24+ and open `http://127.0.0.1:4178`.
+- **Mac app:** build and run locally with [the Mac build guide](tools/shared.md#build-the-local-app).
+- **iPhone and iPad:** open [ios/Mew.xcodeproj](ios/Mew.xcodeproj) in Xcode—see [the iOS guide](ios/README.md).
 
-```sh
-npm run preview
-```
+Opening Mew pairs with a Nuanced account (`app.nuanced.dev`). Local repository work uses your own Codex CLI and ChatGPT login on your Mac; optional cloud repository runs use the paid [Nuanced](https://nuanced.dev) Cloud service.
 
-Open `http://127.0.0.1:4178` for a simulated standalone browser walkthrough. It has no access to the desktop bridge, credentials, local files, or cloud.
+## Docs & license
 
-### 2. Build and run on macOS (Apple silicon)
+- [How Mew works & developer guide](docs/development.md) — threads, worktrees, automations, Markdown recovery, storage, tests, and release manifests
+- [Mac build guide](tools/shared.md) · [iOS guide](ios/README.md) · [Design guide](DESIGN.md) · [Release notes](RELEASE_NOTES.md)
 
-The Mac app uses the shared Home and Docs components from [`@nuanced/ui`](https://github.com/nuanced-dev/ui) and runs in a separate `Mew Local` profile without signing or automatic updates. Requires Apple silicon, Node `26.12.1`, npm `11.20.0`, and macOS Command Line Tools:
-
-```sh
-unset MEW_RELEASE_VERSION MEW_VERIFICATION_VERSION NODE_PATH NODE_OPTIONS ESBUILD_BINARY_PATH
-export MEW_RENDERER=shared MEW_LOCAL_VERSION=0.1.3
-node tools/ui.cjs fetch
-npm ci --prefix out/ui-source --ignore-scripts --no-audit --no-fund
-node tools/ui.cjs build
-node tools/shared.cjs
-npm run mew
-```
-
-Choose **Sign in to Nuanced** to pair in your browser, and connect your local Codex CLI / ChatGPT in **Settings** for local repository work. See [the shared Mac build guide](tools/shared.md) for verification flags and reproducible assembly details.
-
-### 3. Build on iPhone and iPad
-
-Open [ios/Mew.xcodeproj](ios/Mew.xcodeproj) in Xcode and run the `Mew` scheme on an iOS 17 or newer simulator. See [the iOS guide](ios/README.md) for pairing, local Markdown drafts, offline simulator checks, and TestFlight archiving.
-
-## Documentation
-
-- [How Mew works & developer guide](docs/development.md) — detailed feature behavior (routing, threads, worktrees, automations, Markdown recovery, shared sessions, storage and privacy), running tests, Mac branding assets, standalone renderer builds, and the Mac update manifest contract
-- [Shared Mac build guide](tools/shared.md) — pinned `@nuanced/ui` assembly, verification checks, and release staging
-- [iPhone and iPad guide](ios/README.md) — native SwiftUI cloud client, Markdown editing, simulator tests, and archiving
-- [Design guide](DESIGN.md) — interface conventions for Mac Home, Docs, and iOS
-- [Release notes](RELEASE_NOTES.md) — changes by version
-
-## License & attribution
-
-Mew’s source code is licensed under the [MIT License](LICENSE). The glossy Nuanced `n` artwork (`assets/Mew.icns`, `assets/Mew.png`, `ui/mark.png`, and the iOS app icons) is Nuanced artwork and is excluded from the MIT code license.
-
-Mew is built with [Electron](https://www.electronjs.org/), [`@nuanced/ui`](https://github.com/nuanced-dev/ui), and [Playwright](https://playwright.dev/), each under its own license. Packaged builds include Electron’s license files and upstream component notices.
+Mew is open-source software by [Nuanced](https://nuanced.dev) under the [MIT License](LICENSE). The glossy Nuanced `n` artwork is excluded from the MIT license. Packaged builds include third-party licenses and notices.

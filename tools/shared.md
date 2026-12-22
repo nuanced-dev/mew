@@ -34,7 +34,7 @@ node tools/shared.cjs
 node test/shared-package.cjs
 ```
 
-The output is `out/local-mac/Mew.app`. A normal local launch uses the production APIs and a separate persistent Mew Local profile, including its own Codex home. Existing installed sessions are left alone. The candidate has no automatic updates. This unsigned output is for local use only. Do not replace an installed app or point the candidate at a live profile.
+The output is `out/local-mac/Mew.app`. Run `npm run mew` to open it. A normal local launch uses the production APIs and a separate persistent Mew Local profile, including its own Codex home. Existing installed sessions are left alone. The candidate has no automatic updates. This unsigned output is for local use only. Do not replace an installed app or point the candidate at a live profile.
 
 For a verification-only build, unset `MEW_LOCAL_VERSION` and use `MEW_VERIFICATION_VERSION=0.1.3` instead. That produces `out/shared-mac/Mew.app` and exits on normal launch. Both versions use the same shared renderer and services.
 

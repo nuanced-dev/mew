@@ -536,7 +536,7 @@ function groupSettings(container, open) {
         <SettingsSection title="About">
           <SettingsRow
             label="Mew"
-            description="Open-source workspace for local Codex, Markdown docs, and optional Nuanced Cloud runs. MIT license (Nuanced artwork excluded)."
+            description="Mew is the harness for serious engineering work. Open source under the MIT license (Nuanced artwork excluded); cloud runs use Nuanced Cloud."
           >
             <small>nuanced.dev</small>
           </SettingsRow>

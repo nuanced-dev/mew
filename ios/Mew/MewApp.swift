@@ -1114,7 +1114,7 @@ struct Settings: View {
           Text("About")
         } footer: {
           Text(
-            "Mew is open-source software (MIT; Nuanced artwork excluded). Cloud runs require a Nuanced account."
+            "Mew is the harness for serious engineering work. Open source under the MIT license (Nuanced artwork excluded); cloud runs use Nuanced Cloud."
           )
         }
         Section {
