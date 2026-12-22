@@ -209,6 +209,31 @@ class Handoff(unittest.TestCase):
             self.assertEqual(args[:6], ("add-generic-password","-s","Mew Safe Storage","-a","Mew","-w"))
             self.assertEqual(args[7:], ("-T", executable, path))
 
+    def test_keychain_switch_locks_before_exclusion_and_unlocks_before_default(self):
+        folder = Path("fixture").resolve()
+        locked = set()
+        selected = ["initial"]
+        def command(operation, *args):
+            if operation == "lock-keychain":
+                self.assertIn(args[-1], selected)
+                locked.add(args[-1])
+            elif operation == "unlock-keychain":
+                locked.discard(args[-1])
+            elif operation == "list-keychains" and "-s" in args:
+                selected[:] = args[3:]
+            elif operation == "default-keychain" and "-s" in args:
+                self.assertNotIn(args[-1], locked)
+            return " ".join(f'"{path}"' for path in selected).encode()
+        with patch.object(verify, "security", side_effect=command), patch.object(
+                verify, "seed_storage"), patch.object(verify, "select_profile_keychain"):
+            with verify.keychains(folder) as (use, original, other):
+                selected[:] = [original, other]
+                for active, inactive in ((original, other), (other, original), (original, other)):
+                    use(active)
+                    self.assertEqual(locked, {inactive})
+                    self.assertEqual(selected, [active])
+        self.assertEqual(selected, ["initial"])
+
     def test_profile_rejects_an_extra_keychain(self):
         home = Path("fixture/home").resolve()
         key = home.parent / "original.keychain-db"

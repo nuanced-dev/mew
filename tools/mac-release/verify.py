@@ -14,7 +14,16 @@ from package import APP, digest, read_json, tree_hash
 from policy import REVISION, VERSION, require, trusted
 from publish import FILES, GATES, SIGNED, binding
 from handoff import RESULT
-from sign import CREDENTIALS, run, security
+from sign import CREDENTIALS, run
+
+
+def security(operation, *arguments):
+    # Only fixed operation names may reach the log, never arguments or output.
+    require(operation in {"list-keychains", "default-keychain", "create-keychain", "unlock-keychain",
+                          "lock-keychain", "delete-keychain", "find-generic-password",
+                          "add-generic-password", "set-generic-password-partition-list"},
+            "Unexpected Keychain operation")
+    return run("disposable Keychain " + operation, "/usr/bin/security", operation, *arguments)
 
 
 def driver(name, *arguments):
@@ -98,12 +107,15 @@ def keychains(folder):
             security("unlock-keychain", "-p", password, path)
             seed_storage(path, folder / "Mew.app/Contents/MacOS/Mew", password)
         def use(current):
-            security("list-keychains", "-d", "user", "-s", current)
-            security("default-keychain", "-d", "user", "-s", current)
-            security("unlock-keychain", "-p", passwords[current], current)
+            # Lock the outgoing item while still selected. Make the incoming
+            # Keychain searchable and unlock it before making it the default.
+            print("Selecting disposable Keychain", flush=True)
             for path in passwords:
                 if path != current:
                     security("lock-keychain", path)
+            security("list-keychains", "-d", "user", "-s", current)
+            security("unlock-keychain", "-p", passwords[current], current)
+            security("default-keychain", "-d", "user", "-s", current)
             paths = shlex.split(security("list-keychains", "-d", "user").decode())
             require([Path(path).resolve() for path in paths] == [current.resolve()], "Keychain isolation failed")
             selected = shlex.split(security("default-keychain", "-d", "user").decode())
@@ -111,6 +123,7 @@ def keychains(folder):
             select_profile_keychain(folder / "home", current)
         yield use, *passwords
     finally:
+        print("Restoring runner Keychain selection", flush=True)
         security("list-keychains", "-d", "user", "-s", *previous)
         security("default-keychain", "-d", "user", "-s", *default)
         for path in passwords:
@@ -139,6 +152,7 @@ def native(receipt):
         with keychains(folder) as (use, original, unavailable):
             use(original)
             driver("native", "seed", root)
+            print("Checking seeded item metadata", flush=True)
             security("find-generic-password", "-s", "Mew Safe Storage", "-a", "Mew", original)
             before = records(folder)
             use(unavailable)
