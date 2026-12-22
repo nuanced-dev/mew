@@ -88,7 +88,7 @@ function mountHome(container, adapter) {
   const host = { ...adapter.host, selection }
   const root = createRoot(container, { onUncaughtError: adapter.error })
   const positions = new Map()
-  let view, transition
+  let view, transition, transcript
   function focus() {
     if (transition) {
       transition.focus = true
@@ -113,6 +113,16 @@ function mountHome(container, adapter) {
   const viewOptions = {
     preserveComposerFocus: true,
     preserveTranscriptPosition: true,
+    onTranscriptScroll(next) {
+      const last = transcript
+      transcript = next
+      // A queued scroll can arrive after output grows but before the resize
+      // observer. Only follow a stationary viewport that was already at the end.
+      if (!last?.atEnd || next.atEnd || transition || next.conversationKey !== last.conversationKey ||
+          next.conversationKey !== view?.conversationKey || !next.clientHeight || !next.clientWidth) return
+      if (next.scrollTop === last.scrollTop && next.scrollHeight > last.scrollHeight &&
+          next.clientHeight === last.clientHeight && next.clientWidth === last.clientWidth) view.scrollToBottom()
+    },
     ref(next) {
       view = next
       if (!view || !transition || transition.from === view.conversationKey) return

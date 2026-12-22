@@ -230,9 +230,44 @@ async function checkReadingPreferences() {
   await page.waitForSelector('.cm-content:focus')
 }
 
+async function checkTranscriptGrowth() {
+  // Simulate a queued scroll arriving between a final row growing and the
+  // resize notification. The same event while reading must not pull us down.
+  const result = await page.locator('#homeView .chat-log').evaluate(async log => {
+    const column = log.firstElementChild
+    const original = column.style.minHeight
+    const paint = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+    const height = log.clientHeight * 3
+    const gap = () => log.scrollHeight - log.clientHeight - log.scrollTop
+    const grow = async pixels => {
+      column.style.minHeight = height + pixels + 'px'
+      log.dispatchEvent(new Event('scroll'))
+      await paint()
+    }
+    try {
+      column.style.minHeight = height + 'px'
+      await paint()
+      const start = gap()
+      await grow(21)
+      const followed = gap()
+      log.scrollTop -= 24
+      await paint()
+      const reading = log.scrollTop
+      await grow(42)
+      return { start, followed, moved:log.scrollTop - reading, gap:gap() }
+    } finally {
+      column.style.minHeight = original
+      await paint()
+    }
+  })
+  assert.deepEqual(result,{start:0,followed:0,moved:0,gap:45})
+  assert(await page.locator('.cm-content:focus').isVisible())
+}
+
 async function run() {
   fs.writeFileSync(disk,crlf(source))
   await open(true,'light')
+  await checkTranscriptGrowth()
   const fileKey = await page.evaluate(() => file.key)
   await checkReadingPreferences()
   assert.equal(await page.evaluate(() => file.key),fileKey)
@@ -337,7 +372,7 @@ async function run() {
     hosts:hosts.size, browsers:browsers.size, isolatedStorage:true, restored:['comment','suggestion reply'],
     storageFailureRecovered:true, explicitRetries:['pointer','keyboard'],
     staleAcceptBlocked:true, keyboardReject:true, distinctCommentTargets:true, forcedColorMarkers:true, crlfPreserved:true,
-    reducedMotion:true, readingSizes:[12,13,17],
+    transcriptGrowth:true, reducedMotion:true, readingSizes:[12,13,17],
     exactOccurrence:6, total:11, signOutCleared:true, errors }))
 }
 run().catch(error => { console.error(error); process.exitCode = 1 }).finally(async () => {
