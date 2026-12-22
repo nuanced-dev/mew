@@ -3,6 +3,8 @@ function $(id: string): HTMLElement
 function $(id: string) { return document.getElementById(id)! }
 const terminal = /^(completed|complete|succeeded|success|failed|error|cancelled|canceled|done|expired|timed_out)$/i
 let epoch = 0
+let signingOut = false
+const pendingCleanup = 'Mew couldn’t finish removing local data. Check that Mew can write to this Mac, then try again.'
 let pending: CloudRequest | undefined, draftRepository: string | undefined, writingDraft = false, active = false
 const cards = new Map<string, CloudView>()
 const repos = new Set<string>()
@@ -11,8 +13,11 @@ function call<K extends keyof Responses>(action: K, args?: object): Promise<Resp
 function call(action: string, args?: object): Promise<unknown>
 async function call(action: string, args?: object) {
   const generation = epoch
-  const { value, error, status } = await window.mew(action, args)
+  if (signingOut && action !== 'logout') throw Error('Session changed')
+  const reply = await window.mew(action, args)
+  const { value, error, status } = reply
   if (generation !== epoch) throw Error('Session changed')
+  if ('signOutPending' in reply && reply.signOutPending) throw Error(pendingCleanup)
   if (error && (action === 'pair' || action === 'poll'))
     throw Error(status === 429 ? 'Too many sign-in attempts. Wait a moment and try again.' :
       'Could not complete sign-in. Check your connection and try signing in again.')
@@ -155,12 +160,29 @@ for (const id of ['childModel', 'approval', 'automationModel']) $(id).onchange =
 click('connectNow', () => local(active ? 'localCancel' : 'localLogin'))
 click('ready', async () => enter(await call('state')))
 click('out', async () => {
-  if (switching || !confirm('Signing out removes all local drafts, reviews, history, automations and pending requests. Save your files and check outstanding work first. Sign out?')) return
-  await workspaceHost.leave?.()
+  if (signingOut) return
+  const button = $('out')
+  const status = $('signOutStatus')
+  if (switching) {
+    status.textContent = 'Wait for the current file operation to finish, then try again.'
+    return
+  }
+  if (!confirm('Signing out removes all local drafts, reviews, history, automations and pending requests. Save your files and check outstanding work first. Your ChatGPT connection is separate. Sign out?')) return
+  // This confirmation discards drafts. Do not require a failed save to succeed
+  // before the user can remove their account from this Mac.
+  signingOut = true
   epoch++
-  await call('logout')
-  dirty = false
-  location.reload()
+  clearTimeout(polling)
+  status.textContent = ''
+  button.setAttribute('aria-busy', 'true')
+  try {
+    await call('logout')
+  } catch {
+    signingOut = false
+    status.textContent = 'Couldn’t sign out. Check that Mew can write to this Mac and try again.'
+    button.removeAttribute('aria-busy')
+    status.scrollIntoView({ block: 'nearest' })
+  }
 })
 let polling: number | undefined
 click('sign', async () => {

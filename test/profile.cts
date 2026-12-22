@@ -37,7 +37,7 @@ async function migration(app:string) {
       dialog: { showOpenDialog: async () => ({ filePaths: [path.join(tmp, 'Book.md')] }) },
       safeStorage: storage, ipcMain: { handle: (_:string, handler:Handler) => { invoke = handler } },
       BrowserWindow: class {
-        webContents = { send() {}, mainFrame: frame, setWindowOpenHandler() {}, on() {},
+        webContents = { send() {}, mainFrame: frame, setWindowOpenHandler() {}, on() {}, reload() {},
           session: { setPermissionRequestHandler() {} } }
         isDestroyed() { return false }
         constructor({ webPreferences }:{webPreferences:Electron.WebPreferences}) {
@@ -106,7 +106,13 @@ async function migration(app:string) {
     assert.equal(await isolated('recoverMarkdown', match), undefined)
     fs.writeFileSync(file, original)
     const restored = await boot()
+    const id = require('node:crypto').randomUUID()
+    const otherRecord = path.join(root, 'writing-' + id + '-' + id + '.bin')
+    const interrupted = [file + '.' + id + '.tmp', path.join(root, records[0] + '.' + id + '.tmp')]
+    for (const entry of [otherRecord, ...interrupted]) fs.writeFileSync(entry, 'control', { flag:'wx' })
     await restored('logout')
+    assert.equal(fs.readFileSync(otherRecord, 'utf8'), 'control')
+    assert(!interrupted.some(entry => fs.existsSync(entry)))
     assert(!fs.existsSync(path.join(root, records[0])))
     assert.equal(await restored('searchMarkdown', { query: '' }), undefined)
     assert.equal(fs.readFileSync(path.join(tmp, 'Book.md'), 'utf8'), 'Original')

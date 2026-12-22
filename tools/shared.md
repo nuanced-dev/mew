@@ -8,7 +8,7 @@ The shared renderer is the Mac packaging default. Use a fresh checkout of the re
 
 ```sh
 unset MEW_LOCAL_VERSION MEW_VERIFICATION_VERSION NODE_PATH NODE_OPTIONS ESBUILD_BINARY_PATH
-export MEW_RENDERER=shared MEW_RELEASE_VERSION=0.1.3
+export MEW_RENDERER=shared MEW_RELEASE_VERSION=0.1.4
 node tools/ui.cjs fetch
 npm ci --prefix out/ui-source --ignore-scripts --no-audit --no-fund
 node tools/ui.cjs build
@@ -26,7 +26,7 @@ Run from the Mew checkout root. The sample version identifies a local candidate.
 
 ```sh
 unset MEW_RELEASE_VERSION MEW_VERIFICATION_VERSION NODE_PATH NODE_OPTIONS ESBUILD_BINARY_PATH
-export MEW_RENDERER=shared MEW_LOCAL_VERSION=0.1.3
+export MEW_RENDERER=shared MEW_LOCAL_VERSION=0.1.4
 node tools/ui.cjs fetch
 npm ci --prefix out/ui-source --ignore-scripts --no-audit --no-fund
 node tools/ui.cjs build
@@ -36,7 +36,7 @@ node test/shared-package.cjs
 
 The output is `out/local-mac/Mew.app`. Run `npm run mew` to open it. A normal local launch uses the production APIs and a separate persistent Mew Local profile, including its own Codex home. Existing installed sessions are left alone. The candidate has no automatic updates. This unsigned output is for local use only. Do not replace an installed app or point the candidate at a live profile.
 
-For a verification-only build, unset `MEW_LOCAL_VERSION` and use `MEW_VERIFICATION_VERSION=0.1.3` instead. That produces `out/shared-mac/Mew.app` and exits on normal launch. Both versions use the same shared renderer and services.
+For a verification-only build, unset `MEW_LOCAL_VERSION` and use `MEW_VERIFICATION_VERSION=0.1.4` instead. That produces `out/shared-mac/Mew.app` and exits on normal launch. Both versions use the same shared renderer and services.
 
 For a background comparison without any application process, use `node test/shared-package.cjs --inspect-only` in place of the final command. A report with `launchSkipped` requires a separate launch check. The hosted shared job runs the full check against the release candidate, including a rebuild under a restrictive umask.
 

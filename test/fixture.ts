@@ -34,7 +34,7 @@ window.mew = async (action, args) => {
     case 'homeState': value = { repository: state.repository, projects: [{ id: 'home', name: 'Home' }], selected: 'home', runs: [] }; break
     case 'state': break;
     case 'poll': state.connected = true; break
-    case 'logout': sessionStorage.clear(); return {}
+    case 'logout': sessionStorage.clear(); location.reload(); return {}
     case 'start':
       value = { id: 'sample-' + (state.history.length + 1) }
       state.history.push({ ...args, ...value, start: Date.now(), status: 'running' })

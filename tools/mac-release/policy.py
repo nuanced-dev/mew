@@ -9,7 +9,7 @@ REPO = "nuanced-dev/mew"
 ENVIRONMENT = "desktop-release"
 VERSION = os.environ.get("MEW_RELEASE_VERSION", "")
 REVISION = os.environ.get("MEW_REVISION", "")
-BASELINE = "0.1.2"
+BASELINE = "0.1.3"
 
 
 def require(condition, reason):

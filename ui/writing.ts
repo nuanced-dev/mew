@@ -101,7 +101,7 @@ async function flushDraft() {
   }
 }
 window.addEventListener('beforeunload', event => {
-  if ((dirty || pendingWrite || workspaceHost.unsaved?.()) && !confirm('Draft recovery is incomplete. Leave anyway?')) {
+  if (!signingOut && (dirty || pendingWrite || workspaceHost.unsaved?.()) && !confirm('Draft recovery is incomplete. Leave anyway?')) {
     event.preventDefault()
     event.returnValue = false
   }

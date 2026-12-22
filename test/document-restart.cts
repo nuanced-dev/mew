@@ -84,7 +84,9 @@ async function open(seed:boolean, colorScheme:'light'|'dark') {
       return {value:state}
     }
     if (action === 'homeState') return {value:state}
-    return host!.call(action,args)
+    const reply = await host!.call(action,args) as {reload?:boolean}
+    if (reply.reload) await page.reload()
+    return reply
   })
   await page.goto('http://localhost/index.html')
   await page.click('.mew-artifact')

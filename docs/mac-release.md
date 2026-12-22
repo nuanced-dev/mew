@@ -25,7 +25,9 @@ gh workflow run mac-release.yml -R "$repo" --ref main \
 
 The build uses [the public renderer pin](../tools/ui.lock.json) and [the shared release path](../tools/shared.md#stage-the-release). It compares the full unsigned app tree, runtime inventory, renderer, styles, executable and packaged launch with the push receipt. The verification artifact contains only `verification.json`. Check the artifact digest, SHA, run and attempt before using that record. A rerun needs both Mac jobs to pass together.
 
-The test suite runs the actual package with a hidden, signed-out profile. Before signing, the compatibility job compiles strict TypeScript, scopes standalone tests to their own process, rechecks rollback under the shared renderer and exercises the 0.1.2 updater, personal Cloud retries, destination changes, inaccessible storage, session drafts and document recovery using simulated service, native updater and storage boundaries. The WebKit checks use the shared web resources. They do not qualify an iOS distribution.
+The package test launches Mew hidden with a disposable signed-out profile. A second assembly runs the same production payload with a test driver, synthetic account and simulated secure storage. It exercises Settings, Cancel, confirmed sign-out, interrupted cleanup and relaunch through Electron. The driver stays outside the shipped app.
+
+Before signing, the compatibility job compiles strict TypeScript, scopes standalone tests to their own process and rechecks rollback under the shared renderer. It exercises the 0.1.2 and 0.1.3 updaters, personal Cloud retries, destination changes, inaccessible storage, session drafts and document recovery using simulated service, native updater and storage boundaries. The WebKit checks use the shared web resources. They do not qualify an iOS distribution.
 
 ## Signed draft
 

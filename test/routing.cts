@@ -32,7 +32,9 @@ async function check() {
         if (action === 'homeCancel' && cancelFails) throw Error()
         if (action === 'logout') { app.close(); app = disposable() }
         if (action.endsWith('Markdown')) return { value: await app.edit(action, args) }
-        return { value: await (action.startsWith('home') ? app.invoke(action, args) : api(action, args)) }
+        const value = await (action.startsWith('home') ? app.invoke(action, args) : api(action, args))
+        if (action === 'logout') await page.reload()
+        return { value }
       } catch { return { error: true } }
     })
     await page.goto(pathToFileURL(resolve(process.argv[2] || resolve(__dirname, '..'), 'ui/index.html')).href)

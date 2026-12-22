@@ -132,7 +132,7 @@ The standalone CI job uses an ad hoc signature and cannot qualify a release. Rev
 
 ```sh
 resources=$(mktemp -d)
-MEW_RENDERER=standalone node tools/standalone.cjs "$resources" "$(git rev-parse HEAD)" 0.1.3
+MEW_RENDERER=standalone node tools/standalone.cjs "$resources" "$(git rev-parse HEAD)" 0.1.4
 node tools/build.cts
 node --test out/build/test/standalone.test.cjs
 ```

@@ -1,5 +1,12 @@
 # Mew release notes
 
+## v0.1.4 - 2026-12-22
+
+- Sign out of Nuanced in Settings to return to Welcome. Cancel keeps your work. Confirming removes local drafts and history from Mew and leaves saved files and your separate ChatGPT login alone.
+- If Mew can’t access secure storage or finish removing local data, follow the message and try again. Mew checks the account before showing its status.
+- Start in the new Home, keep drafts with their conversations and review Markdown edits beside your work. Open Projects to use shared sessions on supported servers. Check who will receive your message before sending. Personal conversations still work on older servers.
+- Upgrading from 0.1.1, 0.1.2 or 0.1.3 keeps your pairing, drafts and document recovery data. Save files and finish running tasks before restarting.
+
 ## v0.1.3 - 2026-12-22
 
 - Open Shared sessions in Projects to talk with teammates on a compatible server. Messages go to people by default. Choose Ask agent to share an instruction and recent discussion with a cloud worker.

@@ -58,7 +58,7 @@ else app.whenReady().then(async () => {
   function encrypted(file: string) {
     return {
       read() {
-        if (!fs.existsSync(file)) return null
+        if (!fs.lstatSync(file, { throwIfNoEntry: false })) return null
         check()
         const value: unknown = JSON.parse(safeStorage.decryptString(fs.readFileSync(file)))
         if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Invalid encrypted record')
@@ -132,6 +132,43 @@ else app.whenReady().then(async () => {
   let supervisor: Supervisor | undefined
   let history: HomeState | undefined
   let signingOut = false
+  let clearPartition = false
+  // Record only the library ID, never a second copy of the encrypted session.
+  // Removing session.bin commits sign-out. A crash before that must leave the
+  // live library intact, and a crash after it must resume cleanup before pairing.
+  function retireSession() {
+    if (library && !/^[a-f0-9-]{36}$/.test(library)) throw Error('Invalid library')
+    const marker = file + '.signed-out-' + (library || 'none')
+    if (!fs.lstatSync(marker, { throwIfNoEntry: false }))
+      fs.writeFileSync(marker, '', { flag: 'wx', mode: 0o600, flush: true })
+    try {
+      fs.rmSync(file, { force: true })
+    } catch (error) {
+      fs.rmSync(marker, { force: true })
+      throw error
+    }
+    library = undefined
+  }
+  function clearRetiredSessions() {
+    const names = fs.readdirSync(root)
+    for (const name of names) {
+      const match = /^session\.bin\.signed-out-([a-f0-9-]{36}|none)$/.exec(name)
+      if (!match) continue
+      const marker = path.join(root, name)
+      if (fs.lstatSync(file, { throwIfNoEntry: false })) {
+        fs.rmSync(marker, { force: true })
+        continue
+      }
+      const prefix = 'writing-' + match[1] + '-'
+      for (const entry of names) {
+        const document = match[1] !== 'none' && entry.startsWith(prefix) &&
+          /^[a-f0-9-]{36}\.bin(?:\.[a-f0-9-]{36}\.tmp)?$/.test(entry.slice(prefix.length))
+        if (document || /^session\.bin\.[a-f0-9-]{36}\.tmp$/.test(entry))
+          fs.rmSync(path.join(root, entry), { force: true })
+      }
+      fs.rmSync(marker, { force: true })
+    }
+  }
   function saveHome(value: HomeState) {
     const session = store.read()
     if (!session) throw Error()
@@ -157,11 +194,8 @@ else app.whenReady().then(async () => {
       return session
     },
     write(session: Account | null) {
-      if (!session && library) {
-        for (const name of documentFiles()) fs.unlinkSync(path.join(root, name))
-        library = undefined
-      }
-      store.write(session && { ...session, home: history, library, ...preferences?.advance(store.read(), session) })
+      if (!session) return retireSession()
+      store.write({ ...session, home: history, library, ...preferences?.advance(store.read(), session) })
     }
   }
   const timer = setInterval(() => supervisor?.tick().catch(() => {}), 1500)
@@ -181,6 +215,13 @@ else app.whenReady().then(async () => {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', event => event.preventDefault())
   win.webContents.session.setPermissionRequestHandler((_wc, _permission, reply) => reply(false))
+  async function finishSignOut() {
+    clearRetiredSessions()
+    if (clearPartition) {
+      await win.webContents.session.clearStorageData()
+      clearPartition = false
+    }
+  }
   ipcMain.handle('mew', async (event, action: unknown, input: unknown) => {
     if (signingOut || event.senderFrame !== win.webContents.mainFrame || typeof action !== 'string' ||
         (input !== undefined && (!input || typeof input !== 'object' || Array.isArray(input))) ||
@@ -189,7 +230,14 @@ else app.whenReady().then(async () => {
       const args = input as Arguments | undefined
       if (isolated) return { value: await isolated(action, args) }
       if (action === 'sessionDirectory') return { value: null }
-      api ??= cloud(sessionStore, url => shell.openExternal(url))
+      if (!api) {
+        try { await finishSignOut() }
+        catch {
+          // Only report a completed sign-out if the credential is actually gone.
+          return { error: true, signOutPending: !fs.lstatSync(file, { throwIfNoEntry: false }) }
+        }
+        api ??= cloud(sessionStore, url => shell.openExternal(url))
+      }
       if (runtime && preferences && ['preferences', 'preference', 'composerDrafts', 'saveComposerDraft', 'saveComposerDrafts', 'sessionCache', 'saveSessionCache'].includes(action)
           && (await api('state')).connected)
         return { value: preferences.composer(store, action, args) }
@@ -205,16 +253,21 @@ else app.whenReady().then(async () => {
         }
       }
       if (action === 'logout') {
-        // Revoke file handles before yielding to asynchronous browser cleanup.
-        // No chooser, draft or retry may race sign-out and recreate the library.
+        // A failed removal leaves the account, editor and drafts available for a retry.
         signingOut = true
         try {
+          const state = await api('logout')
+          api = undefined
+          clearPartition = shared
           supervisor?.stop()
           supervisor = history = undefined
           agent.stop()
           await edit('clear')
-          if (runtime) await win.webContents.session.clearStorageData()
-          return { value: await api('logout') }
+          // The fresh document retries unfinished cleanup before pairing. A
+          // renderer reload is blocked by the navigation guard above.
+          try { await finishSignOut() } catch { /* Retry before the next state read. */ }
+          win.webContents.reload()
+          return { value: state }
         } finally { signingOut = false }
       }
       if (action.startsWith('home') && (await api('state')).connected) {

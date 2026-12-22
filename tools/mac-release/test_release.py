@@ -15,7 +15,7 @@ class Admission(unittest.TestCase):
         self.env = dict(MEW_REVISION=sha, GITHUB_SHA=sha, GITHUB_REPOSITORY=policy.REPO,
                         GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/main",
                         GITHUB_WORKFLOW_REF=policy.REPO + "/.github/workflows/mac-release.yml@refs/heads/main",
-                        MEW_RENDERER="shared", MEW_RELEASE_VERSION="0.1.3", MEW_OPERATION="verify",
+                        MEW_RENDERER="shared", MEW_RELEASE_VERSION="0.1.4", MEW_OPERATION="verify",
                         MEW_SOURCE_RUN="19", MEW_SOURCE_ATTEMPT="2", GITHUB_REF_PROTECTED="true",
                         GITHUB_WORKFLOW_SHA=sha, GITHUB_RUN_ATTEMPT="1", RUNNER_ENVIRONMENT="github-hosted")
         self.branch = {"commit": {"sha": sha}, "protected": True}
@@ -56,10 +56,12 @@ class Admission(unittest.TestCase):
         self.rejects()
 
     def test_duplicate_release_or_version(self):
+        with self.assertRaisesRegex(SystemExit, "must upgrade"):
+            policy.manifests("0.1.3")
         self.releases.append(dict(draft=True, tag_name="v0.1.2"))
         self.rejects()
         self.releases.clear()
-        self.tags.append(dict(name="v0.1.3"))
+        self.tags.append(dict(name="v0.1.4"))
         self.rejects()
         self.tags[0]["name"] = "0.1.10"
         self.rejects()
@@ -113,7 +115,7 @@ class Admission(unittest.TestCase):
         self.signing()
         self.env.update(GITHUB_JOB="publish", MEW_OPERATION="publish", MEW_CANDIDATE_RUN="27")
         self.rejects()
-        draft = dict(draft=True, tag_name="v0.1.3", target_commitish=self.env["MEW_REVISION"])
+        draft = dict(draft=True, tag_name="v0.1.4", target_commitish=self.env["MEW_REVISION"])
         self.releases.append(draft)
         self.assertEqual(policy.admit(self.env, self.api.__getitem__), draft)
         self.rejects(MEW_CANDIDATE_RUN="")
@@ -163,7 +165,7 @@ class Admission(unittest.TestCase):
         self.env["MEW_CANDIDATE_RUN"] = "27"
         names = {p.name:"1"*64 for p in publish.FILES}
         data = dict(id=5, assets=[dict(name=k, size=200, state="uploaded", digest="sha256:"+v) for k,v in names.items()])
-        receipt = dict(revision=self.env["MEW_REVISION"], version="0.1.3", sourceRun=19, sourceAttempt=2, run=27,
+        receipt = dict(revision=self.env["MEW_REVISION"], version="0.1.4", sourceRun=19, sourceAttempt=2, run=27,
                        attempt=1, draft=5, developerID=True, notarized=True, stapled=True, gatekeeper=True,
                        updaterVerified=True, assets=names)
         publish.match_receipt(receipt, data, self.env)
@@ -181,17 +183,17 @@ class Integrity(unittest.TestCase):
     def test_incomplete_or_local_receipt(self):
         lock = {"revision": "6" * 40, "version": "0.1.2"}
         report = dict.fromkeys(package.DIGESTS, "1" * 64)
-        report.update(revision="7"*40, name="mew", productName="Mew", version="0.1.3", renderer="shared",
+        report.update(revision="7"*40, name="mew", productName="Mew", version="0.1.4", renderer="shared",
                       main="boot.cjs", componentRevision=lock["revision"], componentVersion=lock["version"],
                       identifier="dev.nuanced.mew", rendererGeneration=1, localOnly=False, verificationOnly=False,
-                      archiveVerified=True, orphanRejected=True, localFlagRejected=True, changedScriptRejected=True,
+                      archiveVerified=True, orphanRejected=True, signOutVerified=True, localFlagRejected=True, changedScriptRejected=True,
                       missingStylesRejected=True, restored=True, startup=dict.fromkeys(package.STARTUP, True))
-        package.check_report(report, "7"*40, "0.1.3", lock)
+        package.check_report(report, "7"*40, "0.1.4", lock)
         for changed in [dict(renderer="standalone"), dict(runtimeSha256=""), dict(verificationOnly=True),
-                        dict(localOnly=True), dict(restored=False), dict(revision="8"*40),
+                        dict(localOnly=True), dict(signOutVerified=False), dict(restored=False), dict(revision="8"*40),
                         dict(startup=dict(report["startup"], freshDocumentNonce=False))]:
             with self.assertRaises(SystemExit):
-                package.check_report(dict(report, **changed), "7"*40, "0.1.3", lock)
+                package.check_report(dict(report, **changed), "7"*40, "0.1.4", lock)
 
     def test_transfer_rejects_substitution(self):
         with tempfile.TemporaryDirectory() as tmp:

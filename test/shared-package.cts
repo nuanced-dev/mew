@@ -75,7 +75,7 @@ function inspect(report: Report) {
   if (!localOnly && !verificationOnly) {
     assert.equal(pkg.version, require('../package.json').version)
     assert.equal(pkg.version, require('../package-lock.json').packages[''].version)
-    assert(require('../release.cts').newer(pkg.version, '0.1.2'))
+    assert(require('../release.cts').newer(pkg.version, '0.1.3'))
     assert.equal(pkg.rendererGeneration, 1)
   }
   assert.equal(pkg.componentRevision, pin.revision)
@@ -137,6 +137,7 @@ function launch(app: string, temp: string, failure?: RegExp, extra: string[] = [
     '--noerrdialogs',
     '--disable-gpu',
     '--disable-background-networking',
+    '--use-mock-keychain',
     '--user-data-dir=' + path.join(home, 'initial')
   ]
   const run = spawnSync(path.join(app, 'Contents/MacOS/Mew'), args, {
@@ -198,8 +199,10 @@ function exercise(second: string, temp: string, actual: ReturnType<typeof conten
   fs.renameSync(path.join(temp, 'components.css'), css)
   assert.deepEqual(contents(second), actual)
   assert.deepEqual(launch(second, temp), startup)
+  const { signOut }: import('./signout.cts').SignOut = require('./signout.cts')
   return {
     startup,
+    signOutVerified: !localOnly && !verificationOnly && signOut(temp),
     localFlagRejected: !localOnly,
     changedScriptRejected: true,
     missingStylesRejected: true,

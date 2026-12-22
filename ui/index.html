@@ -15,14 +15,14 @@
     <img class="mark" src="mark.png" alt="">
     <h1>Welcome to Mew</h1>
     <p>Start a conversation in Home. Add a project when you want to work with its files.</p>
-    <div class="line">Nuanced account <span id="account">Signed out</span></div>
+    <div class="line">Nuanced account <span id="account">Checking…</span></div>
     <div class="line">ChatGPT <span>Optional for local work</span></div>
     <div id="connectStep" hidden>
       <button id="connectNow">Connect ChatGPT</button>
       <button id="ready" class="primary">Open Home</button>
     </div>
-    <footer><button id="sign" class="primary">Sign in to Nuanced</button>
-    <p id="hint" role="status">Continue in your browser to approve this device.</p>
+    <footer><button id="tryAgain" class="primary" hidden>Try again</button><button id="sign" class="primary" hidden>Sign in to Nuanced</button>
+    <p id="hint" role="status">Opening Mew…</p>
   </footer></section>
 </section>
 <div id="workspace" hidden>
@@ -139,7 +139,8 @@
       <label><input type="checkbox" id="write"> Allow workspace edits</label>
       <p>Codex can edit the selected folder. Requests for additional access require approval.</p>
       </details>
-      <hr><button id="out">Sign out of Nuanced</button>
+      <hr><button id="out" aria-describedby="signOutStatus">Sign out of Nuanced</button>
+      <div id="signOutStatus" role="alert" data-tone="error"></div>
     </section>
   </aside>
 </div>

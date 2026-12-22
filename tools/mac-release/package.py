@@ -66,7 +66,7 @@ def check_report(report, revision, candidate, lock):
             "Not the shared release build")
     require(all(re.fullmatch("[0-9a-f]{64}", report[field]) for field in DIGESTS), "Incomplete source hashes")
     require(all(report["startup"][field] is True for field in STARTUP) and
-            all(report[field] is True for field in ("archiveVerified", "orphanRejected", "localFlagRejected",
+            all(report[field] is True for field in ("archiveVerified", "orphanRejected", "signOutVerified", "localFlagRejected",
                                                      "changedScriptRejected", "missingStylesRejected", "restored")),
             "Packaged launch or recovery did not pass")
 
@@ -97,7 +97,7 @@ def checks():
     sessions = json.loads(Path("out/sessions.log").read_text().strip().splitlines()[-1])
     docs = json.loads(Path("out/documents.log").read_text().strip().splitlines()[-1])
     require(all(r["revision"] == REVISION for r in (adapters, sessions, docs)), "Mixed package test results")
-    require(adapters["previousVersion"] == "0.1.2" and all(adapters[k] is True for k in
+    require(adapters["previousVersions"] == ["0.1.2", "0.1.3"] and all(adapters[k] is True for k in
             ("personalCloud", "interruptedSend", "draftRecovery", "previousUpdater", "rollbackBlocked")),
             "Upgrade rehearsal failed")
     require(sessions["errors"] == [] and sessions["legacy"] and sessions["manualRetryAfterReload"] and
@@ -108,7 +108,7 @@ def checks():
     require(docs["errors"] == [] and docs["hosts"] > 1 and docs["browsers"] > 1 and docs["storageFailureRecovered"]
             and docs["restored"] == ["comment", "suggestion reply"] and docs["signOutCleared"],
             "Document recovery checks failed")
-    return dict(previousVersion="0.1.2", personalCloud=True, destinationBinding=True, sessionRetry=True,
+    return dict(previousVersions=adapters["previousVersions"], personalCloud=True, destinationBinding=True, sessionRetry=True,
                 legacyServer=True, permissionLoss=True, draftRecovery=True, documentRestart=True,
                 interruptedSend=True, previousUpdater=True, rollbackBlocked=True)
 
@@ -143,7 +143,7 @@ def verify():
                   run=int(os.environ["GITHUB_RUN_ID"]), attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]),
                   sourceTree=subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip(),
                   verifiedAgainstPush=True, startup={key: True for key in STARTUP},
-                  damagedAssetsRejected=True, recoveryVerified=True,
+                  damagedAssetsRejected=True, recoveryVerified=True, signOutVerified=report["signOutVerified"],
                   signing=False, publicationEligible=False, installationEligible=False,
                   outstanding=["Developer ID and notarization", "native signed upgrade and legacy Keychain recovery",
                                "deployed shared destination and personal Cloud compatibility"])

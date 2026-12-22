@@ -93,7 +93,12 @@ $('textSize').onchange = () => {
 }
 $('textSize').dispatchEvent(new Event('change'))
 function enter(state: Connection) {
-  if (!state.connected) return
+  if (!state.connected) {
+    $('account').textContent = 'Signed out'
+    $('hint').textContent = 'Continue in your browser to approve this device.'
+    $('sign').hidden = false
+    return
+  }
   $('welcome').hidden = true
   $('workspace').hidden = false
   for (const run of state.history) show(run)
@@ -101,7 +106,20 @@ function enter(state: Connection) {
   retry(state.pending)
   reconnect().catch(report)
 }
-window.addEventListener('DOMContentLoaded', () => call('state').then(enter).catch(report))
+async function restoreAccount() {
+  $('tryAgain').hidden = true
+  $('account').textContent = 'Checking…'
+  $('hint').dataset.tone = ''
+  $('hint').textContent = 'Opening Mew…'
+  try { enter(await call('state')) }
+  catch (error) {
+    $('account').textContent = error instanceof Error && error.message === pendingCleanup ? 'Signed out' : 'Unavailable'
+    $('tryAgain').hidden = false
+    report(error)
+  }
+}
+click('tryAgain', restoreAccount)
+window.addEventListener('DOMContentLoaded', restoreAccount)
 
 // Preserve the reader's selection across polls and append-only output.
 function updateText(node: Node, value: string) {

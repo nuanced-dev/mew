@@ -225,9 +225,14 @@ $('textSize').onchange = () => setPreference('size', $('textSize').value).catch(
 
 async function enter(existing?: Connection) {
   $('tryAgain').hidden = $('sign').hidden = true
+  $('account').textContent = 'Checking…'
+  $('hint').textContent = 'Opening Mew…'
   try {
     const state = existing ?? (await call('state'))
     if (!state.connected) {
+      // Electron clears the partition on sign-out, but tab storage can survive a reload.
+      sessionStorage.clear()
+      $('account').textContent = 'Signed out'
       $('hint').textContent = 'You’ll approve this Mac in your browser.'
       $('sign').hidden = false
       return
@@ -246,7 +251,10 @@ async function enter(existing?: Connection) {
     reconnect().catch(report)
     local('localCheck').catch(report)
   } catch (e) {
-    $('hint').textContent = 'Could not open Home. Check secure storage and try again.'
+    const signedOut = e instanceof Error && e.message === pendingCleanup
+    $('account').textContent = signedOut ? 'Signed out' : 'Unavailable'
+    $('hint').textContent = signedOut
+      ? pendingCleanup : 'Could not open Home. Check secure storage and try again.'
     $('tryAgain').hidden = false
   }
 }

@@ -591,7 +591,7 @@ function groupSettings(container: HTMLElement, open: (panel: string) => void) {
             <small>nuanced.dev</small>
           </SettingsRow>
         </SettingsSection>
-        {control('out')}
+        {control('signOut')}
       </SettingsPage>
     )
   })

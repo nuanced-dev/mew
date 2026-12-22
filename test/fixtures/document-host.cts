@@ -21,6 +21,7 @@ async function boot({ app, profile, key, seed }:Boot) {
   const entry = path.join(app, 'main.cjs')
   const load = createRequire(entry)
   const frame:{url?:string} = {}
+  let reloads = 0
   let invoke:Handler, startup:Promise<void>|undefined, choose:Promise<void>|undefined, release:()=>void, unavailable = false
   const storage = {
     isEncryptionAvailable: () => !unavailable,
@@ -60,7 +61,7 @@ async function boot({ app, profile, key, seed }:Boot) {
     },
     protocol:{ registerSchemesAsPrivileged() {} },
     BrowserWindow:class {
-      webContents = { mainFrame:frame, setWindowOpenHandler() {}, on() {}, send() {},
+      webContents = { mainFrame:frame, setWindowOpenHandler() {}, on() {}, send() {}, reload() { reloads++ },
         session:{ protocol:{ handle() {} }, webRequest:{ onBeforeRequest() {} },
           setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, clearStorageData() {} } }
       loadFile() {}
@@ -96,7 +97,9 @@ async function boot({ app, profile, key, seed }:Boot) {
     if (action === 'releaseChooser') { release(); return true }
     if (action === 'failStorage') { unavailable = !!args; return true }
     assert.match(action, /^(?:state|logout|(?:open|new|copy|save|search|recover|compare|takeDisk|draft)Markdown|(?:saveSessionCache|sessionCache|composerDrafts|saveComposerDrafts?|preferences?))$/)
-    return invoke({ senderFrame:frame }, action, args)
+    const before = reloads
+    const result = await invoke({ senderFrame:frame }, action, args)
+    return reloads === before ? result : { ...result as object, reload: true }
   }
 }
 
