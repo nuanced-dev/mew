@@ -9,6 +9,6 @@ function output(file: string) {
 }
 function source(file: string) {
   if (['ui/usage.js', 'shared/sessions.js', 'shared/run-review.js'].includes(file)) return file.replace('.js', '.ts')
-  return /^(main|preload|release|schedule|cloud|worktrees)\.cjs$/.test(file) ? file.replace('.cjs', '.cts') : file
+  return /^(main|home|automations|priorities|preferences|local|preload|release|schedule|cloud|worktrees)\.cjs$/.test(file) ? file.replace('.cjs', '.cts') : file
 }
 module.exports = { compile, output, source }

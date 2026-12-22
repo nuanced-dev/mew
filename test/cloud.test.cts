@@ -1,11 +1,12 @@
-const test = require('node:test')
-const assert = require('node:assert/strict')
-const { cloud } = require('../cloud.cjs')
+const test: typeof import('node:test') = require('node:test')
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+type Account = import('../cloud.cts').Account
+const { cloud }: {cloud: import('../cloud.cts').Cloud} = require('../cloud.cjs')
 const project = 'https://github.com/octocat/Hello-World'
 function fixture() {
-  let saved = null
-  const calls = []
-  const queue = []
+  let saved: Account | null = null
+  const calls: (RequestInit & {url: string})[] = []
+  const queue: unknown[] = []
   function load() {
     return cloud({ read: () => saved, write: value => { saved = value } },
       url => assert.equal(url, 'https://app.nuanced.dev/verify'), async (url, options) => {
@@ -26,11 +27,11 @@ test('pair only with Nuanced and never serialize credentials to the UI', async (
   queue.push({ verificationUrl: 'https://app.nuanced.dev/verify', code: 'abc', pollToken: 'test' },
     { status: 'pending' }, { status: 'ready', token: 'fixture' }, { runs: [] })
   assert.deepEqual(await api('pair'), { code: 'abc' })
-  assert.equal((await api('poll')).connected, false)
+  assert.deepEqual(await api('poll'), {connected:false, history:[], pending:undefined})
   assert.deepEqual(await api('poll'), { connected: true, history: [], pending: undefined })
   await load()('list')
-  assert.equal(calls.at(-1).headers.Authorization, 'Bearer fixture')
-  assert.equal(calls.at(-1).redirect, 'error')
+  assert.equal(new Headers(calls.at(-1)?.headers).get('Authorization'), 'Bearer fixture')
+  assert.equal(calls.at(-1)!.redirect, 'error')
   await api('logout')
   await assert.rejects(load()('list'))
 })
@@ -47,11 +48,11 @@ test('ambiguous POST survives restart with same ID, then read and cancel', async
   await assert.rejects(api('start', { ...args, prompt: 'different' }))
   queue.push({ id: 'one' }, { status: 'running' }, {})
   const run = await api('start', args)
-  assert.equal(calls.at(-2).body, calls.at(-1).body)
-  assert.ok(JSON.parse(calls.at(-1).body).requestId)
-  assert.equal((await api('get', run)).status, 'running')
+  assert.equal(calls.at(-2)!.body, calls.at(-1)!.body)
+  assert.ok(JSON.parse(String(calls.at(-1)!.body)).requestId)
+  assert.deepEqual(await api('get', run), {status:'running'})
   await api('cancel', run)
-  assert.equal(calls.at(-1).url, 'https://app.nuanced.dev/api/mew/v1/runs/one/cancel')
+  assert.equal(calls.at(-1)!.url, 'https://app.nuanced.dev/api/mew/v1/runs/one/cancel')
   await assert.rejects(api('get', { id: '..' }))
   await api('logout')
   assert.deepEqual((await load()('state')).history, [])

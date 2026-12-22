@@ -1,10 +1,22 @@
 // Preserve drafts across cloud state writes. A retry only clears its own unchanged draft.
-function advance(previous, session) {
+type Draft = [key: string, text: string, project: string | null, id: string]
+type Account = import('./cloud.cts').Account
+export type Profile = Account & {
+  composerDrafts?: Draft[]
+  preferences?: Record<string, string>
+  sendingDraft?: string
+  sessionCache?: Record<string, unknown>
+}
+interface Store {
+  read(): Profile | null
+  write(value: Profile): void
+}
+function advance(previous: Profile | null, session: Account) {
   if (!previous || previous.token !== session.token) return {}
   let { composerDrafts = [], sendingDraft, preferences } = previous
   if (session.pending && !previous.pending) {
     const matches = composerDrafts.filter(
-      ([, text, project]) => project === session.pending.project && text.trim() === session.pending.prompt
+      ([, text, project]) => project === session.pending?.project && text.trim() === session.pending?.prompt
     )
     sendingDraft = matches.length === 1 ? matches[0][3] : undefined
   }
@@ -15,7 +27,7 @@ function advance(previous, session) {
       request &&
       sendingDraft &&
       session.history.length === previous.history.length + 1 &&
-      last.project === request.project &&
+      last?.project === request.project &&
       last.prompt === request.prompt
     ) {
       composerDrafts = composerDrafts.filter(
@@ -29,11 +41,11 @@ function advance(previous, session) {
 }
 // A renderer may still have a save in flight when access is revoked.
 // Writers are process-local, bound to the current profile and never persisted.
-const writers = new WeakMap()
-function revoke(store, project, room) {
+const writers = new WeakMap<Store, Map<string, {token: string, writer: string}>>()
+function revoke(store: Store, project?: string, room?: string) {
   const session = store.read()
   if (!session) return
-  const matches = key => !project || (room ? key === project + ':' + room : key.startsWith(project + ':'))
+  const matches = (key: string) => !project || (room ? key === project + ':' + room : key.startsWith(project + ':'))
   const active = writers.get(store)
   if (active) for (const key of active.keys()) if (matches(key)) active.delete(key)
   const cache = { ...session.sessionCache }
@@ -42,7 +54,7 @@ function revoke(store, project, room) {
   if (preferences.sharedProject && matches(preferences.sharedProject)) preferences.sharedProject = ''
   store.write({ ...session, preferences, sessionCache:cache })
 }
-function composer(store, action, args) {
+function composer(store: Store, action: string, args: Record<string, unknown> = {}) {
   const session = store.read()
   if (!session) throw Error('Sign in first')
   if (action === 'sessionCache' || action === 'saveSessionCache') {
@@ -50,9 +62,9 @@ function composer(store, action, args) {
     if (typeof key !== 'string' || !/^[a-f0-9-]{36}:[a-f0-9-]{36}$/.test(key)) throw Error()
     const cache = { ...session.sessionCache }
     if (!writers.has(store)) writers.set(store, new Map())
-    const active = writers.get(store)
+    const active = writers.get(store)!
     if (action === 'sessionCache') {
-      if (args.writer) active.set(key, { token:session.token, writer:args.writer })
+      if (typeof args.writer === 'string' && args.writer) active.set(key, { token:session.token, writer:args.writer })
       return cache[key] ?? null
     }
     if (args.discard && value === null) active.delete(key)
@@ -108,7 +120,7 @@ function composer(store, action, args) {
       text.trim() === session.pending.prompt
     )
       session.sendingDraft = id
-    if (text) next.set(key, entry)
+    if (text) next.set(key, [key, text, project, id])
     else next.delete(key)
   }
   const composerDrafts = [...next.values()]
@@ -117,3 +129,4 @@ function composer(store, action, args) {
   store.write({ ...session, composerDrafts })
 }
 module.exports = { advance, composer, revoke }
+export type Preferences = { advance: typeof advance, composer: typeof composer, revoke: typeof revoke }

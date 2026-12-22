@@ -1,15 +1,16 @@
-const { validRepository } = require('./cloud.cjs')
-const path = require('node:path')
-const fs = require('node:fs/promises')
-const { local } = require('./local.cjs')
+import type { Agent, AgentState, Args, Home, Project, Run, Start } from './home-types'
+const { validRepository }: {validRepository(value: unknown): value is string} = require('./cloud.cjs')
+const path: typeof import('node:path') = require('node:path')
+const fs: typeof import('node:fs/promises') = require('node:fs/promises')
+const { local }: {local: import('./local.cts').Local} = require('./local.cjs')
 const { createTree, removeTree } = require('./worktrees.cjs')
 
 const string = { type: 'string' }
-function spec(name, description, properties = {}, required = Object.keys(properties)) {
+function spec(name: string, description: string, properties: Args = {}, required = Object.keys(properties)) {
   return { type: 'function', name, description, inputSchema: { type: 'object', properties, required, additionalProperties: false } }
 }
-const { automations, automationTools } = require('./automations.cjs')
-const { priorities, priorityTools } = require('./priorities.cjs')
+const { automations, automationTools }: import('./automations.cts').Automations = require('./automations.cjs')
+const { priorities, priorityTools }: import('./priorities.cts').Priorities = require('./priorities.cjs')
 const tools = [
   ...priorityTools(spec),
   ...automationTools(spec),
@@ -21,13 +22,13 @@ const tools = [
   spec('list_tasks', 'Read recent local task progress, status and results.')
 ]
 
-function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
-  const data = saved ?? { projects: [], runs: [], sessions: {}, selected: 'home' }
+function home(root: string, dialog: Electron.Dialog, saved: Home | undefined, write: (data: Home) => void, makeAgent = local, now = Date.now) {
+  const data: Home = saved ?? { projects: [], runs: [], sessions: {}, selected: 'home' }
   const books = data.threadBooks ??= {}
-  function book(id) {
+  function book(id: string) {
     return books[id] ??= { current: id, entries: [{ id, name: 'Original thread' }] }
   }
-  function changeThread(action, project, args) {
+  function changeThread(action: string, project: Project, args: Args) {
     if (!project.path || agents.has(project.id)) throw Error()
     const group = book(project.id)
     if (args.current !== group.current) throw Error()
@@ -43,8 +44,8 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
       entry.name = args.name.trim()
     }
   }
-  const agents = new Map()
-  const questions = new Map()
+  const agents = new Map<string, {agent: Agent, run: Run}>()
+  const questions = new Map<string, AgentState['question']>()
   const locked = new Set()
   let closed = false
   const persist = () => {
@@ -52,18 +53,18 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
     write(data)
   }
   for (const run of data.runs) if (run.active) Object.assign(run, { active: false, status: 'Interrupted on exit' })
-  const projects = () => [{ id: 'home', name: 'Home' }, ...data.projects]
-  function find(id) {
+  const projects = (): Project[] => [{ id: 'home', name: 'Home' }, ...data.projects]
+  function find(id: string) {
     const project = projects().find(item => item.id === id)
     if (!project || locked.has(id) || closed) throw Error()
     return project
   }
-  async function approve(message, detail) {
+  async function approve(message: string, detail: string) {
     const answer = await dialog.showMessageBox({ message, detail, buttons: ['Decline', 'Allow once'],
       defaultId: 0, cancelId: 0 })
     if (closed || answer.response !== 1) throw Error()
   }
-  async function tree(id) {
+  async function tree(id: string) {
     const parent = find(id)
     if (!parent.path || parent.source) throw Error()
     locked.add(id)
@@ -76,7 +77,7 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
   }
   const jobs = automations({ data, find, approve, tree, start, persist, now })
   const today = priorities(data, now, persist)
-  async function tool(name, args) {
+  async function tool(name: string, args: Args) {
     if (closed) throw Error()
     if (name === 'read_priorities') return today.read()
     if (name === 'update_priorities') return today.update(args)
@@ -93,6 +94,7 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
       return run
     }
     if (name === 'dispatch_local') {
+      if (typeof args.project !== 'string' || typeof args.prompt !== 'string') throw Error()
       const parent = find(args.project)
       await approve('Start a local task with workspace edits in a new worktree?', parent.path + '\n' + args.prompt)
       const project = await tree(parent.id)
@@ -100,12 +102,12 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
     }
     throw Error()
   }
-  async function start(id, options) {
+  async function start(id: string, options: Start) {
     const project = find(id)
     if (agents.has(id) || !options.prompt?.trim()) throw Error()
     const group = id === 'home' || options.automation ? id : book(id).current
     const scope = JSON.stringify([options.model || '', !!options.writable && !!project.path, options.approval || 'on-request'])
-    const run = { id: crypto.randomUUID(), project: id, group, scope, name: project.name, automation: options.automation, revisionId: options.revisionId, prompt: options.prompt,
+    const run: Run = { id: crypto.randomUUID(), project: id, group, scope, name: project.name, automation: options.automation, revisionId: options.revisionId, prompt: options.prompt,
       active: true, status: 'Starting', at: Date.now(), output: '' }
     const agent = makeAgent(root, dialog, undefined, {
       threadGroup: group === id ? undefined : group,
@@ -136,7 +138,7 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
     }
     return run
   }
-  function update(run, state) {
+  function update(run: Run, state: Pick<AgentState, 'active' | 'status'> & Partial<AgentState>) {
     if (closed || agents.get(run.project)?.run !== run) return
     const { active, status, output = '', progress = '' } = state
     if (state.question) questions.set(run.id, state.question)
@@ -145,7 +147,7 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
     const result = output || (status === 'completed' ? run.report?.summary : '') || ''
     Object.assign(run, { active, status, output: result, progress })
     if (!active) {
-      agents.get(run.project).agent.stop()
+      agents.get(run.project)!.agent.stop()
       agents.delete(run.project)
     }
     persist()
@@ -156,9 +158,13 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
       if (run.status !== 'Starting') update(run, await agent.invoke('localState'))
     }
   }
-  async function invoke(action, args = {}, enforceDestination = false) {
+  async function invoke(action: string, args: Args = {}, enforceDestination = false): Promise<ReturnType<typeof snapshot>> {
+    for (const key of ['id','prompt','model','effort','approval','revisionId','token'])
+      if (args[key] !== undefined && typeof args[key] !== 'string') throw Error('Invalid Home argument')
+    if (args.writable !== undefined && typeof args.writable !== 'boolean') throw Error()
+    const input = args as Start
     if (closed) throw Error()
-    const id = args.id
+    const id = typeof args.id === 'string' ? args.id : ''
     if (['homeNewThread', 'homeRestoreThread', 'homeRenameThread'].includes(action)) {
       const project = find(id)
       const old = structuredClone(book(id))
@@ -168,13 +174,13 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
     }
     if (action === 'homePriorities') today.update(args)
     else if (action === 'homePreferences') {
-      if (!/^[\w.-]*$/.test(args.model)) throw Error()
+      if (typeof args.model !== 'string' || !/^[\w.-]*$/.test(args.model)) throw Error()
       if (args.automationModel !== undefined) {
         if (typeof args.automationModel !== 'string' || !/^[\w.-]*$/.test(args.automationModel)) throw Error()
         data.automationModel = args.automationModel
       }
       data.childModel = args.model
-      data.approval = args.approval
+      data.approval = input.approval
     } else if (action === 'homeAutomation') await jobs.manage(args.action, args, false)
     else if (action === 'homeRepository' || action === 'homeExecution') {
       const url = args.repository
@@ -214,7 +220,7 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
       data.repository = undefined
     } else if (action === 'homeRemove') {
       const project = find(id)
-      if (!project.path || data.automations.some(job => job.project === id) || agents.has(id) || data.projects.some(p => p.source === project.path)) throw Error()
+      if (!project.path || data.automations?.some(job => job.project === id) || agents.has(id) || data.projects.some(p => p.source === project.path)) throw Error()
       locked.add(id)
       try {
         if (project.source) {
@@ -232,17 +238,17 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
       if (enforceDestination && (data.repository || data.selected !== id || find(id).repository ||
           (id !== 'home' && !args.current))) throw Error('Destination changed')
       if (args.current && book(find(id).id).current !== args.current) throw Error()
-      const { prompt, model, effort, approval, revisionId, writable } = args
+      const { prompt, model, effort, approval, revisionId, writable } = input
       if (effort && !['none', 'minimal', 'low', 'medium', 'high', 'xhigh'].includes(effort)) throw Error('Unknown reasoning effort')
       await start(id, { prompt, model, ...(effort && { effort }), approval, revisionId, writable: !!writable && !revisionId })
     } else if (action === 'homeAnswer') {
       const entry = [...agents.values()].find(item => item.run.id === id)
       if (!entry) throw Error()
-      update(entry.run, await entry.agent.invoke('localAnswer', args))
+      update(entry.run, await entry.agent.invoke('localAnswer', input))
     } else if (action === 'homeCancel' || action === 'homeSteer') {
       const entry = [...agents.values()].find(item => item.run.id === id)
       if (!entry) throw Error()
-      const state = await entry.agent.invoke(action === 'homeCancel' ? 'localCancel' : 'localSteer', args)
+      const state = await entry.agent.invoke(action === 'homeCancel' ? 'localCancel' : 'localSteer', input)
       if (action === 'homeSteer') entry.run.prompt += '\n↳ ' + args.prompt
       update(entry.run, state)
     } else if (action !== 'homeState') throw Error()

@@ -1,6 +1,6 @@
 type Fields = Record<string, unknown>
 type Pending = { project: string, prompt: string, requestId: string }
-export type Account = { token: string, pending?: Pending, history: unknown[] }
+export type Account = { token: string, pending?: Pending, history: { id: string, project?: string, prompt?: string, at?: number }[] }
 interface Store {
   read(): Account | null
   write(session: Account | null): void
@@ -83,6 +83,7 @@ function cloud(store: Store, open: ((url: string) => void) | null,
   function state() {
     return { connected: !!session, pending: session?.pending, history: session?.history ?? [] }
   }
+  function invoke(action: 'start', args: {project: string, prompt: string}): Promise<{id: string}>
   function invoke(action: 'state'): Promise<ReturnType<typeof state>>
   function invoke(action: string, args?: Fields): Promise<unknown>
   async function invoke(action: string, args: Fields = {}) {
@@ -150,6 +151,7 @@ function cloud(store: Store, open: ((url: string) => void) | null,
         try {
           save({ ...owner, pending })
           const { id } = await request('/runs', pending, owner)
+          if (typeof id !== 'string') throw Error()
           pathFor(id)
           save({ ...owner, pending: undefined, history: [...owner.history, { id, project, prompt, at: Date.now() }] })
           return { id }

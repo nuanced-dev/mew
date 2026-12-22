@@ -11,19 +11,19 @@ interface HomeState {
   runs?: { project: string, active?: boolean }[]
   projects?: { id: string, repository?: string }[]
 }
-type Profile = Account & { home?: HomeState, library?: string } & Arguments
+type Profile = import('./preferences.cts').Profile & { home?: HomeState, library?: string } & Arguments
 interface Supervisor {
   tick(): Promise<void>
   stop(): void
   invoke(action: string, args: Arguments | undefined, shared: boolean): Promise<unknown>
 }
 const { cloud }: {cloud: import('./cloud.cts').Cloud} = require('./cloud.cjs')
-const { local } = require('./local.cjs')
+const { local }: {local: import('./local.cts').Local} = require('./local.cjs')
 
 const pkg = require('./package.json')
 const shared = pkg.renderer === 'shared'
 const runtime = shared ? require('./runtime.cjs') : undefined
-const preferences = shared ? require('./preferences.cjs') : undefined
+const preferences: import('./preferences.cts').Preferences | undefined = shared ? require('./preferences.cjs') : undefined
 const checkingPackage = shared && process.argv.includes('--verify-shared')
 if (pkg.renderer && !shared && pkg.renderer !== 'standalone') throw Error('Unknown Mew renderer')
 if (!shared && (process.env.MEW_RENDERER === 'shared' || fs.existsSync(path.join(__dirname, 'components.json'))))
@@ -197,7 +197,7 @@ else app.whenReady().then(async () => {
       if (isolated) return { value: await isolated(action, args) }
       if (action === 'sessionDirectory') return { value: null }
       api ??= cloud(sessionStore, url => shell.openExternal(url))
-      if (runtime && ['preferences', 'preference', 'composerDrafts', 'saveComposerDraft', 'saveComposerDrafts', 'sessionCache', 'saveSessionCache'].includes(action)
+      if (runtime && preferences && ['preferences', 'preference', 'composerDrafts', 'saveComposerDraft', 'saveComposerDrafts', 'sessionCache', 'saveSessionCache'].includes(action)
           && (await api('state')).connected)
         return { value: preferences.composer(store, action, args) }
       if (runtime && action === 'start') {

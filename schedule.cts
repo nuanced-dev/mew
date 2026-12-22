@@ -1,4 +1,4 @@
-type Schedule = {kind: 'interval', everyMinutes: number} | {kind: 'daily', time: string, days: number[]}
+export type Schedule = {kind: 'interval', everyMinutes: number} | {kind: 'daily', time: string, days: number[]}
 const minute = 60000
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
@@ -37,7 +37,7 @@ function nextAutomationOccurrence(rule: Schedule, now: number, due = now) {
   return Math.min(...next)
 }
 
-function describeAutomationSchedule(rule: Schedule | undefined) {
+function describeAutomationSchedule(rule: Schedule | null | undefined) {
   if (!rule) return 'Manual only'
   if (rule.kind === 'interval') {
     for (const [size, unit] of [[1440, 'day'], [60, 'hour'], [1, 'minute']] as const) {
@@ -54,4 +54,11 @@ function describeAutomationSchedule(rule: Schedule | undefined) {
 module.exports = {
   normalizeAutomationSchedule, nextAutomationOccurrence, describeAutomationSchedule,
   AUTOMATION_MISSED_RUN_GRACE_MS: 720 * minute, AUTOMATION_RUN_HISTORY_LIMIT: 50
+}
+export type Scheduler = {
+  normalizeAutomationSchedule: typeof normalizeAutomationSchedule
+  nextAutomationOccurrence: typeof nextAutomationOccurrence
+  describeAutomationSchedule: typeof describeAutomationSchedule
+  AUTOMATION_MISSED_RUN_GRACE_MS: number
+  AUTOMATION_RUN_HISTORY_LIMIT: number
 }

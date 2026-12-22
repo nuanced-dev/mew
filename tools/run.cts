@@ -1,10 +1,10 @@
 // Launch the local development app. Never substitute the standalone UI for a missing build.
-const fs = require('node:fs')
-const path = require('node:path')
-const { spawnSync } = require('node:child_process')
+const fs: typeof import('node:fs') = require('node:fs')
+const path: typeof import('node:path') = require('node:path')
+const { spawnSync }: typeof import('node:child_process') = require('node:child_process')
 const root = path.resolve(__dirname, '..')
 const renderer = process.env.MEW_RENDERER ?? 'shared'
-let program, args
+let program: string, args: string[]
 if (renderer === 'standalone') {
   program = require('electron')
   args = [path.join(root, 'out/build')]
@@ -12,7 +12,7 @@ if (renderer === 'standalone') {
   const contents = path.join(root, 'out/local-mac/Mew.app/Contents')
   const entry = path.join(contents, 'Resources/app/package.json')
   if (!fs.existsSync(entry)) throw Error('Build the local shared app first. See tools/shared.md.')
-  const pkg = JSON.parse(fs.readFileSync(entry))
+  const pkg = JSON.parse(fs.readFileSync(entry, 'utf8')) as Record<string, unknown>
   if (pkg.renderer !== 'shared' || pkg.localOnly !== true || pkg.verificationOnly !== false || pkg.main !== 'boot.cjs')
     throw Error('Expected the local shared build')
   program = path.join(contents, 'MacOS/Mew')
