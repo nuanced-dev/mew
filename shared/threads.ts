@@ -1,7 +1,9 @@
+type LocalView = LocalRun & {link: HTMLButtonElement, lastLabel?:string, busy?:boolean, done?:boolean}
+type CloudView = LocalView
 let posting = false,
-  settings = {},
-  lastRender
-function renderConversation(state) {
+  settings: Record<string,string> = {},
+  lastRender: string | undefined
+function renderConversation(state: HomeSnapshot) {
   const fingerprint = JSON.stringify([
     state.projects,
     state.selected,
@@ -15,12 +17,11 @@ function renderConversation(state) {
   lastRender = fingerprint
   remember(destination(state).repository)
   for (const link of $('repos').children)
-    link.setAttribute('aria-pressed', String(link.title === state.repository))
+    link.setAttribute('aria-pressed', String((link as HTMLElement).title === state.repository))
   for (const run of state.runs) {
     let view = localViews.get(run.id)
     if (!view) {
-      view = {}
-      view.link = element($('runs'), 'button', '', () => openRun(view))
+      view = {...run, link: element($('runs'), 'button', '', () => openRun(view!))}
       localViews.set(run.id, view)
     }
     Object.assign(view, run)
@@ -31,7 +32,7 @@ function renderConversation(state) {
   filterRuns()
   workspaceHost.refresh()
 }
-function describe(row) {
+function describe(row: LocalView) {
   const project = row.name || row.project.replace('https://github.com/', '')
   const title = (row.prompt || row.id).replace(/\s+/g, ' ').trim()
   const route = row.project.startsWith('https://github.com/') ? 'Cloud' : 'Local'
@@ -53,7 +54,7 @@ function describe(row) {
   }
   element(row.link, 'small', subtitle)
 }
-async function openRun(run) {
+async function openRun(run: LocalRun) {
   $('runWarning').textContent = ''
   if (run.project.startsWith('https://github.com/')) return choose(run.project)
   const project = localHome.projects.find(item => item.id === run.project)
@@ -91,12 +92,12 @@ $('runSearch').oninput = () => {
   $('runWarning').textContent = ''
   filterRuns()
 }
-function show(run) {
+function show(run: CloudRun) {
   if (cards.has(run.id)) return cards.get(run.id)
   if (typeof run.project !== 'string' || !run.project.startsWith('https://github.com/')) return
   remember(run.project)
-  const row = { ...run, at: run.at || Date.now(), active: !terminal.test(run.status) }
-  row.link = element($('runs'), 'button', '', () => openRun(row))
+  const row: CloudView = { ...run, name:'', output:'', status:run.status ?? '', at: run.at || Date.now(),
+    active: !terminal.test(run.status ?? ''), link: element($('runs'), 'button', '', () => openRun(row)) }
   describe(row)
   cards.set(run.id, row)
   orderRuns()
@@ -104,7 +105,7 @@ function show(run) {
   workspaceHost.refresh()
   return row
 }
-async function refresh(id) {
+async function refresh(id:string) {
   const row = cards.get(id)
   if (!row || row.busy) return
   row.busy = true
@@ -117,11 +118,11 @@ async function refresh(id) {
       .join('\n')
     row.output =
       typeof run.result === 'string' ? run.result : run.result == null ? '' : JSON.stringify(run.result, null, 2)
-    row.active = !terminal.test(run.status)
-    row.status = run.status
+    row.active = !terminal.test(run.status ?? '')
+    row.status = run.status ?? ''
     row.done = !row.active
   } catch (e) {
-    if (e.message !== 'Session changed') {
+    if (!(e instanceof Error) || e.message !== 'Session changed') {
       row.status = 'Reconnecting…'
       row.done = false
     }
@@ -138,7 +139,7 @@ async function reconnect() {
     runs = await call('list')
     $('recentError').textContent = ''
   } catch (error) {
-    if (error.message !== 'Session changed')
+    if (!(error instanceof Error) || error.message !== 'Session changed')
       $('recentError').textContent = 'Could not refresh cloud runs. Try Refresh again.'
     throw error
   }
@@ -146,19 +147,19 @@ async function reconnect() {
   const queue = [...cards.keys()]
   const generation = epoch
   const worker = async () => {
-    while (generation === epoch && queue.length) await refresh(queue.shift())
+    while (generation === epoch && queue.length) await refresh(queue.shift()!)
   }
   await Promise.all(Array.from({ length: Math.min(4, queue.length) }, worker))
 }
 click('refresh', reconnect)
-function retry(value) {
+function retry(value?: CloudRequest) {
   pending = value
   $('retry').hidden = !value
   if (value)
     $('pendingLabel').textContent =
       'Unconfirmed cloud request · ' + value.project + ' · ' + value.prompt.slice(0, 80)
 }
-async function start(args, retrying = false) {
+async function start(args: CloudRequest | undefined, retrying = false) {
   if (posting || !args) throw Error('A cloud request is waiting.')
   if (pending && !retrying) throw Error('Resolve the pending cloud request first.')
   posting = true
@@ -173,7 +174,7 @@ async function start(args, retrying = false) {
     refresh(id)
     $('notice').textContent = ''
   } catch (e) {
-    if (e.message !== 'Session changed') retry((await call('state')).pending)
+    if (!(e instanceof Error) || e.message !== 'Session changed') retry((await call('state')).pending)
     throw e
   } finally {
     posting = false
@@ -183,34 +184,34 @@ click('again', () => start(pending, true))
 click('forget', async () => retry((await call('discard')).pending))
 
 const localFailure = 'Check the local connection in Settings. Cloud projects remain available.'
-async function local(action) {
+async function local(action:string): Promise<void> {
   const previouslyActive = active
   try {
-    const state = await call(action)
+    const state = await call(action) as ProviderState
     displayLocal(state)
     workspaceHost.setProvider(state)
     if (state.accountLabel && $('notice').textContent === localFailure) $('notice').textContent = ''
     if (previouslyActive && !state.active && action !== 'localCheck') return local('localCheck')
   } catch (e) {
     workspaceHost.setProvider(null)
-    if (e.message !== 'Session changed') {
+    if (!(e instanceof Error) || e.message !== 'Session changed') {
       onConnection(null)
       usage = undefined
       renderUsage()
     }
-    if (e.message !== 'Session changed')
+    if (!(e instanceof Error) || e.message !== 'Session changed')
       throw Error(localFailure)
   }
 }
 
-function applyPreferences(value) {
+function applyPreferences(value: Record<string,string>) {
   settings = value
   selectModel('model', settings.model)
   $('textSize').value = settings.size || 'Default'
   document.body.dataset.size = $('textSize').value
   workspaceHost.refresh()
 }
-async function setPreference(key, value) {
+async function setPreference(key:string, value:string) {
   try {
     applyPreferences(await call('preference', { key, value }))
   } catch (error) {
@@ -222,7 +223,7 @@ $('model').onchange = () => setPreference('model', $('model').value.trim()).catc
 
 $('textSize').onchange = () => setPreference('size', $('textSize').value).catch(report)
 
-async function enter(existing) {
+async function enter(existing?: Connection) {
   $('tryAgain').hidden = $('sign').hidden = true
   try {
     const state = existing ?? (await call('state'))

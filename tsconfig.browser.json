@@ -6,5 +6,5 @@
     "moduleDetection": "legacy",
     "types": []
   },
-  "include": ["browser.d.ts", "ui/**/*.ts", "shared/**/*.ts"]
+  "include": ["browser.d.ts", "ui/**/*.ts", "shared/sessions.ts", "shared/run-review.ts", "standalone.d.ts"]
 }

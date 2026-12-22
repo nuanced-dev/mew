@@ -8,8 +8,7 @@ function output(file: string) {
   return file.replace(/\.(c?)ts$/, '.$1js')
 }
 function source(file: string) {
-  if (file.startsWith('shared/')) return file.replace(/\.cjs$/, '.cts').replace(/(sessions|run-review)\.js$/, '$1.ts')
-  if (file === 'ui/usage.js') return file.replace('.js', '.ts')
+  if (file.startsWith('shared/') || file.startsWith('ui/')) return file.replace(/\.(c?)js$/, '.$1ts')
   return file.replace(/\.cjs$/, '.cts')
 }
 module.exports = { compile, output, source }

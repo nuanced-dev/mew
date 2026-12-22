@@ -1,10 +1,10 @@
 // Mew owns the side panels and native file actions. Keep the editor mounted when a panel covers it.
 let activePanel = '',
-  modelList = [],
+  modelList: NonNullable<ProviderState['models']> = [],
   menuOpen = false
-const browserPanel = name => name === 'Projects' || name === 'Recent'
+const browserPanel = (name:string) => name === 'Projects' || name === 'Recent'
 
-function panelChanged(name) {
+function panelChanged(name:string) {
   const browse = browserPanel(name)
   activePanel = name
   if (name !== 'Recent') $('runWarning').textContent = ''
@@ -13,7 +13,7 @@ function panelChanged(name) {
   $('workspace').classList.toggle('full-settings', name === 'Settings')
   $('title').hidden = browse
   $('browserTabs').hidden = $('browseActions').hidden = !browse
-  for (const button of document.querySelectorAll('.mew-nav button')) {
+  for (const button of document.querySelectorAll<HTMLElement>('.mew-nav button')) {
     const open = button.getAttribute('aria-controls')?.split(' ').includes(name)
     button.setAttribute('aria-expanded', String(!!open))
   }
@@ -23,13 +23,13 @@ function panelChanged(name) {
       if (activePanel === 'Writing') draft.focus()
     })
 }
-function togglePane(name) {
+function togglePane(name:string) {
   if (name === activePanel || (browserPanel(name) && browserPanel(activePanel))) return closePane()
   pane(name)
   if (name === 'Writing' && !file) $('openFile').focus()
 }
 
-function disclosure(control) {
+function disclosure(control:HTMLElement) {
   const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
   icon.setAttribute('viewBox', '0 0 16 16')
   icon.setAttribute('aria-hidden', 'true')
@@ -42,7 +42,7 @@ function disclosure(control) {
   control.prepend(icon)
 }
 
-function runLabel(row) {
+function runLabel(row?: LocalRun) {
   if (!row) return 'New'
   if (row.active) return /question/i.test(row.status) ? 'Question' : 'Running'
   if (/^(success|succeeded|done|complete|completed)$/i.test(row.status)) return 'Completed'
@@ -51,7 +51,7 @@ function runLabel(row) {
   return status.charAt(0).toUpperCase() + status.slice(1).replaceAll('_', ' ')
 }
 const expandedProjects = new Set()
-function prepareProject(row, button, item, state) {
+function prepareProject(row:HTMLElement, button:HTMLButtonElement, item:Project, state:HomeSnapshot) {
   button.textContent = item.name
   button.className = 'project-name'
   row.dataset.project = item.id
@@ -77,7 +77,7 @@ function prepareProject(row, button, item, state) {
   line.prepend(toggle)
   disclosure(toggle)
   toggle.setAttribute('aria-controls', tree.id)
-  function expand(open) {
+  function expand(open:boolean) {
     if (open) expandedProjects.add(id)
     else expandedProjects.delete(id)
     toggle.setAttribute('aria-label', (open ? 'Collapse ' : 'Expand ') + item.name)
@@ -86,9 +86,9 @@ function prepareProject(row, button, item, state) {
   }
   expand(expandedProjects.has(id))
   const current = group.entries.find(entry => entry.id === group.current)
-  const change = (action, extra) => syncHome(action, { id, current:group.current, ...extra })
+  const change = (action:string, extra?:object) => syncHome(action, { id, current:group.current, ...extra })
   if (cloud) {
-    element(tree, 'small', 'Cloud messages go to ' + item.repository.replace('https://github.com/', '') +
+    element(tree, 'small', 'Cloud messages go to ' + item.repository!.replace('https://github.com/', '') +
       '. Use the local folder in Manage project to open local threads.')
   } else {
     for (const entry of group.entries) {
@@ -117,8 +117,8 @@ function prepareProject(row, button, item, state) {
   const manage = element(tree, 'details', '')
   disclosure(element(manage, 'summary', 'Manage project'))
   manage.append(...controls)
-  for (const summary of manage.querySelectorAll('details > summary')) {
-    if (!summary.querySelector('svg')) disclosure(summary)
+  for (const summary of manage.querySelectorAll<HTMLElement>('details > summary')) {
+    if (!summary.querySelector<HTMLElement>('svg')) disclosure(summary)
   }
   if (!active && !cloud && current) {
     const name = element(manage, 'input', '')
@@ -129,23 +129,23 @@ function prepareProject(row, button, item, state) {
   }
 }
 
-function selectModel(id, value) {
-  const select = $(id)
+function selectModel(id:string, value?:string) {
+  const select = $(id) as HTMLSelectElement
   if (value && ![...select.options].some(item => item.value === value)) select.add(new Option(value.replace(/^gpt-/i, 'GPT-'), value))
   select.value = value || ''
 }
-function populateModels(state) {
+function populateModels(state:HomeSnapshot) {
   for (const [id, value] of [
     ['model', settings.model],
     ['childModel', state.childModel],
     ['automationModel', state.automationModel]
-  ]) {
+  ] as const) {
     $(id).replaceChildren(new Option('Codex default', ''))
-    for (const model of modelList) $(id).add(new Option(model.name || model.id, model.id))
+    for (const model of modelList) (document.getElementById(id) as HTMLSelectElement).add(new Option(model.name || model.id, model.id))
     selectModel(id, value)
   }
 }
-function showUsage(lines) {
+function showUsage(lines:string[]) {
   const usage = $('usage')
   usage.replaceChildren()
   if (!lines.length) usage.textContent = 'Usage unavailable'
@@ -156,7 +156,7 @@ function showUsage(lines) {
     if (detail) element(row, 'strong', detail)
   }
 }
-function onConnection(state) {
+function onConnection(state:ProviderState | null) {
   modelList = state?.models || []
   if (localHome) populateModels(localHome)
   const status = $('connection')
@@ -178,7 +178,7 @@ function showUnsentNotes() {
   for (const note of notes) {
     const card = element(list, 'div', '')
     const reply = note.kind === 'reply'
-    const thread = reply && file.review.annotations?.find(t => t.id === note.threadId)
+    const thread = reply ? file.review?.annotations?.find(t => t.id === note.threadId) : undefined
     element(card, 'strong', reply ? thread?.quote || 'Earlier reply' : note.passage.quote)
     element(card, 'p', note.text)
     const placed = reply ? thread?.status === 'open' && !thread.detached && pendingEdit(thread)?.id === note.editId
@@ -188,14 +188,14 @@ function showUnsentNotes() {
         hideFileMenu()
         showSource()
         draft.focus()
-        if (reply) draft.reveal(note.threadId)
+        if (reply) draft.reveal?.(note.threadId)
         else if (draft.value === note.source) draft.setSelectionRange(note.passage.from, note.passage.to)
       })
     } else {
       element(card, 'small', 'Original passage or review changed. Copy this text to keep working.')
       element(card, 'button', 'Discard draft…', () => {
         if (!confirm('Discard this unsent draft?')) return
-        file.review.noteDrafts = file.review.noteDrafts.filter(item => item !== note)
+        file.review!.noteDrafts = file.review!.noteDrafts!.filter(item => item !== note)
         checkpoint()
         showUnsentNotes()
         $('newFile').focus()
@@ -212,7 +212,7 @@ function toggleFileMenu() {
   }
   else draft.focus()
 }
-function renderPanels(chrome) {
+function renderPanels(chrome: ReturnType<typeof MewUI.chrome>) {
   const open = !!file && activePanel === 'Writing'
   const expanded = aside.classList.contains('expanded')
   $('workspace').classList.toggle('home-split', open && !expanded)
@@ -252,7 +252,7 @@ function fileUpdated() {
   for (const [title, mark, source] of [
     ['Your draft', '−', local],
     ['Disk version', '+', lines]
-  ]) {
+  ] as const) {
     element(comparison, 'strong', title)
     const rows = source.slice(start, Math.min(start + 24, source.length - end))
     const text = rows.map((line, index) => mark + ' ' + (start + index + 1) + '  ' + line.slice(0, 500)).join('\n')
@@ -265,14 +265,14 @@ function fileUpdated() {
 // 9px apart. Leave 2px between the 26px buttons. Subtracting the required
 // spacing turns collisions into descending offsets. Pool each such group
 // around its mean so a dense stack stays centered on the affected lines.
-function markerPositions(tops) {
+function markerPositions(tops:number[]) {
   const pitch = 28
   const groups = []
   for (const [index, top] of tops.entries()) {
     let offset = top - index * pitch
     let count = 1
-    while (groups.length && groups.at(-1).offset > offset) {
-      const previous = groups.pop()
+    while (groups.length && groups.at(-1)!.offset > offset) {
+      const previous = groups.pop()!
       offset = (previous.offset * previous.count + offset * count) / (previous.count + count)
       count += previous.count
     }
@@ -284,19 +284,20 @@ function markerPositions(tops) {
   return positions
 }
 
-function watchCommentMarkers(editor) {
+function watchCommentMarkers(editor:HTMLElement) {
   // Returning to the passage by keyboard must not leave the focused action
   // under a review. Use the shared toggle so its reply and expanded state
   // follow the same path as a pointer dismissal.
   editor.addEventListener('focusin', ({ target, relatedTarget }) => {
-    const fromReview = relatedTarget?.closest?.('.sg-dot-row')
+    if (!(target instanceof Element)) return
+    const fromReview = relatedTarget instanceof Element && relatedTarget.closest('.sg-dot-row')
     if (target.closest('.selection-comment,.sg-edit-controls,.sg-layer.is-creating') ||
         (fromReview && target.matches('.cm-content')))
-      editor.querySelector('.sg-dot-row>.sg-dot[aria-expanded=true]')?.click()
+      editor.querySelector<HTMLElement>('.sg-dot-row>.sg-dot[aria-expanded=true]')?.click()
   })
   // Fit an open review without scrolling the marker out from under the
   // pointer. A growing reply can change which side has enough room.
-  let popup
+  let popup: HTMLElement | null
   function fitReview() {
     if (!popup?.offsetParent) return
     const bounds = editor.getBoundingClientRect()
@@ -310,8 +311,8 @@ function watchCommentMarkers(editor) {
   const resize = new ResizeObserver(fitReview)
   // Read the component's inline offsets, never the adjusted screen position.
   new MutationObserver(changes => {
-    if (!changes.some(({ target }) => target === editor || target.matches('.editor,.sg-layer.is-quiet,.sg-dot-row'))) return
-    const rows = [...editor.querySelectorAll('.sg-layer.is-quiet > .sg-dot-row')]
+    if (!changes.some(({ target }) => target === editor || target instanceof Element && target.matches('.editor,.sg-layer.is-quiet,.sg-dot-row'))) return
+    const rows = [...editor.querySelectorAll<HTMLElement>('.sg-layer.is-quiet > .sg-dot-row')]
     // Detached comments appear last in the DOM and at the top of the gutter.
     if (rows.some(row => row.classList.contains('is-detached')))
       rows.sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top))
@@ -322,7 +323,7 @@ function watchCommentMarkers(editor) {
       const margin = delta ? delta + 'px' : ''
       if (row.style.marginTop !== margin) row.style.marginTop = margin
     })
-    const next = editor.querySelector('.sg-layer.is-quiet .sg-thread.is-popover')
+    const next = editor.querySelector<HTMLElement>('.sg-layer.is-quiet .sg-thread.is-popover')
     if (next !== popup) {
       resize.disconnect()
       popup = next
@@ -339,7 +340,7 @@ function watchCommentMarkers(editor) {
 
 function configurePanels() {
   watchCommentMarkers($('fileEditor'))
-  for (const summary of document.querySelectorAll('#Settings summary,#conflict summary,#fileMenu summary'))
+  for (const summary of document.querySelectorAll<HTMLElement>('#Settings summary,#conflict summary,#fileMenu summary'))
     disclosure(summary)
   // Retrying storage belongs to the open editor. Let the button's click
   // through without treating its pointer press as a click outside the comment.
@@ -352,30 +353,30 @@ function configurePanels() {
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || !add.open) return
     event.preventDefault()
     add.open = false
-    add.querySelector('summary').focus()
+    add.querySelector<HTMLElement>('summary')?.focus()
   })
   $('fileEditor').addEventListener('keydown', event => {
     if (event.key !== 'Escape' || event.isComposing) return
-    const marker = event.target.closest('.sg-dot-row')?.querySelector('button[aria-expanded]')
+    const marker = (event.target as Element).closest('.sg-dot-row')?.querySelector<HTMLElement>('button[aria-expanded]')
     if (marker && !event.defaultPrevented) {
       if (event.target === marker && marker.getAttribute('aria-expanded') === 'true') {
         event.preventDefault()
         marker.click()
-      } else if (event.target.closest('[role=dialog]')) marker.focus({ preventScroll: true })
+      } else if ((event.target as Element).closest('[role=dialog]')) marker.focus({ preventScroll: true })
     }
-    if (event.defaultPrevented && event.target.matches('.cm-content') &&
-        document.activeElement === document.body && !$('fileEditor').querySelector('[role=dialog],[role=menu]')) closePane()
+    if (event.defaultPrevented && event.target instanceof Element && event.target.matches('.cm-content') &&
+        document.activeElement === document.body && !$('fileEditor').querySelector<HTMLElement>('[role=dialog],[role=menu]')) closePane()
   })
   $('homeView').addEventListener(
     'scroll',
     event => {
-      if (event.target.matches?.('.chat-log'))
+      if (event.target instanceof HTMLElement && event.target.matches('.chat-log'))
         event.target.toggleAttribute('data-reading', event.target.scrollTop > 1)
     },
     true
   )
-  const rejectFiles = event => {
-    const data = event.clipboardData || event.dataTransfer
+  const rejectFiles = (event: Event) => {
+    const data = event instanceof ClipboardEvent ? event.clipboardData : event instanceof DragEvent ? event.dataTransfer : null
     if (!data || (![...data.items].some(item => item.kind === 'file') && !data.types.includes('Files'))) return
     event.preventDefault()
     event.stopImmediatePropagation()
@@ -394,12 +395,12 @@ function configurePanels() {
     if ($('conflict').open) fileUpdated()
   })
   $('fileMenu').addEventListener('click', event => {
-    if (event.target.closest('#history,#preview,#save,#saveCopy')) hideFileMenu()
+    if ((event.target as Element).closest('#history,#preview,#save,#saveCopy')) hideFileMenu()
   })
   $('versions').addEventListener('keydown', event => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
     event.preventDefault()
-    $('versions').querySelector('button').click()
+    $('versions').querySelector<HTMLElement>('button')?.click()
   })
   document.addEventListener(
     'keydown',
@@ -414,11 +415,11 @@ function configurePanels() {
   document.addEventListener(
     'pointerdown',
     event => {
-      if (menuOpen && !event.target.closest('#fileMenu,#fileToggle')) hideFileMenu()
+      if (menuOpen && !(event.target as Element).closest('#fileMenu,#fileToggle')) hideFileMenu()
     },
     true
   )
-  let frame
+  let frame: number | undefined
   function selectionChanged() {
     if (frame || activePanel !== 'Writing' || !file) return
     frame = requestAnimationFrame(() => {

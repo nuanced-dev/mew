@@ -1,25 +1,38 @@
 // One host per window. A read may be an Active Work preview and never changes selection.
-const workspaceHost = (() => {
+type HomeMount = Parameters<typeof MewUI.mountHome>[1]
+type ThreadTarget = ReturnType<HomeMount['target']>
+type HomeStateView = Awaited<ReturnType<HomeMount['host']['read']>>
+interface SharedHost extends Host {
+  updateFileTools(): void
+  refresh(): void
+  mount(): Promise<void>
+  leave(): Promise<void>
+  setProvider(state: ProviderState | null): void
+  confirmed(request: CloudRequest): Promise<void>
+  previewChanged():void
+}
+const workspaceHost: SharedHost = (() => {
   const { home } = MewUI
-  const listeners = new Set()
+  const listeners = new Set<() => void>()
   const pendingPassages = new Set()
-  let view,
-    provider,
+  let view: ReturnType<typeof MewUI.mountHome>,
+    provider: ProviderState | null,
     checking = true,
     busy = false,
-    chrome
-  const equals = (a, b) => !!a && !!b && a.workspaceId === b.workspaceId && a.threadId === b.threadId
+    chrome: ReturnType<typeof MewUI.chrome>
+  const equals = (a?: ThreadTarget, b?: ThreadTarget) => !!a && !!b && a.workspaceId === b.workspaceId && a.threadId === b.threadId
   const storage = composerStorage(
     () => (equals(target(), view?.current()) ? (destination().repository ?? null) : null),
     publish
   )
-  const error = e => report(Error(e?.message || String(e)))
+  const error = (e:unknown) => report(e)
   function target() {
     const { repository, item } = destination()
     if (repository) return { workspaceId: repository, threadId: repository }
+    if (!item) throw Error('Select a project')
     return item.id === 'home'
       ? home
-      : { workspaceId: item.id, threadId: localHome.threadBooks?.[item.id]?.current || item.id }
+      : { workspaceId: item.id, threadId: localHome.threadBooks?.[item!.id]?.current || item.id }
   }
 
   function publish() {
@@ -36,7 +49,7 @@ const workspaceHost = (() => {
     })
     for (const notify of listeners) notify()
   }
-  function turns(t) {
+  function turns(t: ThreadTarget) {
     if (t.workspaceId.startsWith('https://github.com/')) {
       return [...cards.values()].filter(r => r.project === t.workspaceId).sort((a, b) => a.at - b.at)
     }
@@ -46,8 +59,8 @@ const workspaceHost = (() => {
   }
   // A filename is a hint for the user. Only a local conversation can
   // offer an existing document or the normal authorized file chooser.
-  let openedArtifact
-  function artifact(message) {
+  let openedArtifact: {id:string, message:string, target:ThreadTarget} | undefined
+  function artifact(message: Parameters<HomeMount['artifact']>[0]) {
     const current = target()
     if (message.role !== 'assistant' || !equals(view?.current(), current) || destination().repository) return
     const name = message.content?.match(/`([^`/\\\r\n]+\.(?:md|markdown))`/i)?.[1]
@@ -72,12 +85,12 @@ const workspaceHost = (() => {
       description: '',
       reasoningEfforts: m.efforts || [],
       defaultEffort: m.defaultEffort,
-      isDefault: !!m.isDefault || (!provider.models.some(x => x.isDefault) && i === 0)
+      isDefault: !!m.isDefault || (!provider?.models?.some(x => x.isDefault) && i === 0)
     }))
   }
-  const stamp = value => new Date(Number.isFinite(value) ? value : 0).toISOString()
+  const stamp = (value?:number) => new Date(value && Number.isFinite(value) ? value : 0).toISOString()
   function projectList() {
-    function thread(workspaceId, threadId, title, isArchived = false) {
+    function thread(workspaceId:string, threadId:string, title:string, isArchived = false): HomeStateView['projects'][number]['threads'][number] {
       const row = turns({ workspaceId, threadId }).at(-1)
       const status = row?.active
         ? localHome.questions?.[row.id]
@@ -85,7 +98,7 @@ const workspaceHost = (() => {
           : /approval/i.test(row.status)
             ? 'approval_needed'
             : 'running'
-        : /error|fail/i.test(row?.status)
+        : /error|fail/i.test(row?.status ?? '')
           ? 'failed'
           : 'idle'
       return {
@@ -107,7 +120,7 @@ const workspaceHost = (() => {
       .map(p => ({
         id: p.id,
         name: p.name,
-        path: p.path,
+        path: p.path ?? '',
         threads: (localHome.threadBooks?.[p.id]?.entries || [{ id: p.id, name: p.name }]).map(entry =>
           thread(
             p.id,
@@ -140,14 +153,14 @@ const workspaceHost = (() => {
     }
   }
 
-  function validate(requested) {
+  function validate(requested: ThreadTarget) {
     if (
       !equals(requested, home) &&
       !projectList().some(p => p.threads.some(t => !t.isArchived && equals(t, requested)))
     )
       throw Error('This thread is unavailable. Choose it again in Projects.')
   }
-  async function navigate(next) {
+  async function navigate(next: ThreadTarget) {
     const from = target()
     validate(next)
     if (busy || mutations) throw Error('Finish the current action first.')
@@ -158,7 +171,7 @@ const workspaceHost = (() => {
     else await selectProject('homeSelect', equals(next, home) ? 'home' : next.workspaceId)
     closePane()
   }
-  function snapshot(t = target()) {
+  function snapshot(t = target()): HomeStateView & {thread: NonNullable<HomeStateView['thread']>} {
     const repository = repos.has(t.workspaceId) ? t.workspaceId : null
     const item = localHome.projects.find(p => p.id === (equals(t, home) ? 'home' : t.workspaceId))
     if (!item && !repository) throw Error('Choose a project.')
@@ -166,7 +179,7 @@ const workspaceHost = (() => {
     const rows = turns(t)
     const active = rows.find(r => r.active)
     const clock = stamp(Date.now())
-    const catalog = repository
+    const catalog: (NonNullable<HomeStateView['thread']>['modelState']['models'][number] & {defaultEffort?:string})[] = repository
       ? [
           {
             id: 'managed',
@@ -187,10 +200,10 @@ const workspaceHost = (() => {
 
     const title = repository
       ? repository.replace('https://github.com/', '') + ' · Cloud'
-      : localHome.threadBooks?.[item.id]?.entries.find(x => x.id === t.threadId && x.id !== item.id)?.name ||
-        item.name
+      : localHome.threadBooks?.[item!.id]?.entries.find(x => x.id === t.threadId && x.id !== item!.id)?.name ||
+        item!.name
     const chatMessages = rows.flatMap(r => {
-      const common = { kind: 'text', requestId: r.id, timestamp: stamp(r.at) }
+      const common = { kind: 'text' as const, requestId: r.id, timestamp: stamp(r.at) }
       const message = r.output || r.progress || ''
       const failed =
         /failed|error|cancel|interrupted|expired|timed_out|unconfirmed|reconnecting|disconnected/i.test(r.status)
@@ -199,14 +212,14 @@ const workspaceHost = (() => {
           ? message + '\n\n' + r.status
           : message || (!/^(complete|completed|done|success|succeeded)$/i.test(r.status) ? r.status : '')
       return [
-        { role: 'user', id: r.id + '-prompt', content: r.prompt, ...common },
-        { role: 'assistant', id: r.id + '-output', content: response, ...common }
+        { role: 'user' as const, id: r.id + '-prompt', content: r.prompt, ...common },
+        { role: 'assistant' as const, id: r.id + '-output', content: response, ...common }
       ].filter(m => m.content)
     })
     const pending = active && !repository && localHome.questions?.[active.id]
     const pendingPrompt = pending
       ? {
-          kind: 'user_input',
+          kind: 'user_input' as const,
           request: {
             id: pending.token,
             questions: pending.questions.map(question => ({ ...question, preserveOptionValues: true }))
@@ -249,7 +262,7 @@ const workspaceHost = (() => {
     }
   }
 
-  async function act(a) {
+  async function act(a: Parameters<HomeMount['host']['act']>[0]) {
     if (!a || typeof a.action !== 'string') throw Error('Unknown action.')
     if (a.action === 'input') {
       const run = turns(a.target).find(r => r.active)
@@ -264,11 +277,11 @@ const workspaceHost = (() => {
       try {
         await syncHome('homeAnswer', { id: run.id, token: pending.token, responses })
       } catch (error) {
-        if (error.message === 'Session changed' || error.message.startsWith('Session expired')) throw error
+        if (error instanceof Error && (error.message === 'Session changed' || error.message.startsWith('Session expired'))) throw error
         // The inline error grows below the answer. Keep it in view only
         // while this question still owns focus.
         requestAnimationFrame(() => {
-          if (equals(a.target, target()) && field.isConnected &&
+          if (equals(a.target, target()) && field?.isConnected &&
               (field === document.activeElement || field.closest('[data-testid=chat-inline-disambiguation]')?.contains(document.activeElement)))
             view.showLatest()
         })
@@ -276,17 +289,17 @@ const workspaceHost = (() => {
       } finally {
         busy = false
       }
-      if (field.closest('[data-testid=chat-inline-disambiguation]')) requestAnimationFrame(() => {
+      if (field?.closest('[data-testid=chat-inline-disambiguation]')) requestAnimationFrame(() => {
         if (document.activeElement === document.body && equals(a.target, target()))
           view?.focus()
       })
       return {}
     }
     const t = target()
-    if (!equals(a.target, t) || mutations || !equals(view.current(), t))
+    if (!('target' in a) || !equals(a.target, t) || mutations || !equals(view.current(), t))
       throw Error('The destination changed. Select the intended project and retry.')
     if (a.action === 'seen') return {}
-    if (a.files?.length || a.images?.length || a.skills?.length)
+    if ('message' in a && (a.files?.length || a.images?.length || a.skills?.length))
       throw Error('This destination only supports text.')
     if (busy) throw Error('Wait for the previous action to finish.')
     const { repository, item } = destination()
@@ -310,7 +323,7 @@ const workspaceHost = (() => {
         } else await syncHome('homeCancel', { id: running.id })
         return {}
       }
-      if (!['send', 'steer'].includes(a.action) || typeof a.message !== 'string' || !a.message.trim())
+      if ((a.action !== 'send' && a.action !== 'steer') || typeof a.message !== 'string' || !a.message.trim())
         throw Error('This action is unavailable for the selected project.')
       const prompt = a.message.trim()
       if (repository) {
@@ -321,15 +334,16 @@ const workspaceHost = (() => {
         try {
           await start({ project: repository, prompt })
         } catch (error) {
-          if (pending?.project === repository && pending.prompt === prompt) {
-            storage.retain(pending)
+          const request = pending as CloudRequest | undefined
+          if (request?.project === repository && request.prompt === prompt) {
+            storage.retain(request)
           }
           throw error
         }
       } else {
         if (a.action === 'steer' && (!running || a.requestId !== running.id || localHome.questions?.[running.id]))
           throw Error('This run is no longer active.')
-        if (item.id !== localHome.selected) throw Error('Project changed.')
+        if (item?.id !== localHome.selected) throw Error('Project changed.')
         if (!provider?.accountLabel) throw Error('Connect ChatGPT in Settings before sending local work.')
         if (a.action === 'send' && running) throw Error('Wait for the active task or send a follow-up.')
         const selection = snapshot().thread.modelState
@@ -342,7 +356,7 @@ const workspaceHost = (() => {
     }
   }
 
-  const host = {
+  const host: HomeMount['host'] = {
     async read({ target: requested = target() } = {}) {
       validate(requested)
       return snapshot(requested)
@@ -412,7 +426,7 @@ const workspaceHost = (() => {
       if (event.key.toLowerCase() === 'b' && !event.altKey && !event.shiftKey) {
         event.preventDefault()
         togglePane('Projects')
-        if (!aside.hidden) $('browserTabs').querySelector('button').focus()
+        if (!aside.hidden) $('browserTabs').querySelector('button')?.focus()
         return
       }
       if (event.key.toLowerCase() === 's' && !aside.hidden && !$('Writing').hidden && file) {
@@ -444,10 +458,10 @@ const workspaceHost = (() => {
     fileUpdated,
     previewChanged: hideFileMenu,
     passage(message) {
-      const box = document.querySelector('#homeView .composer-textarea')
+      const box = document.querySelector<HTMLTextAreaElement>('#homeView .composer-textarea')
       if (!equals(target(), home) || !equals(view.current(), home) || !box || box.value || mutations || busy)
         throw Error('Return to Home with an empty message before discussing a passage.')
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, message)
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, message)
       pendingPassages.add(message.trim())
       box.dispatchEvent(new Event('input', { bubbles: true }))
       box.focus()

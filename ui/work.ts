@@ -1,5 +1,23 @@
 // Standalone controls are only packaged with the standalone renderer.
-const workspaceHost = {
+interface CardView {
+  box: HTMLElement
+  label: HTMLElement
+  details: HTMLDetailsElement
+  events: HTMLElement
+  result: HTMLElement
+  cancel?: HTMLButtonElement
+  link?: HTMLButtonElement
+  description?: string
+  project?: string
+  status?: string
+  busy?: boolean
+  done?: boolean
+  ask?: HTMLElement
+  token?: string
+}
+type LocalView = CardView
+type CloudView = CardView
+const workspaceHost: Host = {
   focus() { $('prompt').focus({ preventScroll: true }) },
   keydown(event) {
     if (event.key === 'Enter' && event.target === $('prompt')) {
@@ -15,7 +33,7 @@ const workspaceHost = {
     this.focus()
   },
   editor() {
-    const input = $('draft')
+    const input = $('draft') as HTMLTextAreaElement & Editor
     input.open = file => {
       input.value = file.draft ?? file.original
       input.disabled = false
@@ -25,7 +43,7 @@ const workspaceHost = {
       input.setSelectionRange(from, to)
       if (!document.execCommand(insert ? 'insertText' : 'delete', false, insert)) {
         input.setRangeText(insert, from, to, 'end')
-        input.oninput()
+        input.dispatchEvent(new Event('input'))
       }
     }
     input.history = command => document.execCommand(command)
@@ -33,9 +51,9 @@ const workspaceHost = {
   }
 }
 click('expand', () => aside.classList.toggle('expanded'))
-function renderConversation(state) {
+function renderConversation(state: HomeSnapshot) {
   const { item, running, repository } = destination()
-  $('project').textContent = repository ? 'GitHub · ' + repository.replace('https://github.com/', '') : item.name
+  $('project').textContent = repository ? 'GitHub · ' + repository.replace('https://github.com/', '') : item!.name
   $('send').textContent = running ? 'Steer' : 'Send ↑'
   for (const run of state.runs) {
     let view = localViews.get(run.id)
@@ -43,21 +61,21 @@ function renderConversation(state) {
       view = card(run.prompt, run.at)
       view.details.hidden = true
       view.cancel = element(view.box, 'button', 'Cancel local task', async () => {
-        if (view.cancel.ariaBusy === 'true') return
-        view.cancel.ariaBusy = 'true'
+        if (view!.cancel!.ariaBusy === 'true') return
+        view!.cancel!.ariaBusy = 'true'
         try { await syncHome('homeCancel', { id: run.id }) }
-        finally { view.cancel.ariaBusy = 'false' }
+        finally { view!.cancel!.ariaBusy = 'false' }
       })
-      view.link = element($('runs'), 'button', run.name + ' · ' + run.prompt.slice(0, 40), () => openRun(view))
+      view.link = element($('runs'), 'button', run.name + ' · ' + run.prompt.slice(0, 40), () => openRun(view!))
       localViews.set(run.id, view)
     }
     const group = state.threadBooks?.[run.project]
     view.box.hidden = !!group && !run.automation && (run.group ?? run.project) !== group.current
-    updateText(view.box.firstChild, run.prompt)
+    updateText(view.box.firstChild!, run.prompt)
     updateText(view.result, run.output || run.progress || '')
     describeRun(view, run.name + ' · Local', run.status)
     if (!run.active && document.activeElement === view.cancel) $('prompt').focus({ preventScroll: true })
-    view.cancel.hidden = !run.active
+    view!.cancel!.hidden = !run.active
     showQuestion(view, run, state.questions?.[run.id])
     reviewReply(run)
   }
@@ -65,7 +83,7 @@ function renderConversation(state) {
   renderWork()
   renderToday(state.today)
 }
-async function local(action) { displayLocal(await call(action)) }
+async function local(action: string) { displayLocal(await call(action) as ProviderState) }
 $('model').value = localStorage.model || ''
 $('model').onchange = () => { localStorage.model = $('model').value }
 
@@ -73,8 +91,8 @@ $('textSize').value = localStorage.size || 'Default'
 $('textSize').onchange = () => {
   document.body.dataset.size = localStorage.size = $('textSize').value
 }
-$('textSize').onchange()
-function enter(state) {
+$('textSize').dispatchEvent(new Event('change'))
+function enter(state: Connection) {
   if (!state.connected) return
   $('welcome').hidden = true
   $('workspace').hidden = false
@@ -86,17 +104,17 @@ function enter(state) {
 window.addEventListener('DOMContentLoaded', () => call('state').then(enter).catch(report))
 
 // Preserve the reader's selection across polls and append-only output.
-function updateText(node, value) {
+function updateText(node: Node, value: string) {
   const text = node.firstChild
-  if (text?.nodeType === Node.TEXT_NODE && !text.nextSibling && value.startsWith(text.data)) {
+  if (text instanceof Text && !text.nextSibling && value.startsWith(text.data)) {
     if (value.length > text.length) text.appendData(value.slice(text.length))
   } else if (text || value) node.textContent = value
 }
-function card(prompt, at) {
+function card(prompt: string, at: number): CardView {
   $('empty').hidden = true
   const box = element($('messages'), 'div', '')
-  box.dataset.at = at || 0
-  const later = Array.from($('messages').children).find(item => Number(item.dataset.at) > Number(box.dataset.at))
+  box.dataset.at = String(at || 0)
+  const later = Array.from($('messages').children).find(item => Number((item as HTMLElement).dataset.at) > Number(box.dataset.at))
   if (later) later.before(box)
   const question = element(box, 'div', prompt)
   question.className = 'question'
@@ -109,7 +127,7 @@ function card(prompt, at) {
   const result = element(box, 'div', '')
   return { box, label, details, events, result }
 }
-function describeRun(view, project, status) {
+function describeRun(view: CardView, project: string, status: string) {
   const tone = statusTone(status)
   view.description = project + ' · ' + status
   if (view.label.dataset.tone !== tone) view.label.dataset.tone = tone
@@ -122,7 +140,7 @@ function describeRun(view, project, status) {
   if (view.label.hidden !== hidden) view.label.hidden = hidden
   updateText(view.label, text)
 }
-function openRun(view) {
+function openRun(view: CardView) {
   pane('')
   view.box.scrollIntoView({ block: 'start' })
   view.box.tabIndex = -1
@@ -132,25 +150,25 @@ function filterRuns() {
   const query = $('runSearch').value.trim().toLowerCase()
   let count = 0
   for (const view of [...localViews.values(), ...cards.values()]) {
-    view.link.hidden = view.box.hidden || !!query && ![view.link.textContent, view.box.firstChild.textContent,
+    view.link!.hidden = view.box.hidden || !!query && ![view.link!.textContent, view.box.firstChild!.textContent,
       view.description, view.result.textContent].join(' ').toLowerCase().includes(query)
-    if (!view.link.hidden) count++
+    if (!view.link!.hidden) count++
   }
   $('matches').textContent = count + (count === 1 ? ' match' : ' matches')
 }
 $('runSearch').oninput = filterRuns
-function show(run) {
+function show(run: CloudRun) {
   if (cards.has(run.id)) return cards.get(run.id)
   remember(run.project)
   const view = card(run.prompt, run.at)
   const project = run.project + ' · Cloud'
   describeRun(view, project, 'Connecting')
   view.cancel = element(view.box, 'button', 'Cancel run', async () => {
-    view.cancel.disabled = true
+    view!.cancel!.disabled = true
     try {
       await call('cancel', { id: run.id })
       describeRun(view, project, 'Cancellation requested')
-    } finally { view.cancel.disabled = false }
+    } finally { view!.cancel!.disabled = false }
     await refresh(run.id)
   })
   view.link = element($('runs'), 'button', run.project + ' · ' + run.id, () => {
@@ -161,29 +179,29 @@ function show(run) {
   cards.set(run.id, view)
   filterRuns()
   view.status = run.status
-  view.cancel.hidden = view.done = terminal.test(run.status)
+  view!.cancel!.hidden = view.done = terminal.test(run.status ?? '')
   renderWork()
   return view
 }
-async function refresh(id) {
+async function refresh(id: string) {
   const view = cards.get(id)
-  if (view.busy) return
+  if (!view || view.busy) return
   view.busy = true
   try {
     const run = await call('get', { id })
-    const done = terminal.test(run.status)
+    const done = terminal.test(run.status ?? '')
     const lines = new Map()
     for (const event of run.events ?? []) lines.set(event.seq, event.text || event.type)
     updateText(view.events, [...lines].sort(([a], [b]) => a - b).map(([, text]) => text).join('\n'))
     view.details.hidden = !lines.size
     if (done && !view.done && run.result) view.details.open = false
     updateText(view.result, typeof run.result === 'string' ? run.result : JSON.stringify(run.result ?? '', null, 2).replace(/^""$/, ''))
-    describeRun(view, view.project + ' · Cloud', run.status)
-    view.cancel.hidden = view.done = done
+    describeRun(view, view.project + ' · Cloud', run.status ?? 'Connecting')
+    view!.cancel!.hidden = view.done = done
     view.status = run.status
     renderWork()
   } catch (e) {
-    describeRun(view, view.project + ' · Cloud', 'Reconnecting… ' + e.message)
+    describeRun(view, view.project + ' · Cloud', 'Reconnecting… ' + String(e instanceof Error ? e.message : e))
   } finally { view.busy = false; filterRuns() }
 }
 async function reconnect() {
@@ -192,12 +210,12 @@ async function reconnect() {
   await Promise.all([...cards.keys()].map(refresh))
 }
 click('refresh', reconnect)
-function retry(value) {
+function retry(value?: CloudRequest) {
   pending = value
   $('retry').hidden = !value
   if (value) $('pendingLabel').textContent = 'Unconfirmed cloud request · ' + value.project + ' · ' + value.prompt.slice(0, 80)
 }
-async function start(args, retrying = false) {
+async function start(args: {prompt:string,project?:string} | undefined, retrying = false) {
   if ($('send').disabled || !args) return
   $('send').disabled = true
   const draft = $('prompt').value
@@ -211,7 +229,7 @@ async function start(args, retrying = false) {
       if (pending && !retrying) throw Error('Retry or dismiss the unconfirmed cloud request first.')
       const { id } = await call('start', args)
       retry()
-      show({ ...args, id, at: Date.now() })
+      show({ ...args, project: args.project, id, at: Date.now() })
       refresh(id)
     }
     if ($('prompt').value === draft && (!retrying || (draftRepository === args.project && draft.trim() === args.prompt))) {
@@ -221,7 +239,7 @@ async function start(args, retrying = false) {
     $('notice').textContent = ''
     if (following && feed.scrollTop === position) feed.scrollTop = feed.scrollHeight
   } catch (e) {
-    if (args.project && e.message !== 'Session changed') retry((await call('state')).pending)
+    if (args.project && e instanceof Error && e.message !== 'Session changed') retry((await call('state')).pending)
     throw e
   } finally { $('send').disabled = false }
 }
@@ -237,7 +255,7 @@ $('prompt').oninput = () => {
   else draftRepository ??= destination().repository || ''
 }
 $('composer').addEventListener('click', event => {
-  if (!event.target.closest('textarea, button, select')) $('prompt').focus()
+  if (!(event.target instanceof Element) || !event.target.closest('textarea, button, select')) $('prompt').focus()
 })
 $('composer').onsubmit = e => {
   e.preventDefault()
@@ -247,7 +265,7 @@ $('composer').onsubmit = e => {
   const { repository } = destination()
   if (repository && (writingDraft || passage?.prompt === prompt)) return report(Error('Writing passages stay local. Choose Home or a local folder.'))
   if (draftRepository !== undefined && draftRepository !== (repository || '')) {
-    const target = repository ? 'cloud · ' + repository : 'local · ' + destination().item.name
+    const target = repository ? 'cloud · ' + repository : 'local · ' + destination().item!.name
     report(Error('This draft started in ' + (draftRepository || 'local work') + '. '))
     const button = element($('notice'), 'button', 'Move draft to ' + target, () => {
       if (mutations || destination().repository !== repository || writingDraft) return
@@ -262,9 +280,9 @@ $('composer').onsubmit = e => {
   start({ prompt, project: repository }).catch(report)
 }
 
-let workSignature, todayRevision, visit, more = false
+let workSignature: string | undefined, todayRevision: string | undefined, visit: {key:string,feed:number,list:number} | undefined, more = false
 const panel = $('workPanel')
-function expandWork(open) {
+function expandWork(open: boolean) {
   panel.hidden = !open
   $('workToggle').setAttribute('aria-expanded', String(open))
   if (!open) $('workToggle').focus()
@@ -274,7 +292,7 @@ $('work').onkeydown = event => {
   event.stopPropagation()
   if (event.key === 'Escape' && !event.defaultPrevented) expandWork(false)
 }
-function jump(view, key) {
+function jump(view: CardView, key: string) {
   visit = { key, feed: $('feed').scrollTop, list: panel.scrollTop }
   $('work').hidden = true
   $('backHome').hidden = false
@@ -284,16 +302,17 @@ function jump(view, key) {
 click('backHome', () => {
   $('backHome').hidden = true
   $('work').hidden = false
-  panel.scrollTop = visit.list
-  $('feed').scrollTop = visit.feed
-  const row = Array.from(panel.querySelectorAll('[data-target]')).find(el => el.dataset.target === visit.key)
+  panel.scrollTop = visit!.list
+  $('feed').scrollTop = visit!.feed
+  const row = Array.from(panel.querySelectorAll<HTMLElement>('[data-target]')).find(el => el.dataset.target === visit!.key)
   const target = row || $('workToggle')
   target.focus({ preventScroll: true })
   visit = undefined
 })
 function renderWork() {
-  const rows = []
-  function add(key, title, project, status, view) {
+  const rows: {key:string,title:string,project:string,needs:string,view:CardView}[] = []
+  function add(key: string, title: string, project: string, status = '', view?: CardView) {
+    if (!view) return
     const needs = /approval/i.test(status) ? 'Approval' : /question|input_needed|waiting_for_input/i.test(status) ? 'Question' : ''
     rows.push({ key, title, project, needs, view })
   }
@@ -301,7 +320,7 @@ function renderWork() {
     if (run.active && run.project !== 'home') add('local:' + run.id, run.prompt, run.name, run.status, localViews.get(run.id))
   }
   for (const [id, view] of cards) {
-    if (!view.done) add('cloud:' + id, view.box.firstChild.textContent || id,
+    if (!view.done) add('cloud:' + id, view.box.firstChild!.textContent || id,
       view.project?.replace('https://github.com/', '') + ' · Cloud', view.status, view)
   }
   const signature = JSON.stringify(rows.map(({ view, ...row }) => row))
@@ -311,10 +330,10 @@ function renderWork() {
   $('workCount').textContent = 'Active work · ' + rows.length
   $('workToggle').title = (rows.length - waiting.length) + ' running'
   $('workNeeds').textContent = waiting.length ? waiting.length + (waiting.length === 1 ? ' needs you' : ' need you') : ''
-  const previous = document.activeElement.dataset.target
+  const previous = (document.activeElement as HTMLElement | null)?.dataset.target
   const list = $('workList')
   list.replaceChildren()
-  for (const [label, group] of [['Needs you', waiting], ['Running', rows.filter(r => !r.needs)]]) {
+  for (const [label, group] of [['Needs you', waiting], ['Running', rows.filter(r => !r.needs)]] as const) {
     if (!group.length) continue
     element(list, 'strong', label + ' · ' + group.length)
     for (const row of group) {
@@ -329,7 +348,7 @@ function renderWork() {
   if (previous && document.activeElement === document.body) $('workToggle').focus()
 }
 
-async function changeToday(changes, revision) {
+async function changeToday(changes: object[], revision?: string) {
   try {
     await syncHome('homePriorities', { revision, changes })
     if ($('notice').textContent.startsWith('Today couldn’t')) $('notice').textContent = ''
@@ -340,7 +359,7 @@ async function changeToday(changes, revision) {
     throw Error('Today couldn’t save. Check the latest list and retry. Use up to 100 lines of 500 characters each.')
   }
 }
-function renderToday(today) {
+function renderToday(today?: Today) {
   if (!today || todayRevision === today.revision) return
   if (draftDay && today.day !== draftDay) {
     $('todayDraft').value = ''
@@ -352,7 +371,7 @@ function renderToday(today) {
   const done = items.filter(item => item.done).length
   $('todayCount').textContent = 'Today ' + done + '/' + items.length
   const list = $('priorities')
-  if (list.contains(document.activeElement) && document.activeElement.matches('input[type=text]') && list.dataset.day === today.day) return
+  if (list.contains(document.activeElement) && document.activeElement?.matches('input[type=text]') && list.dataset.day === today.day) return
   list.dataset.day = today.day
   todayRevision = revision
   list.replaceChildren()
@@ -361,7 +380,7 @@ function renderToday(today) {
       const toggle = element(list, 'button', 'Also today · ' + (items.length - 3), () => {
         more = !more
         toggle.setAttribute('aria-expanded', String(more))
-        for (const row of list.querySelectorAll('.extra')) row.hidden = !more
+        for (const row of list.querySelectorAll<HTMLElement>('.extra')) row.hidden = !more
       })
       toggle.setAttribute('aria-expanded', String(more))
     }
@@ -407,15 +426,15 @@ function renderToday(today) {
         input.blur()
         if (position > 3) more = true
         changeToday([{ action:'move', id, position }], revision)
-          .then(() => list.querySelectorAll('input[type=text]')[position - 1]?.focus()).catch(report)
+          .then(() => list.querySelectorAll<HTMLElement>('input[type=text]')[position - 1]?.focus()).catch(report)
       }
     }
     if (run && localViews.has(run)) {
-      element(row, 'button', 'Open ›', () => jump(localViews.get(run), id)).dataset.target = id
+      element(row, 'button', 'Open ›', () => jump(localViews.get(run)!, id)).dataset.target = id
     }
   })
 }
-let draftRevision, draftDay
+let draftRevision: string | undefined, draftDay: string | undefined
 click('addToday', () => {
   $('addList').hidden = !$('addList').hidden
   if (!$('addList').hidden) {
@@ -445,7 +464,7 @@ $('todayDraft').onkeydown = event => {
     $('saveToday').click()
   }
 }
-function showQuestion(view, run, pending) {
+function showQuestion(view: CardView, run: LocalRun, pending?: QuestionSet) {
   if (view.token === pending?.token) return
   view.token = pending?.token
   view.ask?.remove()

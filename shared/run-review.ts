@@ -64,7 +64,7 @@ interface SessionBridge {
 }
 interface Window {
   webkit?: {messageHandlers?: {sessions?: SessionBridge}}
-  mew(action: string, args?: Record<string, unknown>): Promise<SessionReply>
+  mew(action: string, args?: object): Promise<SessionReply>
   restoreShared(pin: string): Promise<void>
   runReview: {
     open(...args: Parameters<typeof reviewRuns>): void

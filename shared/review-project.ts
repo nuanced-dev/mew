@@ -3,7 +3,7 @@ const reviewProject = (() => {
   const revision = '19ac02f6b8d149b67a47fe87d2669ac3ea6f512c'
   const base = '7b99f03c73b275770773fd08f02dd84492d34e17'
   const thread = 'delta-17'
-  const documents = {
+  const documents: Record<string,string> = {
     'spec-v1': '# Reconstruct a delta\nCopy a range of bytes at the specified offset.\n## Open question\nCan a copy read bytes already written to the result?',
     'spec-v2': '# Reconstruct a delta\nFor decoded COPY and INSERT, copy each range from the **immutable base**. Append literals directly to the result.\n## Bounds\nReject a copy if its end exceeds the base length. Assume decoded instructions and natural-number offsets.\n## Example\nFor base `abcd`, copy (0, 3) then (1, 2) to produce `abcbc`.',
     'decision-4': '# Read only from the base\n**Accepted by Lee · D4 · Spec v2**\nTwo ranges may overlap in the base. Reading from the growing result would give a different meaning to an offset and invalidate the bounds argument.\nKeep wire decoding outside this claim.'
@@ -47,15 +47,15 @@ const reviewProject = (() => {
     replay: ['node test/replay.cjs', 'node test/replay.cjs mutant']
   }
   const reference = [projectId, checkpoint.id, revision, checkpoint.spec, checkpoint.decision].join('/')
-  function resolve(project, pointer) {
+  function resolve(project: string, pointer: string) {
     if (project !== projectId || pointer !== reference) return null
     return { checkpoint, documents, patch, runs }
   }
   // Only this reviewed public snapshot is approved for display. Never interpret
   // untrusted receipt content, paths, or inline commands from a session.
-  function restore(saved) {
+  function restore(saved: {reference?:string, record?:unknown}) {
     if (saved?.reference !== reference || JSON.stringify(saved.record) !== JSON.stringify(resolve(projectId, reference))) return null
-    return saved.record
+    return resolve(projectId, reference)
   }
   return { projectId, reference, resolve, restore, thread }
 })()

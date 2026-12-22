@@ -1,7 +1,3 @@
-import type {Local} from './local.cts'
-import type {Schedule} from './schedule.cts'
-export type Agent = ReturnType<Local>
-export type AgentState = Awaited<ReturnType<Agent['invoke']>>
 export interface Project {id:string, name:string, path?:string, source?:string, branch?:string, repository?:string}
 export interface Run {
   id:string
@@ -26,7 +22,7 @@ export interface Job {
   prompt:string
   model:string
   enabled:boolean
-  schedule:Schedule | null
+  schedule:{kind:"interval",everyMinutes:number} | {kind:"daily",time:string,days:number[]} | null
   history:{at:number, trigger:string, status:string, runId?:string}[]
   memory?:string
   next?:number
@@ -45,6 +41,5 @@ export interface Home {
   childModel?:string
   approval?:string
 }
-export type Start = Parameters<Agent['invoke']>[1] & {automation?:string, revisionId?:string}
 export type Spec = (name:string, description:string, properties?:Record<string,unknown>, required?:string[]) => unknown
 export type Args = Record<string,unknown>

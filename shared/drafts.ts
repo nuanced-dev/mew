@@ -1,10 +1,11 @@
 // The UI owns draft keys. Mew persists text separately from the cloud transport.
-function composerStorage(owner, publish) {
-  const drafts = new Map()
-  const records = new Map()
+type ComposerDraft = NonNullable<ReturnType<Parameters<typeof MewUI.mountHome>[1]['drafts']['read']>>
+function composerStorage(owner: (key:string) => string | null, publish: () => void) {
+  const drafts = new Map<string,ComposerDraft>()
+  const records = new Map<string,DraftRow>()
   let waiting = 0,
-    returning
-  const lastTarget = new Map()
+    returning: CloudRequest | undefined
+  const lastTarget = new Map<string,string|null>()
   const retry = $('retryDraft')
   const storageMessage = 'Draft not saved. Retry or copy it before closing.'
   function storageFailed() {
@@ -30,7 +31,7 @@ function composerStorage(owner, publish) {
       }
     }
   }
-  async function confirmed({ project, prompt }) {
+  async function confirmed({ project, prompt }: CloudRequest) {
     const candidates = [...records.values()].filter(
       ([, text, owner]) => owner === project && text.trim() === prompt
     )
@@ -47,10 +48,10 @@ function composerStorage(owner, publish) {
   let pendingSave = Promise.resolve(),
     failedSave = false
   const draftStore = {
-    read(key) {
+    read(key:string) {
       return drafts.get(key)
     },
-    write(key, value) {
+    write(key:string, value:ComposerDraft) {
       const before = drafts.get(key)?.text || ''
       if (value.text || value.files?.length || value.images?.length) drafts.set(key, value)
       else drafts.delete(key)
@@ -61,10 +62,10 @@ function composerStorage(owner, publish) {
         returning && returning.project === last && returning.prompt === text.trim() ? returning : undefined
       // A rejected send can restore an old key after another project opens.
       // Its destination belongs to the key, never to the newly visible panel.
-      const project = lastTarget.has(key) ? last : owner(key)
+      const project = lastTarget.has(key) ? last! : owner(key)
       if (restore) returning = undefined
       if (text) lastTarget.set(key, project)
-      const entry = [key, text, project, crypto.randomUUID()]
+      const entry: DraftRow = [key, text, project, crypto.randomUUID()]
       if (text) records.set(key, entry)
       else records.delete(key)
       waiting++
@@ -100,7 +101,7 @@ function composerStorage(owner, publish) {
       finally { retry.ariaDisabled = null }
     }
   }
-  function retain(request) {
+  function retain(request: CloudRequest) {
     returning = request
     setTimeout(() => {
       returning = undefined

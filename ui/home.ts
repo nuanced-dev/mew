@@ -1,17 +1,18 @@
-let localHome, revision = 0, projectList, mutations = 0
-const localViews = new Map()
-async function selectProject(action, id) {
+let localHome: HomeSnapshot, revision = 0, projectList: string | undefined, mutations = 0
+const localViews = new Map<string, LocalView>()
+async function selectProject(action: string, id?: string) {
   $('write').checked = false
   await syncHome(action, { id })
 }
 function destination(state = localHome) {
-  if (!state) return {}
+  if (!state) return {item: undefined}
   if (state.repository) return { repository: state.repository }
   const item = state.projects.find(p => p.id === state.selected)
+  if (!item) throw Error('Invalid project selection')
   const running = state.runs.find(r => r.active && r.project === item.id)
   return { item, running, repository: running ? undefined : item.repository }
 }
-function executionSettings(row, item, state) {
+function executionSettings(row: HTMLElement, item: Project, state: HomeSnapshot) {
   const details = element(row, 'details', '')
   element(details, 'summary', 'Execution · ' + (item.repository || 'Local'))
   if (state.runs.some(r => r.active && r.project === item.id)) {
@@ -23,7 +24,7 @@ function executionSettings(row, item, state) {
   input.type = 'url'
   input.placeholder = 'https://github.com/owner/repo'
   input.value = item.repository || ''
-  function save(repository) {
+  function save(repository: string) {
     return syncHome('homeExecution', { id: item.id, repository })
   }
   element(details, 'button', 'Use cloud for messages', () => {
@@ -34,16 +35,16 @@ function executionSettings(row, item, state) {
   if (item.repository) element(details, 'button', 'Use local folder', () => save(''))
   element(details, 'small', 'Cloud runs receive only your message. Folder tools and automations stay local.')
 }
-function threadControls(row, item, state) {
+function threadControls(row: HTMLElement, item: Project, state: HomeSnapshot) {
   const group = state.threadBooks?.[item.id] || { current: item.id, entries: [{ id: item.id, name: 'Original thread' }] }
-  const active = group.entries.find(t => t.id === group.current)
+  const active = group.entries.find(t => t.id === group.current)!
   const details = element(row, 'details', '')
   element(details, 'summary', 'Thread · ' + active.name)
   if (state.runs.some(r => r.active && r.project === item.id)) {
     element(details, 'small', 'Finish the active task to change threads.')
     return
   }
-  function change(action, extra = {}) {
+  function change(action: string, extra = {}) {
     return syncHome(action, { id: item.id, current: group.current, ...extra })
   }
   const title = element(details, 'input', '')
@@ -57,14 +58,14 @@ function threadControls(row, item, state) {
       element(details, 'button', 'Restore ' + entry.name, () => change('homeRestoreThread', { thread: entry.id }))
   }
 }
-async function syncHome(action = 'homeState', args) {
+async function syncHome(action = 'homeState', args?: object) {
   if (action === 'homeState' && mutations) return
   if (['homeSelect','homeRepository','homeExecution','homeAdd','homeTree','homeRestoreThread','homeNewThread','homeRemove'].includes(action))
     await workspaceHost.beforeDestination?.()
   const current = ++revision
   if (action !== 'homeState') mutations++
   let state
-  try { state = await call(action, args) }
+  try { state = await call(action, args) as HomeSnapshot }
   finally { if (action !== 'homeState') mutations-- }
   if (current < revision || !state?.projects) return state
   if (!localHome) {
@@ -109,15 +110,17 @@ async function syncHome(action = 'homeState', args) {
 window.onTodayChanged?.(() => {
   if (localHome) syncHome().catch(report)
 })
-async function sendLocal(prompt, selection) {
-  const { item: { id }, running } = destination()
+async function sendLocal(prompt: string, selection?: {selectedModel?:string,selectedReasoningEffort?:string}) {
+  const { item, running } = destination()
+  if (!item) throw Error('Select a local project')
+  const { id } = item
   const revisionId = passage?.prompt === prompt && !passage.sent ? passage.id : undefined
   if (revisionId && running) throw Error('Finish this task before requesting a revision.')
   if (running) return syncHome('homeSteer', { id: running.id, prompt })
   const state = await syncHome('homeStart', { id, current: id === 'home' ? undefined : localHome.threadBooks?.[id]?.current ?? id, prompt, revisionId, approval: $('approval').value, writable: !revisionId && $('write').checked, model: selection?.selectedModel || $('model').value.trim(),
     effort: selection?.selectedReasoningEffort })
   const run = state?.runs.findLast(r => r.project === id)
-  if (/^(Start failed|Could not|Codex disconnected)/.test(run?.status)) {
+  if (/^(Start failed|Could not|Codex disconnected)/.test(run?.status ?? '')) {
     throw Error('Local task could not start. Check Codex and connect ChatGPT in Settings.')
   }
   if (revisionId && passage?.id === revisionId) { passage.sent = true; checkpoint() }
@@ -126,7 +129,7 @@ setInterval(() => {
   if (!$('workspace').hidden) syncHome().catch(report)
 }, 1800)
 
-let editing, jobSignature
+let editing: string | undefined, jobSignature: string | undefined
 const days = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(day => {
   const label = element($('days'), 'label', day)
   const box = element(label, 'input', '')
@@ -136,7 +139,7 @@ const days = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(day => {
 $('frequency').onchange = () => {
   for (const kind of ['interval', 'daily']) $(kind).hidden = $('frequency').value !== kind
 }
-function editJob(job = {}) {
+function editJob(job: Partial<JobView> = {}) {
   editing = job.id
   $('jobEditor').hidden = false
   $('jobProject').replaceChildren()
@@ -150,8 +153,8 @@ function editJob(job = {}) {
   $('jobModel').value = job.model ?? $('childModel').value
   $('jobPrompt').value = job.prompt || ''
   $('frequency').value = job.schedule?.kind || 'manual'
-  $('frequency').onchange()
-  $('minutes').value = job.schedule?.everyMinutes || 60
+  $('frequency').dispatchEvent(new Event('change'))
+  $('minutes').value = String(job.schedule?.everyMinutes || 60)
   $('time').value = job.schedule?.time || '09:00'
   days.forEach((box, i) => { box.checked = (job.schedule?.days || [1,2,3,4,5]).includes(i) })
 }
@@ -169,7 +172,7 @@ click('saveJob', async () => {
   $('jobEditor').hidden = true
   $('newJob').focus()
 })
-function renderJobs(jobs) {
+function renderJobs(jobs: JobView[]) {
   const signature = JSON.stringify([jobs, localHome.automationModel])
   if (signature === jobSignature) return
   jobSignature = signature
@@ -186,7 +189,7 @@ function renderJobs(jobs) {
     element(row, 'p', job.prompt)
     const actions = element(row, 'div', '')
     actions.className = 'tools'
-    const change = (action, patch) => syncHome('homeAutomation', { action, id: job.id, ...patch })
+    const change = (action: string, patch?: object) => syncHome('homeAutomation', { action, id: job.id, ...patch })
     element(actions, 'button', 'Run now', () => change('run_automation'))
     element(actions, 'button', 'Edit', () => editJob(job))
     element(actions, 'button', job.enabled ? 'Pause' : 'Resume', () => change('update_automation', { enabled: !job.enabled }))
@@ -200,8 +203,8 @@ function renderJobs(jobs) {
       const status = element(row, 'small', new Date(run.at).toLocaleString() + ' · ' + run.trigger + ' · ' + run.status)
       status.dataset.tone = run.outcome === 'needs_input' ? 'warn' : statusTone(run.status)
       if (run.runId && runIds.has(run.runId))
-        element(row, 'button', 'Open run', () => openRun(localViews.get(run.runId)))
-      if (run.summary) element(row, 'p', run.outcome.replaceAll('_', ' ') + ' · ' + run.summary)
+        element(row, 'button', 'Open run', () => openRun(localViews.get(run.runId!)!))
+      if (run.summary) element(row, 'p', run.outcome!.replaceAll('_', ' ') + ' · ' + run.summary)
     }
   }
 }

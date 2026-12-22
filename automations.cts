@@ -1,4 +1,5 @@
-import type { Home, Run, Project, Start, Args, Job, Spec } from './home-types'
+import type { Start } from './agent-types'
+import type { Home, Run, Project, Args, Job, Spec } from './home-types'
 interface Services {
   data: Home
   find(id: string): Project

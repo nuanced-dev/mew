@@ -9,7 +9,7 @@ function usageWindowLabel(window: UsageWindow, fallback: string) {
   return `${minutes}-minute`;
 }
 
-function outdated(window: UsageWindow, now: number) {
+function outdated(window: Pick<UsageWindow, 'observedAt'|'resetsAt'>, now: number) {
   return !window.observedAt || window.observedAt > now || now - window.observedAt >= 15 * 60_000 ||
     (window.resetsAt !== undefined && window.resetsAt <= now);
 }

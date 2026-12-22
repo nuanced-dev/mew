@@ -39,9 +39,9 @@ interface HomeAdapter {
 }
 type HomeDisplay = { title: string, cloud: boolean, models: boolean, reasoning: boolean, needsConnection: boolean, waiting: boolean }
 type Suggestions = NonNullable<React.ComponentProps<typeof FileEditor>['suggestions']>
-type Annotation = Suggestions['list'][number] & {detached?: boolean}
+declare global { type Annotation = Suggestions['list'][number] }
 type Span = {from: number, to: number}
-type DocumentState = {id: string, key: string, draft?: string, original: string, review?: {annotations?: Annotation[]}}
+type DocumentState = OpenFile
 type Notes = (EditorDraftTarget & { text: string })[]
 interface DocumentStore {
   error(e: unknown): void
@@ -55,7 +55,7 @@ interface DocumentStore {
 }
 interface SessionDisplay {
   choices: {value: string, label: string, disabled?: boolean}[]
-  session: string
+  session?: string | null
   mode: string
   locked: boolean
   text: string
@@ -64,6 +64,7 @@ interface SessionDisplay {
   focus?: boolean
 }
 declare global {
+  const MewUI: typeof ui
   interface Window {
     sharedSummary?: string
     resumeShared(): void
@@ -388,6 +389,7 @@ function mountFile(container: HTMLElement, store: DocumentStore) {
     )
   }
   return {
+    oninput() {},
     open(file: DocumentState) {
       reflow.disconnect()
       current = file.id

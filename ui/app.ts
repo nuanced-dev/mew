@@ -1,11 +1,15 @@
-const $ = id => document.getElementById(id)
+function $<K extends keyof ControlTag>(id: K): HTMLElementTagNameMap[ControlTag[K]]
+function $(id: string): HTMLElement
+function $(id: string) { return document.getElementById(id)! }
 const terminal = /^(completed|complete|succeeded|success|failed|error|cancelled|canceled|done|expired|timed_out)$/i
 let epoch = 0
-let pending, draftRepository, writingDraft = false, active = false
-const cards = new Map()
-const repos = new Set()
+let pending: CloudRequest | undefined, draftRepository: string | undefined, writingDraft = false, active = false
+const cards = new Map<string, CloudView>()
+const repos = new Set<string>()
 
-async function call(action, args) {
+function call<K extends keyof Responses>(action: K, args?: object): Promise<Responses[K]>
+function call(action: string, args?: object): Promise<unknown>
+async function call(action: string, args?: object) {
   const generation = epoch
   const { value, error, status } = await window.mew(action, args)
   if (generation !== epoch) throw Error('Session changed')
@@ -14,22 +18,28 @@ async function call(action, args) {
       'Could not complete sign-in. Check your connection and try signing in again.')
   if (error) throw Error(status === 401 ? 'Session expired. Sign out and reconnect.' :
     'Could not finish ' + action + (status ? ' (HTTP ' + status + ')' : '') + '. Check connection and secure storage.')
+  if (action.startsWith('home') && (!value || typeof value !== 'object' || !('projects' in value) ||
+      !Array.isArray(value.projects) || !('runs' in value) || !Array.isArray(value.runs))) throw Error('Invalid Home state')
+  if (action === 'list' && !Array.isArray(value)) throw Error('Invalid run list')
+  if (action === 'pair' && (!value || typeof value !== 'object' || !('code' in value) || typeof value.code !== 'string'))
+    throw Error('Invalid sign-in response')
   return value
 }
-function report(e) {
+function report(error: unknown) {
+  const e = error instanceof Error ? error : Error(String(error))
   if (e.message === 'Session changed') return
   const target = $('workspace').hidden ? $('hint') : $('notice')
   target.dataset.tone = 'error'
   target.textContent = e.message
 }
-function click(id, fn) {
+function click(id: string, fn: () => unknown) {
   $(id).onclick = async () => {
-    $(id).disabled = true
+    ;($(id) as HTMLButtonElement).disabled = true
     try { await fn() } catch (e) { report(e) }
-    finally { $(id).disabled = id === 'save' && !!(file?.conflict || file?.detached) }
+    finally { ($(id) as HTMLButtonElement).disabled = id === 'save' && !!(file?.conflict || file?.detached) }
   }
 }
-function element(parent, tag, text, handler) {
+function element<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, text: string, handler?: () => unknown) {
   const item = document.createElement(tag)
   item.textContent = text
   if (handler) item.onclick = async () => {
@@ -38,18 +48,18 @@ function element(parent, tag, text, handler) {
   parent.append(item)
   return item
 }
-const aside = document.querySelector('aside')
-function pane(name) {
+const aside = document.querySelector('aside')!
+function pane(name: string) {
   aside.classList.remove('expanded')
   aside.hidden = !name
-  for (const tab of document.querySelectorAll('nav [data-pane]')) tab.setAttribute('aria-pressed', String(tab.dataset.pane === name))
+  for (const tab of document.querySelectorAll<HTMLElement>('nav [data-pane]')) tab.setAttribute('aria-pressed', String(tab.dataset.pane === name))
   $('title').textContent = name === 'Writing' && workspaceHost.fileUpdated ? 'Documents' : name
-  for (const item of aside.querySelectorAll(':scope > section')) item.hidden = item.id !== name
+  for (const item of aside.querySelectorAll<HTMLElement>(':scope > section')) item.hidden = item.id !== name
   workspaceHost.panelChanged?.(name)
   workspaceHost.updateFileTools?.()
   if (name === 'Recent') reconnect().catch(report)
 }
-for (const button of document.querySelectorAll('[data-pane]')) button.onclick = () => pane(button.dataset.pane)
+for (const button of document.querySelectorAll<HTMLElement>('[data-pane]')) button.onclick = () => pane(button.dataset.pane!)
 function closePane() {
   pane('')
   workspaceHost.focus()
@@ -67,12 +77,12 @@ document.onkeydown = e => {
   workspaceHost.keydown(e)
 }
 
-function remember(url) {
+function remember(url?: string) {
   if (!url || repos.has(url)) return
   repos.add(url)
   element($('repos'), 'button', url.replace('https://github.com/', ''), () => choose(url)).title = url
 }
-async function choose(url) {
+async function choose(url: string) {
   await syncHome('homeRepository', { repository: url })
   $('write').checked = false
   pane('')
@@ -88,13 +98,13 @@ click('add', async () => {
     $('url').value = ''
   }
 })
-function statusTone(status) {
+function statusTone(status: string) {
   if (/failed|error|expired|timed_out|disconnected/i.test(status)) return 'error'
   if (/cancel|interrupt|reconnecting/i.test(status)) return 'warn'
   if (/^(completed|complete|succeeded|success|done|connected)$/i.test(status)) return 'success'
   return ''
 }
-let usage
+let usage: ProviderState['usage']
 function renderUsage() {
   const lines = []
   if (usage?.allowed === false) lines.push('Provider reports access is limited.')
@@ -103,11 +113,11 @@ function renderUsage() {
     for (const value of [limit.primary, limit.secondary]) {
       if (!value) continue
       const resetsAt = value.resetsAt == null ? undefined : value.resetsAt * 1000
-      const stale = outdated({ observedAt: usage.observed, resetsAt }, Date.now())
+      const stale = outdated({ observedAt: usage!.observed, resetsAt }, Date.now())
       lines.push(usageWindowLabel(value, 'Window') + ' · ' + (stale ? 'Refresh usage' :
         remaining(value) + ' left' + (resetsAt ? ' until ' + new Date(resetsAt).toLocaleString() : '')))
     }
-    if (limit.credits && !outdated({ observedAt: usage.observed }, Date.now())) {
+    if (limit.credits && !outdated({ observedAt: usage!.observed }, Date.now())) {
       if (limit.credits.unlimited) lines.push('Unlimited credits')
       else if (limit.credits.balance != null) lines.push('Metered balance · ' + limit.credits.balance)
     }
@@ -118,7 +128,7 @@ function renderUsage() {
 }
 setInterval(renderUsage, 15000)
 click('cancelLogin', () => local('localCancel'))
-function displayLocal(state) {
+function displayLocal(state: ProviderState) {
   usage = state.usage
   renderUsage()
   active = state.active
@@ -134,7 +144,7 @@ function displayLocal(state) {
     const option = element($('catalog'), 'option', model.name)
     option.value = model.id
   }
-  for (const id of ['login', 'check']) $(id).disabled = active
+  for (const id of ['login', 'check']) ($(id) as HTMLButtonElement).disabled = active
   workspaceHost.onConnection?.(state)
 }
 click('folder', async () => { await selectProject('homeAdd'); pane(''); workspaceHost.focus() })
@@ -152,7 +162,7 @@ click('out', async () => {
   dirty = false
   location.reload()
 })
-let polling
+let polling: number | undefined
 click('sign', async () => {
   clearTimeout(polling)
   const { code } = await call('pair')

@@ -1,4 +1,4 @@
-const draft = workspaceHost.editor({
+const draft: Editor = workspaceHost.editor({
   unavailable(owner, candidate) {
     return reviewUnavailable(file, passage, owner, candidate)
   },
@@ -42,9 +42,9 @@ const draft = workspaceHost.editor({
     draft.oninput()
   }
 })
-let file, passage, comments = [], versions = [], dirty = false, pendingWrite, switching = false
+let file: OpenFile, passage: Passage | undefined, comments: CommentNote[] = [], versions: Version[] = [], dirty = false, pendingWrite: Promise<void> | undefined, switching = false
 const retryReview = $('retryReview')
-let retryField
+let retryField: HTMLElement | undefined
 // A pointer retry should not dismiss the inline comment being recovered.
 retryReview.onmousedown = event => { if (event.button === 0) event.preventDefault() }
 retryReview.onclick = () => {
@@ -59,9 +59,9 @@ function checkpoint() {
     $('checkpoint').textContent = 'Keeping draft…'
   }
   flushDraft().catch(error => {
-    if (error.message === 'Session changed') return
+    if (error instanceof Error && error.message === 'Session changed') return
     const active = document.activeElement
-    if ($('Writing').contains(active) && active.matches('textarea,input')) retryField = active
+    if ($('Writing').contains(active) && active instanceof HTMLElement && active.matches('textarea,input')) retryField = active
     $('checkpoint').dataset.tone = 'error'
     $('checkpoint').textContent = 'Draft not saved. Markdown copies omit comments and replies.'
     $('saveCopy').hidden = false
@@ -145,13 +145,13 @@ async function compareDisk() {
   workspaceHost.fileUpdated()
   return true
 }
-async function openDocument(action, args) {
+async function openDocument(action: string, args?: object) {
   if (switching) return
   switching = true
   $('Writing').inert = true
   try {
     if (action !== 'copyMarkdown') await flushDraft()
-    const opened = await call(action, args)
+    const opened = await call(action, args) as OpenFile | undefined
     if (!opened?.name) return
     if (action === 'copyMarkdown') {
       $('saved').textContent = 'Copy saved as ' + opened.name
@@ -207,7 +207,7 @@ async function openDocument(action, args) {
     showSource()
     pane('Writing')
   } catch (error) {
-    if (error.message === 'Session changed') throw error
+    if (error instanceof Error && error.message === 'Session changed') throw error
     if (action === 'takeDiskMarkdown' && workspaceHost.fileUpdated) {
       const changed = await compareDisk().catch(() => false)
       $('saved').dataset.tone = 'error'
@@ -226,7 +226,7 @@ async function openDocument(action, args) {
 }
 click('openFile', () => openDocument('openMarkdown'))
 click('newFile', () => openDocument('newMarkdown'))
-const diskContent = text => file.crlf ? text.replaceAll('\n', '\r\n') : text
+const diskContent = (text: string) => file.crlf ? text.replaceAll('\n', '\r\n') : text
 click('saveCopy', () => openDocument('copyMarkdown', { id: file.id, content: diskContent(draft.value) }))
 click('takeDisk', () => openDocument('takeDiskMarkdown', { id: file.id, disk: file.disk }))
 click('save', async () => {
@@ -245,7 +245,7 @@ click('save', async () => {
     $('saved').textContent = 'Saved'
     renderHistory()
   } catch (error) {
-    if (error.message === 'Session changed') return
+    if (error instanceof Error && error.message === 'Session changed') return
     const changed = await compareDisk().catch(() => false)
     $('saved').dataset.tone = 'error'
     $('saved').textContent = changed ? '' : 'Save unconfirmed. Open the file again to compare or save a new copy.'
@@ -255,7 +255,7 @@ click('save', async () => {
     workspaceHost.updateFileTools?.()
   }
 })
-function setHistoryVisible(open) {
+function setHistoryVisible(open: boolean) {
   $('versions').hidden = !open
   $('history').setAttribute('aria-expanded', String(open))
 }
@@ -289,7 +289,7 @@ click('history', () => {
   renderHistory()
   setHistoryVisible($('versions').hidden)
   if (workspaceHost.disclosure && !$('versions').hidden)
-    $('versions').querySelector('summary, button').focus()
+    $('versions').querySelector<HTMLElement>('summary, button')?.focus()
 })
 for (const command of ['undo', 'redo']) click(command, () => {
   showSource()
@@ -308,7 +308,7 @@ click('preview', () => {
     else {
       const heading = line.match(/^(#{1,6}) /)
       const tag = heading ? 'h' + heading[1].length : /^[-*] /.test(line) ? 'li' : line.startsWith('> ') ? 'blockquote' : 'p'
-      const node = element(reading, tag, '')
+      const node = element(reading, tag as keyof HTMLElementTagNameMap, '')
       const parts = line.replace(/^(#{1,6}|>|[-*]) /, '').split(/(\*\*[^*]+\*\*|`[^`]+`)/)
       for (const part of parts) {
         if (part.startsWith('**') && part.endsWith('**')) element(node, 'strong', part.slice(2, -2))
@@ -333,14 +333,14 @@ function selection() {
   if (draft.hidden || from === to) throw Error('Select a passage in the source first.')
   return { from, to, quote: draft.value.slice(from, to), source: draft.value }
 }
-function focusPassage(saved) {
+function focusPassage(saved: SelectionText) {
   const found = carryPassage(saved.source, saved, draft.value)
   if (found.status !== 'found') throw Error('The passage changed or is ambiguous. Select it again.')
   showSource()
   draft.focus()
   draft.setSelectionRange(found.span.from, found.span.to)
 }
-function discuss(revise) {
+function discuss(revise: boolean) {
   if (!file) throw Error('Open a Markdown file first.')
   const selected = selection()
   const message = revise ? 'Suggest a revision for this passage in ' + file.name +
@@ -357,7 +357,7 @@ function discuss(revise) {
   workspaceHost.updateFileTools?.()
   return ready
 }
-function reviewReply(run) {
+function reviewReply(run: LocalRun) {
   if (!passage || run.revisionId !== passage.id || run.prompt !== passage.prompt ||
       run.status !== 'completed' || !run.output) return
   if (switching || passage.reply === run.output) return
@@ -366,10 +366,11 @@ function reviewReply(run) {
   checkpoint()
 }
 function showSuggestion() {
+  if (!passage?.reply) return
   if (draft.suggest) {
     const found = carryPassage(passage.source, passage, draft.value)
     if (found.status === 'found') {
-      if (draft.suggest(passage, found.span)) return
+      if (draft.suggest({ ...passage, reply:passage.reply }, found.span)) return
     }
   }
   // Unanchored edits are for comparison only, including keyboard activation.
@@ -404,7 +405,7 @@ click('comment', () => {
   $('note').value = ''
   checkpoint()
 })
-function renderComment(saved) {
+function renderComment(saved: CommentNote) {
   const thread = element($('comments'), 'div', '')
   element(thread, 'button', '“' + saved.quote + '”', () => focusPassage(saved))
   for (const message of saved.messages) element(thread, 'p', message)

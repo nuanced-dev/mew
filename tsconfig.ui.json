@@ -4,5 +4,6 @@
     "jsx": "react-jsx",
     "paths": { "@nuanced/ui": ["./out/ui-source/dist/index.d.ts"] }
   },
-  "include": ["shared/**/*.tsx"]
+  "include": ["browser.d.ts", "ui/**/*.ts", "shared/**/*.ts", "shared/**/*.tsx"],
+  "exclude": ["ui/work.ts"]
 }
