@@ -331,9 +331,22 @@ aside:has(#Writing:not([hidden])) {background:var(--surface-app)}
 #workspace.home-stacked .composer-shell{padding-bottom:4px}
 #workspace.home-stacked .composer-textarea{min-height:36px;height:36px;max-height:60px}
 #workspace.home-stacked.home-split .home-divider{margin-block:-5px}
-body[data-size=Large] #homeView :is(.assistant-markdown,.composer-textarea),body[data-size=Large] #fileEditor .cm-content{font-size:17px}
-body[data-size=Compact] #homeView :is(.assistant-markdown,.composer-textarea),body[data-size=Compact] #fileEditor .cm-content{font-size:13px}
-@media(prefers-reduced-motion:reduce){#workspace *,#workspace *::before,#workspace *::after{animation-duration:0s!important;transition-duration:0s!important;scroll-behavior:auto!important}}
+body[data-size=Large] #homeView .nuanced-thread-ui{--document-copy-size:17px}
+body[data-size=Compact] #homeView .nuanced-thread-ui{--document-copy-size:12px}
+body:is([data-size=Large],[data-size=Compact]) #homeView .composer-textarea{font-size:var(--document-copy-size)}
+body[data-size=Large] #fileEditor .cm-content{font-size:17px}
+body[data-size=Compact] #fileEditor .cm-content{font-size:13px}
+/* Important declarations in the shared component layers outrank unlayered
+   rules. Put the accessibility override in the earlier base layer. */
+@layer base {
+  @media (prefers-reduced-motion:reduce) {
+    :root *, :root *::before, :root *::after {
+      animation:none!important;
+      transition:none!important;
+      scroll-behavior:auto!important
+    }
+  }
+}
 
 #workspace #reviewError:not(:empty) {color:var(--error);background:color-mix(in srgb,currentColor 6%,transparent);font-size:12px;padding:7px 12px}
 #homeView .composer-stop-spinner{display:none}

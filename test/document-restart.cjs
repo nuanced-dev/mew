@@ -114,7 +114,10 @@ async function checkStale() {
   await page.waitForFunction(() => ![...document.querySelectorAll('#fileEditor button')].some(button =>
     /^(Accept|Accept edit)$/.test(button.textContent.trim()) && !button.disabled))
   const marker = page.getByRole('button', { name:'Comment: Suggested revision', exact:true })
-  if (await marker.isVisible()) await marker.click()
+  await marker.waitFor()
+  if (await marker.getAttribute('aria-expanded') === 'false') await marker.click()
+  await editor().locator('[role=dialog] .sg-edit button.is-primary:disabled').waitFor({state:'attached'})
+  await editor().locator('button.sg-edit-accept:disabled').waitFor({state:'attached'})
   await editor().getByText(/passage changed/i).first().waitFor()
   assert.equal(await editor().getByRole('button',{name:/^Accept/,disabled:false}).count(),0)
   const disabled = editor().locator('button.sg-edit-accept, .sg-edit button.is-primary')
@@ -134,10 +137,31 @@ async function checkStale() {
   assert(await accept().isEnabled())
 }
 
+async function checkReadingPreferences() {
+  for (const [size, pixels] of [['Large',17], ['Compact',12], ['Default',13]]) {
+    await page.keyboard.press('Meta+,')
+    await page.waitForSelector('#close:focus')
+    await page.selectOption('#textSize',size)
+    await page.waitForFunction(value => document.body.dataset.size === value,size)
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('#homeView .composer-textarea:focus')
+    const sizes = await page.evaluate(() =>
+      ['.chat-message-user','.chat-message-assistant .assistant-markdown','.composer-textarea']
+        .map(selector => getComputedStyle(document.querySelector('#homeView ' + selector)).fontSize))
+    assert.deepEqual(sizes,Array(3).fill(pixels+'px'))
+    const copy = page.locator('#homeView .message-copy-button').first()
+    assert(await copy.evaluate(el => getComputedStyle(el).transitionDuration.split(',').every(t => !parseFloat(t))))
+  }
+  await page.getByRole('button',{name:'Open document',exact:true}).press('Enter')
+  await page.waitForSelector('.cm-content:focus')
+}
+
 async function run() {
   fs.writeFileSync(disk,crlf(source))
   await open(true,'light')
   const fileKey = await page.evaluate(() => file.key)
+  await checkReadingPreferences()
+  assert.equal(await page.evaluate(() => file.key),fileKey)
   await select(phrase,5)
   await page.click('#suggest')
   await page.waitForSelector('#homeView .composer-send:enabled')
@@ -239,6 +263,7 @@ async function run() {
   console.log(JSON.stringify({ revision:require(path.join(app,'package.json')).revision,
     hosts:hosts.size, browsers:browsers.size, isolatedStorage:true, restored:['comment','suggestion reply'],
     storageFailureRecovered:true, staleAcceptBlocked:true, keyboardReject:true, crlfPreserved:true,
+    reducedMotion:true, readingSizes:[12,13,17],
     exactOccurrence:6, total:11, signOutCleared:true, errors }))
 }
 run().catch(error => { console.error(error); process.exitCode = 1 }).finally(async () => {
