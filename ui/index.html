@@ -89,6 +89,11 @@
     <section id="Writing">
       <button id="newFile">New Markdown…</button>
       <button id="openFile">Open Markdown…</button>
+      <details id="library"><summary>Find or recover a draft</summary>
+        <label>Opened documents and comments<input id="findDocument" type="search"></label>
+        <small>Only files opened here. Sign-out clears recovery data.</small>
+        <div id="documents"></div>
+      </details>
       <strong id="filename"></strong>
       <div class="tools">
         <button id="undo">Undo</button><button id="redo">Redo</button>
@@ -97,7 +102,12 @@
       <div id="versions" hidden></div>
       <div id="reading" hidden></div>
       <textarea id="draft" disabled aria-label="Markdown"></textarea>
-      <div id="saved"></div>
+      <div id="saved" role="status"></div>
+      <small id="checkpoint" role="status"></small>
+      <details id="conflict" hidden><summary>Compare with disk</summary><pre id="disk"></pre>
+        <button id="takeDisk">Use disk version and keep draft in History</button>
+      </details>
+      <button id="saveCopy" hidden>Save draft as a new file…</button>
       <div class="tools"><button id="save">Save</button><button id="expand">Resize</button>
       <button id="discuss">Discuss</button><button id="suggest">Suggest</button>
       </div>

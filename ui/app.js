@@ -101,7 +101,7 @@ function filterRuns() {
   const query = $('runSearch').value.trim().toLowerCase()
   let count = 0
   for (const view of [...localViews.values(), ...cards.values()]) {
-    view.link.hidden = !!query && ![view.link.textContent, view.box.firstChild.textContent,
+    view.link.hidden = view.box.hidden || !!query && ![view.link.textContent, view.box.firstChild.textContent,
       view.label.textContent, view.result.textContent].join(' ').toLowerCase().includes(query)
     if (!view.link.hidden) count++
   }
@@ -277,8 +277,10 @@ function enter(state) {
   reconnect().catch(report)
 }
 click('out', async () => {
+  if (switching || !confirm('Signing out removes all local drafts, reviews, history, automations and pending requests. Save your files and check outstanding work first. Sign out?')) return
   epoch++
   await call('logout')
+  dirty = false
   location.reload()
 })
 let polling

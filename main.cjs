@@ -1,4 +1,5 @@
 const { app, BrowserWindow, ipcMain, safeStorage, shell, dialog } = require('electron')
+const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 const { cloud } = require('./cloud.cjs')
@@ -17,17 +18,54 @@ else app.whenReady().then(() => {
     if (!safeStorage.isEncryptionAvailable() ||
         (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) throw Error()
   }
-  const store = {
+  function encrypted(file) {
+    return {
+      read() {
+        if (!fs.existsSync(file)) return null
+        check()
+        return JSON.parse(safeStorage.decryptString(fs.readFileSync(file)))
+      },
+      write(value) {
+        if (!value) return fs.rmSync(file, { force: true })
+        check()
+        const temp = file + '.' + crypto.randomUUID() + '.tmp'
+        try {
+          fs.writeFileSync(temp, safeStorage.encryptString(JSON.stringify(value)), { flag: 'wx', mode: 0o600, flush: true })
+          fs.renameSync(temp, file)
+        } finally { fs.rmSync(temp, { force: true }) }
+      }
+    }
+  }
+  const store = encrypted(file)
+  let library
+  function documentPrefix() {
+    if (!library) {
+      const session = store.read()
+      if (!session) throw Error()
+      const key = crypto.randomUUID()
+      store.write({ ...session, library: key })
+      library = key
+    }
+    if (!/^[a-f0-9-]{36}$/.test(library)) throw Error()
+    return 'writing-' + library + '-'
+  }
+  function documentFiles() {
+    const prefix = documentPrefix()
+    return fs.readdirSync(root).filter(name => name.startsWith(prefix) && /^[a-f0-9-]{36}\.bin$/.test(name.slice(prefix.length)))
+  }
+  const documents = {
     read() {
-      if (!fs.existsSync(file)) return null
-      check()
-      return JSON.parse(safeStorage.decryptString(fs.readFileSync(file)))
+      const records = {}
+      for (const name of documentFiles()) {
+        const record = encrypted(path.join(root, name)).read()
+        if (!record || name !== documentPrefix() + record.key + '.bin') throw Error()
+        records[record.key] = record
+      }
+      return records
     },
-    write(value) {
-      if (!value) return fs.rmSync(file, { force: true })
-      check()
-      fs.writeFileSync(file + '.tmp', safeStorage.encryptString(JSON.stringify(value)), { mode: 0o600 })
-      fs.renameSync(file + '.tmp', file)
+    write(records, key) {
+      if (!/^[a-f0-9-]{36}$/.test(key)) throw Error()
+      encrypted(path.join(root, documentPrefix() + key + '.bin')).write(records[key])
     }
   }
   let api, supervisor, history
@@ -43,14 +81,22 @@ else app.whenReady().then(() => {
       const session = store.read()
       if (session) {
         history = session.home && { ...session.home }
+        library = session.library
+        delete session.library
         delete session.home
       }
       return session
     },
-    write(session) { store.write(session && { ...session, home: history }) }
+    write(session) {
+      if (!session && library) {
+        for (const name of documentFiles()) fs.unlinkSync(path.join(root, name))
+        library = undefined
+      }
+      store.write(session && { ...session, home: history, library })
+    }
   }
   const timer = setInterval(() => supervisor?.tick().catch(() => {}), 1500)
-  const edit = require('./writing.cjs').writing(dialog)
+  const edit = require('./writing.cjs').writing(dialog, documents)
   const agent = local(root, dialog)
   const win = new BrowserWindow({
     // Native startup surface, before the system-themed renderer paints.

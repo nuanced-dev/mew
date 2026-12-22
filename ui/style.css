@@ -176,3 +176,8 @@ nav [aria-pressed=true] {background:var(--surface-interactive-hover);color:var(-
   #workToggle {gap:5px;font-size:12px}
   aside {position:absolute;inset:44px 0 0;width:100%;z-index:2}
 }
+
+#disk {white-space:pre-wrap;overflow-wrap:anywhere;max-height:35vh;overflow:auto}
+#documents {max-height:32vh;overflow:auto}
+#library,#conflict {padding:8px 0}
+#localProjects details {padding:6px 10px}

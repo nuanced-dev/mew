@@ -1,47 +1,140 @@
 const fs = require('node:fs')
 const path = require('node:path')
-function writing(dialog) {
-  let file, generation = 0
-  return async (action, args) => {
-    if (action === 'clear') { generation++; file = undefined; return }
-    if (action === 'newMarkdown') {
-      const attempt = ++generation
-      const choice = await dialog.showSaveDialog({ title: 'Create a new Markdown file', defaultPath: 'Untitled.md',
-        filters: [{ name: 'Markdown', extensions: ['md', 'markdown'] }] })
-      if (choice.canceled || attempt !== generation) return
-      const target = choice.filePath
-      if (!/\.(md|markdown)$/i.test(target)) throw Error()
-      const fd = fs.openSync(target, 'wx', 0o600)
-      try {
-        const { dev, ino } = fs.fstatSync(fd)
-        file = { target, original: '', dev, ino, id: crypto.randomUUID() }
-        return { id: file.id, name: path.basename(target), original: '' }
-      } finally { fs.closeSync(fd) }
-    }
-    if (action === 'openMarkdown') {
-      const attempt = ++generation
-      const choice = await dialog.showOpenDialog({ properties: ['openFile'],
-        filters: [{ name: 'Markdown', extensions: ['md', 'markdown'] }] })
-      if (choice.canceled || generation !== attempt) return
-      const target = choice.filePaths[0]
-      const stat = fs.lstatSync(target)
-      if (!/\.(md|markdown)$/i.test(target) || !stat.isFile() || stat.size > 2000000) throw Error()
-      const original = fs.readFileSync(target, 'utf8')
-      file = { target, original, dev: stat.dev, ino: stat.ino, id: crypto.randomUUID() }
-      return { id: file.id, name: path.basename(target), original }
-    }
-    if (action !== 'saveMarkdown' || !file || file.id !== args.id || args.original !== file.original) throw Error()
-    if (typeof args.content !== 'string' || Buffer.byteLength(args.content) > 2000000) throw Error()
-    const fd = fs.openSync(file.target, fs.constants.O_RDWR | fs.constants.O_NOFOLLOW)
+
+const filters = [{ name: 'Markdown', extensions: ['md', 'markdown'] }]
+const normalize = text => text.replaceAll('\r\n', '\n')
+function validate(text) {
+  if (typeof text !== 'string' || Buffer.byteLength(text) > 2000000) throw Error()
+}
+function inspect(target, writable = false) {
+  const stat = fs.lstatSync(target)
+  if (!stat.isFile() || stat.size > 2000000) throw Error()
+  const fd = fs.openSync(target, (writable ? fs.constants.O_RDWR : fs.constants.O_RDONLY) |
+    fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
+  try {
+    const { dev, ino, size, nlink, mode, uid } = fs.fstatSync(fd)
+    if (stat.dev !== dev || stat.ino !== ino || size > 2000000 ||
+        (writable && (nlink !== 1 || uid !== process.getuid() || !(mode & 0o200)))) throw Error()
+    const bytes = fs.readFileSync(fd)
+    const original = bytes.toString()
+    if (!bytes.equals(Buffer.from(original))) throw Error()
+    return { dev, ino, original, mode }
+  } finally { fs.closeSync(fd) }
+}
+
+function replace(file, content) {
+  const verify = () => {
+    const current = inspect(file.target, true)
+    if (current.dev !== file.dev || current.ino !== file.ino || current.original !== file.original ||
+        current.mode !== file.mode) throw Error()
+  }
+  verify()
+  const temp = path.join(path.dirname(file.target), '.mew-' + crypto.randomUUID())
+  const fd = fs.openSync(temp, 'wx', 0o600)
+  try {
     try {
-      const stat = fs.fstatSync(fd)
-      if (stat.dev !== file.dev || stat.ino !== file.ino ||
-          fs.readFileSync(fd, 'utf8') !== file.original) throw Error()
-      const data = Buffer.from(args.content)
-      if (fs.writeSync(fd, data, 0, data.length, 0) !== data.length) throw Error()
-      fs.ftruncateSync(fd, data.length)
-      file.original = args.content
+      fs.writeFileSync(fd, content)
+      fs.fchmodSync(fd, file.mode & 0o777)
+      fs.fsyncSync(fd)
     } finally { fs.closeSync(fd) }
+    verify()
+    fs.renameSync(temp, file.target)
+  } catch (error) {
+    fs.rmSync(temp, { force: true })
+    throw error
+  }
+}
+
+function writing(dialog, storage) {
+  let file, records, generation = 0
+  function put(record) {
+    const next = { ...records, [record.key]: record }
+    storage?.write(next, record.key)
+    records = next
+  }
+  function open(record, disk) {
+    const id = crypto.randomUUID()
+    file = { ...disk, target: record.target, key: record.key, id, detached: !disk }
+    const { original, draft, versions, review } = record
+    return { id, name: path.basename(record.target), original, draft, versions, review,
+      detached: !disk, conflict: !!disk && disk.original !== original, disk: disk?.original }
+  }
+  return async (action, args = {}) => {
+    if (action === 'clear') { generation++; file = records = undefined; return }
+    records ??= storage?.read() ?? {}
+    if (action === 'searchMarkdown') {
+      const term = args.query.trim().toLowerCase()
+      return Object.values(records).filter(r => [path.basename(r.target), r.draft,
+        ...(r.review?.comments ?? []).flatMap(c => [c.quote, ...c.messages])]
+        .some(s => s.toLowerCase().includes(term)))
+        .sort((a, b) => b.updated - a.updated)
+        .map(r => ({ key: r.key, name: r.target, dirty: normalize(r.original) !== r.draft }))
+    }
+    if (action === 'recoverMarkdown') {
+      const record = Object.values(records).find(r => r.key === args.key)
+      if (!record) throw Error()
+      generation++
+      return open(record)
+    }
+    if (['openMarkdown', 'newMarkdown', 'copyMarkdown'].includes(action)) {
+      const attempt = ++generation
+      const create = action !== 'openMarkdown'
+      const copy = action === 'copyMarkdown'
+      if (copy && (!file || file.id !== args.id)) throw Error()
+      const choice = create ? await dialog.showSaveDialog({ title: 'Create a new Markdown file',
+        defaultPath: 'Untitled.md', filters }) : await dialog.showOpenDialog({ properties: ['openFile'], filters })
+      if (choice.canceled || generation !== attempt) return
+      const target = create ? choice.filePath : choice.filePaths[0]
+      if (!/\.(md|markdown)$/i.test(target)) throw Error()
+      const cached = Object.values(records).find(r => r.target === target)
+      if (create) {
+        if (cached) throw Error()
+        const text = copy ? args.content : ''
+        validate(text)
+        fs.writeFileSync(target, text, { flag: 'wx', mode: 0o600, flush: true })
+      }
+      if (copy) return { name: path.basename(target) }
+      const disk = inspect(target)
+      const record = cached ?? { key: crypto.randomUUID(), target, versions: [] }
+      const clean = !cached || normalize(cached.original) === cached.draft || normalize(disk.original) === cached.draft
+      const next = { ...record, updated: Date.now() }
+      if (clean) {
+        next.original = disk.original
+        next.draft = normalize(disk.original)
+      }
+      put(next)
+      return open(next, disk)
+    }
+    if (!file || file.id !== args.id) throw Error()
+    const record = records[file.key]
+    if (action === 'draftMarkdown') {
+      validate(args.draft)
+      if (!Array.isArray(args.review?.comments) || args.review.comments.some(c =>
+        typeof c.quote !== 'string' || !Array.isArray(c.messages) || c.messages.some(m => typeof m !== 'string'))) throw Error()
+      put({ ...record, draft: args.draft, review: args.review, updated: Date.now() })
+      return
+    }
+    if (action === 'takeDiskMarkdown' && !file.detached) {
+      const disk = inspect(file.target)
+      if (disk.original !== file.original || disk.dev !== file.dev || disk.ino !== file.ino) throw Error()
+      const versions = [{ text: record.draft, time: new Date().toLocaleString() }, ...record.versions].slice(0, 20)
+      const next = { ...record, original: disk.original, draft: normalize(disk.original), versions }
+      put(next)
+      return open(next, disk)
+    }
+    if (action !== 'saveMarkdown' || file.detached || args.original !== record.original ||
+        file.original !== record.original) throw Error()
+    validate(args.content)
+    const draft = normalize(args.content)
+    const versions = [{ text: normalize(record.original), time: new Date().toLocaleString() },
+      ...record.versions].slice(0, 20)
+    // A crash after rename is recognized on reopen.
+    put({ ...record, draft, updated: Date.now() })
+    replace(file, args.content)
+    Object.assign(file, inspect(file.target))
+    if (file.original !== args.content) throw Error()
+    put({ ...records[file.key], versions, original: args.content })
+    return { versions }
   }
 }
 module.exports = { writing }

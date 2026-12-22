@@ -22,6 +22,26 @@ const tools = [
 
 function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
   const data = saved ?? { projects: [], runs: [], sessions: {}, selected: 'home' }
+  const books = data.threadBooks ??= {}
+  function book(id) {
+    return books[id] ??= { current: id, entries: [{ id, name: 'Original thread' }] }
+  }
+  function changeThread(action, project, args) {
+    if (!project.path || agents.has(project.id)) throw Error()
+    const group = book(project.id)
+    if (args.current !== group.current) throw Error()
+    const entry = group.entries.find(t => t.id === args.thread)
+    if (action === 'homeNewThread') {
+      const id = crypto.randomUUID()
+      group.entries.push({ id, name: 'Thread ' + (group.entries.length + 1) })
+      group.current = id
+    } else if (!entry) throw Error()
+    else if (action === 'homeRestoreThread') group.current = entry.id
+    else {
+      if (typeof args.name !== 'string' || !args.name.trim() || args.name.length > 100) throw Error()
+      entry.name = args.name.trim()
+    }
+  }
   const agents = new Map()
   const questions = new Map()
   const locked = new Set()
@@ -82,9 +102,18 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
   async function start(id, options) {
     const project = find(id)
     if (agents.has(id) || !options.prompt?.trim()) throw Error()
-    const run = { id: crypto.randomUUID(), project: id, name: project.name, automation: options.automation, revisionId: options.revisionId, prompt: options.prompt,
+    const group = id === 'home' || options.automation ? id : book(id).current
+    const scope = JSON.stringify([options.model || '', !!options.writable && !!project.path, options.approval || 'on-request'])
+    const run = { id: crypto.randomUUID(), project: id, group, scope, name: project.name, automation: options.automation, revisionId: options.revisionId, prompt: options.prompt,
       active: true, status: 'Starting', at: Date.now(), output: '' }
     const agent = makeAgent(root, dialog, undefined, {
+      threadGroup: group === id ? undefined : group,
+      recent() {
+        const turns = data.runs.filter(r => r.project === id && (r.group ?? id) === group &&
+          (!r.scope || r.scope === scope) && !r.automation && r.status === 'completed').slice(-8)
+        if (!turns.length) return
+        return JSON.stringify(turns.map(r => ({ user: r.prompt.slice(-1000), reply: r.output.slice(-1500) }))).slice(-20000)
+      },
       folder: project.path, unattended: !!options.automation, sessions: options.automation ? undefined : data.sessions, persist,
       ...(options.automation && jobs.context(run, spec)),
       ...(id === 'home' && { tools, tool, instructions:
@@ -92,7 +121,12 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
     })
     data.runs.push(run)
     agents.set(id, { agent, run })
-    persist()
+    try { persist() } catch (error) {
+      agents.delete(id)
+      agent.stop()
+      data.runs.pop()
+      throw error
+    }
     try {
       const state = await agent.invoke('localStart', options)
       update(run, state)
@@ -124,6 +158,13 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
   async function invoke(action, args = {}) {
     if (closed) throw Error()
     const id = args.id
+    if (['homeNewThread', 'homeRestoreThread', 'homeRenameThread'].includes(action)) {
+      const project = find(id)
+      const old = structuredClone(book(id))
+      try { changeThread(action, project, args); persist() }
+      catch (error) { books[id] = old; throw error }
+      return invoke('homeState')
+    }
     if (action === 'homePriorities') today.update(args)
     else if (action === 'homePreferences') {
       if (!/^[\w.-]*$/.test(args.model)) throw Error()
@@ -156,10 +197,15 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
           await approve('Remove clean worktree and keep its branch?', project.path)
           await removeTree(root, project)
         }
+        delete books[id]
+        for (const key of Object.keys(data.sessions)) {
+          if (JSON.parse(key)[0] === project.path) delete data.sessions[key]
+        }
         data.projects = data.projects.filter(p => p.id !== id)
         if (data.selected === id) data.selected = 'home'
       } finally { locked.delete(id) }
     } else if (action === 'homeStart') {
+      if (args.current && book(find(id).id).current !== args.current) throw Error()
       const { prompt, model, approval, revisionId, writable } = args
       await start(id, { prompt, model, approval, revisionId, writable: !!writable && !revisionId })
     } else if (action === 'homeAnswer') {
@@ -175,7 +221,7 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
     } else if (action !== 'homeState') throw Error()
     if (action !== 'homeState' && action !== 'homePriorities') persist()
     await tick()
-    return { questions: Object.fromEntries(questions), today: today.read(), automationModel: data.automationModel, childModel: data.childModel, approval: data.approval, automations: jobs.list(), projects: projects(), selected: data.selected, runs: data.runs }
+    return { questions: Object.fromEntries(questions), today: today.read(), automationModel: data.automationModel, childModel: data.childModel, approval: data.approval, automations: jobs.list(), projects: projects(), threadBooks: books, selected: data.selected, runs: data.runs }
   }
   function stop() {
     closed = true

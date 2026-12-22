@@ -116,3 +116,27 @@ test('New Markdown refuses replacement and oversized saves, and respects sign-ou
   assert.equal(await pending, undefined)
   assert.equal(fs.existsSync(filePath + '.md'), false)
 })
+
+test('only a missing resume can fall back and an uncertain turn never retries', async t => {
+  const root = fixture(t)
+  for (const missing of [false, true]) {
+    const calls = []
+    const proc = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), kill() {} })
+    proc.stdin.on('data', data => {
+      const { id, method } = JSON.parse(data)
+      calls.push(method)
+      const error = method === 'thread/resume' || method === 'turn/start'
+        ? { message: missing ? 'no rollout found for thread id old' : 'permission denied' } : undefined
+      if (id) proc.stdout.write(JSON.stringify({ id, error, result: { thread: { id: 'new' } } }) + '\n')
+    })
+    const key = JSON.stringify([path.join(root, 'Home'), '', 'read-only', 'on-request'])
+    const sessions = { [key]: 'old' }
+    const agent = local(root, {}, () => proc, { sessions, persist() {} })
+    const state = await agent.invoke('localStart', { prompt: 'Once' })
+    assert.match(state.status, missing ? /unconfirmed/ : /Nothing sent/)
+    for (const method of ['thread/start', 'turn/start'])
+      assert.equal(calls.filter(m => m === method).length, Number(missing))
+    assert.equal(sessions[key], missing ? 'new' : 'old')
+    agent.stop()
+  }
+})

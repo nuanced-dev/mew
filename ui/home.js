@@ -5,6 +5,29 @@ async function selectProject(action, id) {
   await syncHome(action, { id })
   $('write').checked = false
 }
+function threadControls(row, item, state) {
+  const group = state.threadBooks?.[item.id] || { current: item.id, entries: [{ id: item.id, name: 'Original thread' }] }
+  const active = group.entries.find(t => t.id === group.current)
+  const details = element(row, 'details', '')
+  element(details, 'summary', 'Thread · ' + active.name)
+  if (state.runs.some(r => r.active && r.project === item.id)) {
+    element(details, 'small', 'Finish the active task to change threads.')
+    return
+  }
+  function change(action, extra = {}) {
+    return syncHome(action, { id: item.id, current: group.current, ...extra })
+  }
+  const title = element(details, 'input', '')
+  title.value = active.name
+  title.maxLength = 100
+  title.setAttribute('aria-label', 'Thread name')
+  element(details, 'button', 'Rename thread', () => change('homeRenameThread', { thread: active.id, name: title.value }))
+  element(details, 'button', 'Archive and start fresh', () => change('homeNewThread'))
+  for (const entry of group.entries) {
+    if (entry.id !== group.current)
+      element(details, 'button', 'Restore ' + entry.name, () => change('homeRestoreThread', { thread: entry.id }))
+  }
+}
 async function syncHome(action = 'homeState', args) {
   if (action === 'homeState' && mutations) return
   const current = ++revision
@@ -20,7 +43,7 @@ async function syncHome(action = 'homeState', args) {
   }
   localHome = state
   renderJobs(state.automations || [])
-  const signature = JSON.stringify([state.projects, state.selected])
+  const signature = JSON.stringify([state.projects, state.selected, state.threadBooks, state.runs.filter(r => r.active).map(r => r.project)])
   if (signature !== projectList) {
     projectList = signature
     const list = $('localProjects')
@@ -33,6 +56,7 @@ async function syncHome(action = 'homeState', args) {
       button.title = item.path || 'Persistent local conversation'
       if (item.path) {
         element(row, 'small', item.branch || item.path)
+        threadControls(row, item, state)
         if (!item.source) element(row, 'button', 'New worktree', () => selectProject('homeTree', item.id))
         element(row, 'button', item.source ? 'Remove clean worktree' : 'Forget folder',
           () => selectProject('homeRemove', item.id))
@@ -52,6 +76,8 @@ async function syncHome(action = 'homeState', args) {
       view.link = element($('runs'), 'button', run.name + ' · ' + run.prompt.slice(0, 40), () => openRun(view))
       localViews.set(run.id, view)
     }
+    const group = state.threadBooks?.[run.project]
+    view.box.hidden = !!group && !run.automation && (run.group ?? run.project) !== group.current
     view.box.firstChild.textContent = run.prompt
     view.label.dataset.tone = statusTone(run.status)
     view.label.textContent = run.name + ' · Local · ' + run.status
@@ -73,9 +99,9 @@ async function sendLocal(prompt) {
   const running = localHome.runs.find(r => r.project === id && r.active)
   const revisionId = passage?.prompt === prompt && !passage.sent ? passage.id : undefined
   if (revisionId && running) throw Error('Finish this task before requesting a revision.')
-  if (revisionId) passage.sent = true
+  if (revisionId) { passage.sent = true; checkpoint() }
   if (running) await syncHome('homeSteer', { id: running.id, prompt })
-  else await syncHome('homeStart', { id, prompt, revisionId, approval: $('approval').value, writable: !revisionId && $('write').checked, model: $('model').value.trim() })
+  else await syncHome('homeStart', { id, current: id === 'home' ? undefined : localHome.threadBooks?.[id]?.current ?? id, prompt, revisionId, approval: $('approval').value, writable: !revisionId && $('write').checked, model: $('model').value.trim() })
 }
 setInterval(() => {
   if (localHome && !$('workspace').hidden) syncHome().catch(report)
