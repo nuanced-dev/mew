@@ -130,10 +130,84 @@ const service = http.createServer(async (req,res) => {
   send({receipt:events.at(-1)})
 })
 const browsers = [], errors = []
+function mobileDocument() {
+  return `<meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-local'; script-src 'nonce-local'; form-action 'none'">
+    <style nonce="local">body{margin:0;font:17px system-ui}${read(ios+'/run-review.css')}${read(ios+'/sessions.css')}</style><body>
+    <script nonce="local">window.webkit={messageHandlers:{sessions:{postMessage:window.sessionCall}}};${read(ios+'/sessions.js')}
+    ${read(ios+'/run-review.js')}</script></body>`
+}
+
+async function checkMobileOpening(context) {
+  for (const action of ['dismiss','reject','denied']) {
+    const page = await context.newPage()
+    page.setDefaultTimeout(5000)
+    page.on('pageerror', error => errors.push(error.message))
+    await page.evaluate(() => {
+      window.requests = []
+      window.closes = 0
+      window.sessionCall = async data => {
+        if (data.restore) return new Promise((resolve, reject) => {
+          window.restore = resolve
+          window.decline = () => reject(new Error('No project pointer'))
+        })
+        if (data.close) return ++window.closes > 1
+        window.requests.push(data.body.op)
+        return { value:{ projects:[
+          { projectId:'00000000-0000-4000-8000-000000000001', name:'Weather stations', role:'member' },
+          { projectId:'00000000-0000-4000-8000-000000000002', name:'Tide charts', role:'owner' }
+        ] } }
+      }
+    })
+    await page.setContent(mobileDocument())
+    const done = page.getByRole('button',{ name:'Done',exact:true })
+    await done.waitFor()
+    assert(await done.isEnabled())
+    const title = await page.locator('#heading').boundingBox()
+    const close = await done.boundingBox()
+    assert(close.height >= 44 && title.x + title.width <= close.x)
+    assert(Math.abs(title.y + title.height / 2 - close.y - close.height / 2) < 1)
+    assert(await page.locator('#findProjects').isHidden())
+    assert(await page.locator('#compose').isHidden())
+    if (action === 'dismiss') {
+      await capture(page,'opening')
+      await done.press('Enter')
+      await page.getByText(/Could not close shared sessions/).waitFor()
+      await done.click()
+      await page.locator('#sessions').waitFor({state:'hidden'})
+      await page.evaluate(() => window.restore(''))
+      assert(await page.locator('#sessions').isHidden())
+      assert.equal(await page.evaluate(() => window.closes),2)
+    } else {
+      if (action === 'denied') {
+        await page.evaluate(() => window.restore({status:401}))
+        await page.getByText(/Sign in again/).waitFor()
+      } else {
+        await page.evaluate(() => window.decline())
+        await page.getByText(/Could not restore your last project/).waitFor()
+        await capture(page,'restore-error')
+      }
+      assert(await done.isEnabled())
+    }
+    assert.deepEqual(await page.evaluate(() => window.requests),[])
+    if (action === 'reject') {
+      await page.getByRole('button',{name:'Refresh projects'}).click()
+      const project = page.getByRole('button',{name:'Weather stations · member'})
+      await project.waitFor()
+      assert.deepEqual(await page.evaluate(() => window.requests),['projects'])
+      await done.click()
+      await page.getByText(/Could not close shared sessions/).waitFor()
+      assert(await project.isHidden())
+    }
+    await page.close()
+  }
+}
+
 async function client(engine, width, height, mobile) {
   const browser = await engine.launch({ headless:true, executablePath:mobile ? process.env.WEBKIT : process.env.CHROME })
   browsers.push(browser)
-  const page = await browser.newPage({ viewport:{width,height}, isMobile:mobile, reducedMotion:'reduce' })
+  const context = await browser.newContext({ viewport:{width,height}, isMobile:mobile, reducedMotion:'reduce' })
+  const page = await context.newPage()
   page.setDefaultTimeout(9000)
   page.on('pageerror',e => { errors.push(e.message); console.error(e.message) })
   const invoke = cloud({read:()=>({token:mobile?'lee':'sam',history:[]})}, null, (url,options) => {
@@ -147,9 +221,7 @@ async function client(engine, width, height, mobile) {
     catch(e) { return {status:e.status || 0, unsupported:e.unsupported} }
   })
   if (mobile) {
-    await page.setContent(`<meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;font:17px system-ui}${read(ios+'/run-review.css')}${read(ios+'/sessions.css')}</style><body>
-      <script>window.webkit={messageHandlers:{sessions:{postMessage:window.sessionCall}}};${read(ios+'/sessions.js')}
-      ${read(ios+'/run-review.js')}</script>`)
+    await page.setContent(mobileDocument())
   } else {
     const { composer } = require(require('node:path').resolve(mac,'preferences.cjs'))
     let profile = { history:[] }
@@ -229,6 +301,7 @@ async function run() {
   await a.click('#names')
   await message(a,'Should the proof cover wire decoding?')
   let b = await client(webkit,390,844,true)
+  await checkMobileOpening(b.context())
   await b.getByText('Join · Delta reconstruction',{exact:false}).waitFor()
   await capture(b,'join')
   await b.getByText('Join · Delta reconstruction',{exact:false}).click()
@@ -480,7 +553,7 @@ async function run() {
   await capture(b,'narrow')
   await b.setViewportSize({width:430,height:900})
   await b.emulateMedia({colorScheme:'dark',reducedMotion:'reduce'})
-  await b.addStyleTag({content:'body{font-size:23px}'})
+  await b.evaluate(() => { document.body.style.fontSize = '23px' })
   await b.waitForFunction(() => {
     const field = document.querySelector('#compose textarea')
     return field.clientHeight >= field.scrollHeight && !field.scrollTop
@@ -610,6 +683,7 @@ async function run() {
     actions:events.map(e=>e.kind),legacy:true,manualRetryAfterReload:true,duplicateMessages:0,
     agentRetry:{changedPinBeforeSendBlocked:true,changedRunBlocked:true,storageFailurePreservedId:true,
       unchangedRequestReused:true,duplicateInvocations:0},
+    mobileOpening:{doneBeforeRestore:true,closeRetried:true,lateRestoreIgnored:true,denialBlocked:true,refreshRecovered:true},
     recipientChangesBlocked:['checkpoint','credentials','steer','unaddressed'],viewOnlyCleared:true,accessCleared:true,errors}))
 }
 run().finally(async()=>{ for (const b of browsers) await b.close(); service.close() })

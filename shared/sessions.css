@@ -115,6 +115,8 @@
   #sessions header.row{flex-wrap:wrap}
   #sessions header button{min-height:38px}
 }
+#sessions #back[hidden] + #heading{order:0;flex:1}
+dialog#sessions #back[hidden] ~ #leave{min-height:44px}
 
 /* The session rail owns the gutters, including when the Docs host is split. */
 #workspace #sessions .composer-wrap{padding:0;background:transparent}

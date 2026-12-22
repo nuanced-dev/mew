@@ -409,7 +409,12 @@
     status('')
     controls()
   }
-  function close() {
+  function clearDirectory() {
+    projectId = projectRole = undefined
+    el('projectsList').replaceChildren()
+    el('projectName').textContent = el('titleField').value = ''
+  }
+  async function close() {
     if (mobile && input.value && !pending && el('leave').textContent !== 'Discard draft') {
       status('Your session draft stays on this screen only. Choose Discard draft to leave.')
       el('leave').textContent = 'Discard draft'
@@ -424,13 +429,24 @@
     if (mobile && room) drafts.delete(cacheKey())
     else rememberSelection()
     reset()
-    if (mobile) dialog.close()
-    else {
+    if (mobile) {
+      const ticket = generation
+      clearDirectory()
+      show('findProjects', false)
+      status('Closing shared sessions…')
+      let closed
+      try { closed = await mobile.postMessage({ close:true }) } catch {}
+      if (ticket !== generation) return
+      if (closed === true) dialog.close()
+      else {
+        show('findProjects', true)
+        status('Could not close shared sessions. Try Done again.')
+      }
+    } else {
       dialog.hidden = true
       dialog.removeAttribute('open')
       workspaceHost.focus()
     }
-    mobile?.postMessage({ close: true })
   }
   function button(parent, label, action, style = '') {
     const node = document.createElement('button')
@@ -596,9 +612,7 @@
         drafts.clear()
         remember('')
       }
-      projectId = projectRole = undefined
-      el('projectsList').replaceChildren()
-      el('projectName').textContent = el('titleField').value = ''
+      clearDirectory()
       show('findProjects', !missing)
       publish('')
       online = false
@@ -1074,11 +1088,27 @@
     }
   }
   dialog.oncancel = event => { event.preventDefault(); close() }
-  function start(resume = false) {
+  async function start(resume = false) {
     homeRead++
     reset()
-    if (mobile) dialog.showModal()
-    else {
+    if (mobile) {
+      // The sheet must be dismissible even while the host reads its private
+      // project pointer. Closing invalidates any late reply before discovery.
+      const ticket = generation
+      show('findProjects', false)
+      status('Opening shared sessions…')
+      dialog.showModal()
+      let saved
+      try { saved = await mobile.postMessage({ restore:true }) } catch {}
+      if (ticket !== generation) return
+      if (typeof saved !== 'string') {
+        show('findProjects', true)
+        status(saved?.status === 401 ? 'Sign in again to open shared projects.'
+          : 'Could not restore your last project. Refresh to choose a project.')
+        return
+      }
+      pin = saved
+    } else {
       pane('')
       dialog.hidden = false
       dialog.setAttribute('open','')
@@ -1087,7 +1117,7 @@
     discover(resume)
   }
   if (mobile) {
-    mobile.postMessage({ restore:true }).then(value => { pin = value || ''; start(true) })
+    start(true)
   } else {
     document.getElementById('openSessions').onclick = () => start()
     window.resumeShared = document.getElementById('pinnedSession').onclick = () => start(true)
