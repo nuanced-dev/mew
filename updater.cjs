@@ -8,6 +8,9 @@ const { pipeline } = require('node:stream/promises')
 const { execFileSync } = require('node:child_process')
 const { repository, archive, manifest, newer, validate } = require('./release.cjs')
 
+const installed = require('./package.json')
+const channel = installed.renderer === 'shared' ? require('./channel.cjs') : undefined
+
 async function response(url, transport, timeout) {
   const result = await transport(url, { signal: AbortSignal.timeout(timeout) })
   if (!result.ok || !result.body) throw Error('Release download failed')
@@ -43,7 +46,9 @@ async function latest(current, transport = fetch) {
     if (page >= 20) throw Error('Incomplete release list')
   }
   if (best === current) return
-  return validate(await json(asset(best, manifest), transport, 65536), best)
+  const candidate = await json(asset(best, manifest), transport, 65536)
+  if (channel) return channel.eligible(installed, candidate, best)
+  return validate(candidate, best)
 }
 
 async function download(update, file, transport = fetch) {
@@ -63,6 +68,7 @@ async function download(update, file, transport = fetch) {
 
 // Squirrel.Mac receives only the verified bytes. It checks the app signature.
 async function stage(native, update, transport = fetch) {
+  if (channel) channel.eligible(installed, update, update.version)
   const dir = await mkdtemp(join(tmpdir(), 'mew-update-'))
   const file = join(dir, archive)
   const path = '/' + randomUUID()
@@ -83,6 +89,7 @@ async function stage(native, update, transport = fetch) {
   })
   try {
     await download(update, file, transport)
+    if (channel) await channel.verifyArchive(file, update)
     await new Promise((resolve, reject) => {
       server.once('error', reject)
       server.listen(0, '127.0.0.1', resolve)
@@ -115,12 +122,14 @@ async function stage(native, update, transport = fetch) {
 }
 
 function installUpdates({ app, Menu, MenuItem, autoUpdater, dialog }) {
-  if (process.platform !== 'darwin' || process.arch !== 'arm64' || !app.isPackaged) return
+  if (installed.localOnly || installed.verificationOnly || process.platform !== 'darwin' || process.arch !== 'arm64' || !app.isPackaged) return
   try {
     execFileSync('/usr/bin/codesign', ['--verify', '-R',
       '=identifier "dev.nuanced.mew" and anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists',
       join(process.execPath, '../../..')], { stdio: 'ignore' })
   } catch { return } // Development and ad hoc builds cannot migrate via Squirrel.
+  if (channel && (installed.verificationOnly || installed.version !== app.getVersion() ||
+      !channel.componentSource(require('./components.json'), installed.componentRevision))) return
   const application = Menu.getApplicationMenu()
   const menu = application?.items[0]?.submenu
   if (!menu) return

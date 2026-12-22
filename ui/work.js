@@ -1,3 +1,267 @@
+// Standalone controls are only packaged with the standalone renderer.
+const workspaceHost = {
+  focus() { $('prompt').focus({ preventScroll: true }) },
+  keydown(event) {
+    if (event.key === 'Enter' && event.target === $('prompt')) {
+      event.preventDefault()
+      $('composer').requestSubmit()
+    }
+  },
+  passage(message) {
+    if ($('prompt').value) throw Error('Send or clear your draft before discussing a passage.')
+    $('prompt').value = message
+    draftRepository = ''
+    if (destination().repository) return selectProject('homeSelect', 'home').then(() => this.focus())
+    this.focus()
+  },
+  editor() {
+    const input = $('draft')
+    input.open = file => {
+      input.value = file.draft ?? file.original
+      input.disabled = false
+      $('filename').textContent = file.name
+    }
+    input.replace = (from, to, insert) => {
+      input.setSelectionRange(from, to)
+      if (!document.execCommand(insert ? 'insertText' : 'delete', false, insert)) {
+        input.setRangeText(insert, from, to, 'end')
+        input.oninput()
+      }
+    }
+    input.history = command => document.execCommand(command)
+    return input
+  }
+}
+click('expand', () => aside.classList.toggle('expanded'))
+function renderConversation(state) {
+  const { item, running, repository } = destination()
+  $('project').textContent = repository ? 'GitHub · ' + repository.replace('https://github.com/', '') : item.name
+  $('send').textContent = running ? 'Steer' : 'Send ↑'
+  for (const run of state.runs) {
+    let view = localViews.get(run.id)
+    if (!view) {
+      view = card(run.prompt, run.at)
+      view.details.hidden = true
+      view.cancel = element(view.box, 'button', 'Cancel local task', async () => {
+        if (view.cancel.ariaBusy === 'true') return
+        view.cancel.ariaBusy = 'true'
+        try { await syncHome('homeCancel', { id: run.id }) }
+        finally { view.cancel.ariaBusy = 'false' }
+      })
+      view.link = element($('runs'), 'button', run.name + ' · ' + run.prompt.slice(0, 40), () => openRun(view))
+      localViews.set(run.id, view)
+    }
+    const group = state.threadBooks?.[run.project]
+    view.box.hidden = !!group && !run.automation && (run.group ?? run.project) !== group.current
+    updateText(view.box.firstChild, run.prompt)
+    updateText(view.result, run.output || run.progress || '')
+    describeRun(view, run.name + ' · Local', run.status)
+    if (!run.active && document.activeElement === view.cancel) $('prompt').focus({ preventScroll: true })
+    view.cancel.hidden = !run.active
+    showQuestion(view, run, state.questions?.[run.id])
+    reviewReply(run)
+  }
+  filterRuns()
+  renderWork()
+  renderToday(state.today)
+}
+async function local(action) { displayLocal(await call(action)) }
+$('model').value = localStorage.model || ''
+$('model').onchange = () => { localStorage.model = $('model').value }
+
+$('textSize').value = localStorage.size || 'Default'
+$('textSize').onchange = () => {
+  document.body.dataset.size = localStorage.size = $('textSize').value
+}
+$('textSize').onchange()
+function enter(state) {
+  if (!state.connected) return
+  $('welcome').hidden = true
+  $('workspace').hidden = false
+  for (const run of state.history) show(run)
+  syncHome().catch(report)
+  retry(state.pending)
+  reconnect().catch(report)
+}
+window.addEventListener('DOMContentLoaded', () => call('state').then(enter).catch(report))
+
+// Preserve the reader's selection across polls and append-only output.
+function updateText(node, value) {
+  const text = node.firstChild
+  if (text?.nodeType === Node.TEXT_NODE && !text.nextSibling && value.startsWith(text.data)) {
+    if (value.length > text.length) text.appendData(value.slice(text.length))
+  } else if (text || value) node.textContent = value
+}
+function card(prompt, at) {
+  $('empty').hidden = true
+  const box = element($('messages'), 'div', '')
+  box.dataset.at = at || 0
+  const later = Array.from($('messages').children).find(item => Number(item.dataset.at) > Number(box.dataset.at))
+  if (later) later.before(box)
+  const question = element(box, 'div', prompt)
+  question.className = 'question'
+  question.hidden = !prompt
+  const label = element(box, 'small', '')
+  const details = element(box, 'details', '')
+  details.open = true
+  element(details, 'summary', 'Progress')
+  const events = element(details, 'div', '')
+  const result = element(box, 'div', '')
+  return { box, label, details, events, result }
+}
+function describeRun(view, project, status) {
+  const tone = statusTone(status)
+  view.description = project + ' · ' + status
+  if (view.label.dataset.tone !== tone) view.label.dataset.tone = tone
+  let text = view.description
+  if (tone === 'success' && terminal.test(status)) {
+    const hasReply = view.result.textContent.trim() || view.events.textContent.trim()
+    text = hasReply ? '' : 'No reply returned.'
+  }
+  const hidden = !text
+  if (view.label.hidden !== hidden) view.label.hidden = hidden
+  updateText(view.label, text)
+}
+function openRun(view) {
+  pane('')
+  view.box.scrollIntoView({ block: 'start' })
+  view.box.tabIndex = -1
+  view.box.focus({ preventScroll: true })
+}
+function filterRuns() {
+  const query = $('runSearch').value.trim().toLowerCase()
+  let count = 0
+  for (const view of [...localViews.values(), ...cards.values()]) {
+    view.link.hidden = view.box.hidden || !!query && ![view.link.textContent, view.box.firstChild.textContent,
+      view.description, view.result.textContent].join(' ').toLowerCase().includes(query)
+    if (!view.link.hidden) count++
+  }
+  $('matches').textContent = count + (count === 1 ? ' match' : ' matches')
+}
+$('runSearch').oninput = filterRuns
+function show(run) {
+  if (cards.has(run.id)) return cards.get(run.id)
+  remember(run.project)
+  const view = card(run.prompt, run.at)
+  const project = run.project + ' · Cloud'
+  describeRun(view, project, 'Connecting')
+  view.cancel = element(view.box, 'button', 'Cancel run', async () => {
+    view.cancel.disabled = true
+    try {
+      await call('cancel', { id: run.id })
+      describeRun(view, project, 'Cancellation requested')
+    } finally { view.cancel.disabled = false }
+    await refresh(run.id)
+  })
+  view.link = element($('runs'), 'button', run.project + ' · ' + run.id, () => {
+    openRun(view)
+    return refresh(run.id)
+  })
+  view.project = run.project
+  cards.set(run.id, view)
+  filterRuns()
+  view.status = run.status
+  view.cancel.hidden = view.done = terminal.test(run.status)
+  renderWork()
+  return view
+}
+async function refresh(id) {
+  const view = cards.get(id)
+  if (view.busy) return
+  view.busy = true
+  try {
+    const run = await call('get', { id })
+    const done = terminal.test(run.status)
+    const lines = new Map()
+    for (const event of run.events ?? []) lines.set(event.seq, event.text || event.type)
+    updateText(view.events, [...lines].sort(([a], [b]) => a - b).map(([, text]) => text).join('\n'))
+    view.details.hidden = !lines.size
+    if (done && !view.done && run.result) view.details.open = false
+    updateText(view.result, typeof run.result === 'string' ? run.result : JSON.stringify(run.result ?? '', null, 2).replace(/^""$/, ''))
+    describeRun(view, view.project + ' · Cloud', run.status)
+    view.cancel.hidden = view.done = done
+    view.status = run.status
+    renderWork()
+  } catch (e) {
+    describeRun(view, view.project + ' · Cloud', 'Reconnecting… ' + e.message)
+  } finally { view.busy = false; filterRuns() }
+}
+async function reconnect() {
+  const runs = await call('list')
+  for (const run of runs.slice().reverse()) show(run)
+  await Promise.all([...cards.keys()].map(refresh))
+}
+click('refresh', reconnect)
+function retry(value) {
+  pending = value
+  $('retry').hidden = !value
+  if (value) $('pendingLabel').textContent = 'Unconfirmed cloud request · ' + value.project + ' · ' + value.prompt.slice(0, 80)
+}
+async function start(args, retrying = false) {
+  if ($('send').disabled || !args) return
+  $('send').disabled = true
+  const draft = $('prompt').value
+  const feed = $('feed')
+  const position = feed.scrollTop
+  const following = feed.scrollHeight - feed.clientHeight - position <= 2
+  try {
+    if (!args.project) {
+      await sendLocal(args.prompt)
+    } else {
+      if (pending && !retrying) throw Error('Retry or dismiss the unconfirmed cloud request first.')
+      const { id } = await call('start', args)
+      retry()
+      show({ ...args, id, at: Date.now() })
+      refresh(id)
+    }
+    if ($('prompt').value === draft && (!retrying || (draftRepository === args.project && draft.trim() === args.prompt))) {
+      $('prompt').value = ''
+      resetDraft()
+    }
+    $('notice').textContent = ''
+    if (following && feed.scrollTop === position) feed.scrollTop = feed.scrollHeight
+  } catch (e) {
+    if (args.project && e.message !== 'Session changed') retry((await call('state')).pending)
+    throw e
+  } finally { $('send').disabled = false }
+}
+click('again', () => start(pending, true))
+click('forget', async () => retry((await call('discard')).pending))
+function resetDraft() {
+  draftRepository = undefined
+  writingDraft = false
+}
+$('prompt').oninput = () => {
+  if ($('notice').querySelector('button')) $('notice').textContent = ''
+  if (!$('prompt').value) resetDraft()
+  else draftRepository ??= destination().repository || ''
+}
+$('composer').addEventListener('click', event => {
+  if (!event.target.closest('textarea, button, select')) $('prompt').focus()
+})
+$('composer').onsubmit = e => {
+  e.preventDefault()
+  const prompt = $('prompt').value.trim()
+  if (!prompt) return
+  if (!localHome || mutations) return report(Error('Wait for project settings to load, then send again.'))
+  const { repository } = destination()
+  if (repository && (writingDraft || passage?.prompt === prompt)) return report(Error('Writing passages stay local. Choose Home or a local folder.'))
+  if (draftRepository !== undefined && draftRepository !== (repository || '')) {
+    const target = repository ? 'cloud · ' + repository : 'local · ' + destination().item.name
+    report(Error('This draft started in ' + (draftRepository || 'local work') + '. '))
+    const button = element($('notice'), 'button', 'Move draft to ' + target, () => {
+      if (mutations || destination().repository !== repository || writingDraft) return
+      draftRepository = repository || ''
+      $('notice').textContent = ''
+      $('prompt').focus()
+    })
+    button.focus()
+    return
+  }
+  if (repository && $('write').checked) return report(Error('Choose a local folder for workspace edits or disable edits in Settings.'))
+  start({ prompt, project: repository }).catch(report)
+}
+
 let workSignature, todayRevision, visit, more = false
 const panel = $('workPanel')
 function expandWork(open) {

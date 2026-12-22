@@ -2,6 +2,19 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 test "$(uname -sm)" = "Darwin arm64"
+case "${MEW_RENDERER:-shared}" in
+  shared)
+    if (( $# )); then
+      echo 'For custom shared output, use node tools/shared.cjs with a fresh directory under out/.' >&2
+      exit 1
+    fi
+    exec node tools/shared.cjs
+    ;;
+  standalone)
+    if (( $# == 0 )); then node node_modules/electron/install.js; fi
+    ;;
+  *) echo 'Unknown Mew renderer' >&2; exit 1 ;;
+esac
 dist=${1:-node_modules/electron/dist}
 bundle=${2:-out/Mew-darwin-arm64/Mew.app}
 if [[ -e "$bundle" || -L "$bundle" ]]; then

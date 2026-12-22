@@ -1,0 +1,56 @@
+# Verify the shared Mac build
+
+This path assembles the Mew application with its local and cloud services and the [public UI package](https://github.com/nuanced-dev/ui/tree/2385626325a5cebb34379dfdac8ce77a71b08959). It requires a clean committed checkout on Apple silicon, Node 26.12.1, npm 11.20.0 and the macOS command line tools. Use fresh output directories. No sibling repository, npm credential, global dependency or developer identity is required.
+
+## Stage the release
+
+The shared renderer is the Mac packaging default. Use a fresh checkout of the release commit. The version must match both committed package manifests. Run these commands from its root.
+
+```sh
+unset MEW_LOCAL_VERSION MEW_VERIFICATION_VERSION NODE_PATH NODE_OPTIONS ESBUILD_BINARY_PATH
+export MEW_RENDERER=shared MEW_RELEASE_VERSION=0.1.2
+node tools/ui.cjs fetch
+npm ci --prefix out/ui-source --ignore-scripts --no-audit --no-fund
+node tools/ui.cjs build
+node tools/shared.cjs out/shared-release
+node test/shared-package.cjs out/shared-release/Mew.app
+```
+
+The last two steps are equivalent to `npm run package:mac` and `npm run test:package` with their default `out/Mew-darwin-arm64` output. For inspection without any app process, use `node test/shared-package.cjs --inspect-only out/shared-release/Mew.app`. The staging app uses the product identity and profile. Avoid opening it as a development copy. The staged app is unsigned and must pass the release operator's checks before distribution. Record the exact CI run, version, revisions, unsigned bundle digest and runtime inventory digest. Use the final signed ZIP's hash and size when preparing the [update manifest](../README.md#mac-release-builds).
+
+## Build the local app
+
+Run from the Mew checkout root. The sample version identifies a local candidate. The process refuses a release version and never signs, installs or uploads the app.
+
+```sh
+unset MEW_RELEASE_VERSION MEW_VERIFICATION_VERSION NODE_PATH NODE_OPTIONS ESBUILD_BINARY_PATH
+export MEW_RENDERER=shared MEW_LOCAL_VERSION=0.1.2
+node tools/ui.cjs fetch
+npm ci --prefix out/ui-source --ignore-scripts --no-audit --no-fund
+node tools/ui.cjs build
+node tools/shared.cjs
+node test/shared-package.cjs
+```
+
+The output is `out/local-mac/Mew.app`. A normal local launch uses the production APIs and a separate persistent Mew Local profile, including its own Codex home. Existing installed sessions are left alone. The candidate has no automatic updates. This unsigned output is for local use only. Do not replace an installed app or point the candidate at a live profile.
+
+For a verification-only build, unset `MEW_LOCAL_VERSION` and use `MEW_VERIFICATION_VERSION=0.1.2` instead. That produces `out/shared-mac/Mew.app` and exits on normal launch. Both versions use the same shared renderer and services.
+
+For a background comparison without any application process, use `node test/shared-package.cjs --inspect-only` in place of the final command. A report with `launchSkipped` requires a separate launch check. The hosted shared job runs the full check against the release candidate, including a rebuild under a restrictive umask.
+
+The fetch step verifies the pinned public GitHub archive and source tree before dependency resolution. The build runs the package's build script with lifecycle hooks disabled. Assembly copies the 179 allowed public package files into private temporary storage, sets their modes to 0644 and runs `npm pack --ignore-scripts --offline`. This keeps the tarball digest independent of the source and build umask. The builder verifies its digest and inventory and bundles the packed ESM entry with the locked browser dependencies. It reads Mew sources from the exact Git revision. It obtains the pinned arm64 Electron ZIP from GitHub or the file named by `MEW_ELECTRON_ARCHIVE` and checks its SHA-256 before extraction. No root npm install is needed.
+
+The verifier rebuilds to a fresh directory and compares file bytes, executable bits and symbolic link destinations, excluding times, ownership and extended attributes. It checks the product identity, source receipts and license inventory. It launches the selected app hidden with a disposable profile and no update service, then checks rejection of changed script bytes and missing CSS in a temporary copy. Recovery requires restoring the original bytes. For another independent build, use a second fresh checkout of the same commit and compare the reported `bundleSha256` and `runtimeSha256`.
+
+## Package and host boundary
+
+- [The lock](ui.lock.json) selects GitHub source for `@nuanced/ui` 0.1.1. The package is marked private to npm. It provides `HomeThreads`, chat and priorities, `FileEditor`, editor history and selection APIs, the split view, footer, settings primitives, Detent and styles. Use one React and React DOM 19.2.4 pair and one CodeMirror state and view. No source edits or deep imports are needed.
+- Mew supplies selection, projects, recent work, execution settings, local prompts and follow-ups, cloud request IDs, recovery, file permissions and storage. The shared entry omits the standalone renderer. The [standalone build](../README.md#verify-the-standalone-renderer-without-signing) remains a separate explicit target.
+- The renderer serves inventoried assets from its local origin. Scripts are local, dynamic editor styles require a per-load nonce and renderer network connections are blocked. Signed-in service calls use the main process. Unsupported attachments, skills and diagram rendering are off.
+- Keep the Mew license, UI license, Detent and other component notices, dependency notices and Electron licenses. The full upstream notices include optional packages. The browser module receipt identifies the actual graph. Exclude Mermaid and its layout dependencies, including both versions of layout-base, from shipped code while attribution remains unresolved. Never distribute the source staging directory or dependency cache with the app. Nuanced artwork stays outside the code license.
+
+## Before distribution
+
+Review any pin change against the public consumer contract, verify the clean archive, build, pack, browser inputs and notices, and rerun both renderer jobs. Preserve the runtime receipt and the `REVISION` marker. Hashes support reproducibility and damage detection. Authenticity requires platform signature validation.
+
+The release owner checks branding and notices, a new stable version, Developer ID signing and notarization, and a feed that binds the app revision, renderer, generation, UI version and revision, and runtime inventory digest to the signed ZIP. Local and verification builds are ineligible. Require a signed upgrade from the previous build in a disposable macOS account, including Keychain failure and recovery, restart, interruption and rejection of standalone or older UI updates. Earlier binaries cannot acquire the new profile guard retroactively.

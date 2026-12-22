@@ -5,13 +5,33 @@ const path = require('node:path')
 const { cloud } = require('./cloud.cjs')
 const { local } = require('./local.cjs')
 
+const pkg = require('./package.json')
+const shared = pkg.renderer === 'shared'
+const runtime = shared ? require('./runtime.cjs') : undefined
+const preferences = shared ? require('./preferences.cjs') : undefined
+const checkingPackage = shared && process.argv.includes('--verify-shared')
+if (pkg.renderer && !shared && pkg.renderer !== 'standalone') throw Error('Unknown Mew renderer')
+if (!shared && (process.env.MEW_RENDERER === 'shared' || fs.existsSync(path.join(__dirname, 'components.json'))))
+  throw Error('Missing shared UI declaration')
 app.setName('Mew')
 const root = path.join(app.getPath('appData'), 'dev.nuanced.mew')
+const floor = path.join(root, 'renderer-generation')
+function profileGeneration() {
+  const entry = fs.lstatSync(floor, { throwIfNoEntry: false })
+  if (!entry) return 0
+  const generation = entry.isFile() && Number(fs.readFileSync(floor, 'utf8'))
+  if (!shared || !Number.isSafeInteger(generation) || generation < 1 || generation > pkg.rendererGeneration)
+    throw Error('This profile needs a newer shared version of Mew.')
+  return generation
+}
+if (pkg.localOnly && fs.lstatSync(root, { throwIfNoEntry: false })?.isSymbolicLink())
+  throw Error('Use an independent local profile.')
+profileGeneration()
 fs.mkdirSync(root, { recursive: true, mode: 0o700 })
 app.setPath('userData', root)
 if (!app.requestSingleInstanceLock()) app.quit()
-else app.whenReady().then(() => {
-  require('./updater.cjs').installUpdates(require('electron'))
+else app.whenReady().then(async () => {
+  if (!checkingPackage && !pkg.localOnly) require('./updater.cjs').installUpdates(require('electron'))
   if (!app.isPackaged && app.dock) app.dock.setIcon(path.join(__dirname, 'assets', 'Mew.png'))
   const file = path.join(root, 'session.bin')
   function check() {
@@ -35,6 +55,15 @@ else app.whenReady().then(() => {
         } finally { fs.rmSync(temp, { force: true }) }
       }
     }
+  }
+  // Claim the profile only after successful decryption and before the first shared write.
+  function protectProfile() {
+    if (!shared || profileGeneration() === pkg.rendererGeneration) return
+    const temp = floor + '.' + crypto.randomUUID() + '.tmp'
+    try {
+      fs.writeFileSync(temp, String(pkg.rendererGeneration), { flag: 'wx', mode: 0o600, flush: true })
+      fs.renameSync(temp, floor)
+    } finally { fs.rmSync(temp, { force: true }) }
   }
   const store = encrypted(file)
   let library
@@ -79,11 +108,15 @@ else app.whenReady().then(() => {
   const sessionStore = {
     read() {
       const session = store.read()
+      protectProfile()
       if (session) {
         history = session.home && { ...session.home }
         library = session.library
         delete session.library
         delete session.home
+        delete session.composerDrafts
+        delete session.sendingDraft
+        delete session.preferences
       }
       return session
     },
@@ -92,36 +125,54 @@ else app.whenReady().then(() => {
         for (const name of documentFiles()) fs.unlinkSync(path.join(root, name))
         library = undefined
       }
-      store.write(session && { ...session, home: history, library })
+      store.write(session && { ...session, home: history, library, ...preferences?.advance(store.read(), session) })
     }
   }
   const timer = setInterval(() => supervisor?.tick().catch(() => {}), 1500)
   const edit = require('./writing.cjs').writing(dialog, documents)
   const agent = local(root, dialog)
   const win = new BrowserWindow({
+    show: !checkingPackage,
     // Native startup surface, before the system-themed renderer paints.
     backgroundColor: '#0f1218',
     width: 1080, height: 760, minWidth: 680, minHeight: 500,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true,
+    webPreferences: { ...(shared && { partition: 'mew-' + crypto.randomUUID() }),
+      preload: path.join(__dirname, 'preload.cjs'), sandbox: true,
       contextIsolation: true, nodeIntegration: false }
   })
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', event => event.preventDefault())
   win.webContents.session.setPermissionRequestHandler((_wc, _permission, reply) => reply(false))
   ipcMain.handle('mew', async (event, action, args) => {
-    if (event.senderFrame !== win.webContents.mainFrame) return { error: true }
+    if (event.senderFrame !== win.webContents.mainFrame || typeof action !== 'string' ||
+        (runtime && event.senderFrame.url !== runtime.start)) return { error: true }
     try {
       api ??= cloud(sessionStore, url => shell.openExternal(url))
+      if (runtime && ['preferences', 'preference', 'composerDrafts', 'saveComposerDraft', 'saveComposerDrafts'].includes(action)
+          && (await api('state')).connected)
+        return { value: preferences.composer(store, action, args) }
+      if (runtime && action === 'start') {
+        const state = await api('state')
+        if (!state.connected) throw Error()
+        if (state.pending) {
+          if (args.requestId !== state.pending.requestId) throw Error('Verify the pending request before retrying.')
+        } else {
+          const active = history?.runs?.some(run => run.project === history.selected && run.active)
+          const destination = history?.repository || (!active && history?.projects?.find(p => p.id === history.selected)?.repository)
+          if (!destination || args.project !== destination || args.requestId) throw Error('Destination changed')
+        }
+      }
       if (action === 'logout') {
         supervisor?.stop()
         supervisor = history = undefined
         agent.stop()
         await edit('clear')
+        if (runtime) await win.webContents.session.clearStorageData()
       }
       if (action.startsWith('home') && (await api('state')).connected) {
         supervisor ??= require('./home.cjs').home(root, dialog, history && { ...history }, saveHome)
-        return { value: await supervisor.invoke(action, args) }
+        return { value: await supervisor.invoke(action, args, shared) }
       }
       if (action.endsWith('Markdown') && (await api('state')).connected)
         return { value: await edit(action, args) }
@@ -137,7 +188,8 @@ else app.whenReady().then(() => {
     supervisor?.stop()
     agent.stop()
   })
-  app.on('second-instance', () => win.show())
-  win.loadFile('ui/index.html')
+  if (!checkingPackage) app.on('second-instance', () => win.show())
+  if (runtime) await runtime.open(win)
+  else win.loadFile('ui/index.html')
 })
 app.on('window-all-closed', () => app.quit())

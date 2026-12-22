@@ -1,0 +1,116 @@
+const path = require('node:path')
+const fs = require('original-fs')
+const crypto = require('node:crypto')
+const { protocol } = require('electron')
+const files = require('./runtime-files.json')
+const start = 'mew-ui://renderer/index.html'
+const types = {
+  '.css': 'text/css',
+  '.png': 'image/png',
+  '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
+  '.html': 'text/html'
+}
+const digest = data => crypto.createHash('sha256').update(data).digest('hex')
+function verified(name) {
+  if (!Object.hasOwn(files, name)) throw Error('Unknown asset')
+  const file = path.join(__dirname, name)
+  if (!fs.lstatSync(file).isFile()) throw Error('Invalid asset')
+  const bytes = fs.readFileSync(file)
+  if (digest(bytes) !== files[name]) throw Error('Mew package is incomplete. Restore a verified copy.')
+  return bytes
+}
+function init() {
+  const listed = new Set(Object.keys(files))
+  const required = [
+    'package.json',
+    'components.json',
+    'boot.cjs',
+    'runtime.cjs',
+    'channel.cjs',
+    'preferences.cjs',
+    'ui/app.js',
+    'ui/home.js',
+    'ui/writing.js',
+    'main.cjs',
+    'preload.cjs',
+    'ui/components.js',
+    'ui/components.css',
+    'ui/index.html',
+    'ui/host.js',
+    'ui/drafts.js',
+    'ui/panels.js',
+    'ui/threads.js',
+    'ui/style.css',
+    'notices/ui-LICENSE',
+    'notices/licenses.json',
+    'notices/THIRD_PARTY_NOTICES.txt'
+  ]
+  if (required.some(name => !listed.has(name))) throw Error('Missing runtime entry')
+  if (!fs.lstatSync(path.join(__dirname, 'runtime-files.json')).isFile()) throw Error('Unexpected inventory')
+  function walk(relative) {
+    for (const entry of fs.readdirSync(path.join(__dirname, relative), { withFileTypes: true })) {
+      const name = path.join(relative, entry.name)
+      if (entry.isDirectory()) walk(name)
+      else if (!entry.isFile() || (name !== 'runtime-files.json' && !listed.delete(name)))
+        throw Error('Unexpected runtime entry')
+    }
+  }
+  walk('')
+  if (listed.size) throw Error('Missing runtime file')
+  for (const name of Object.keys(files)) verified(name)
+  const pkg = JSON.parse(verified('package.json'))
+  const receipt = JSON.parse(verified('components.json'))
+  if (
+    pkg.renderer !== 'shared' ||
+    pkg.main !== 'boot.cjs' ||
+    pkg.rendererGeneration !== 1 ||
+    !require('./channel.cjs').componentSource(receipt, pkg.componentRevision) ||
+    pkg.componentVersion !== receipt.package.version ||
+    receipt.js !== files['ui/components.js'] ||
+    receipt.css !== files['ui/components.css']
+  )
+    throw Error('Mew renderer does not match its receipt')
+  const revision = fs.readFileSync(path.join(__dirname, '..', 'REVISION'), 'utf8')
+  if (revision !== pkg.revision + '\n' || receipt.revision !== pkg.revision) throw Error('Mew revision mismatch')
+  const resources = fs.readdirSync(path.dirname(__dirname))
+  if (resources.some(name => /^(?:app|default_app)\.asar(?:$|\.)/i.test(name))) throw Error('Unexpected archive')
+  protocol.registerSchemesAsPrivileged([{ scheme: 'mew-ui', privileges: { standard: true, secure: true } }])
+}
+function open(win) {
+  const session = win.webContents.session
+  session.protocol.handle('mew-ui', request => {
+    const url = new URL(request.url)
+    const name = 'ui' + url.pathname
+    const type = types[path.extname(name)]
+    if (
+      request.method !== 'GET' ||
+      url.host !== 'renderer' ||
+      url.username ||
+      url.password ||
+      url.search ||
+      !type ||
+      !Object.hasOwn(files, name)
+    )
+      return new Response(null, { status: 404 })
+    let body
+    try {
+      body = verified(name)
+    } catch {
+      return new Response(null, { status: 500 })
+    }
+    if (name === 'ui/index.html') {
+      const nonce = crypto.randomBytes(24).toString('base64')
+      body = body.toString('utf8').replaceAll('__EDITOR_NONCE__', nonce)
+    }
+    return new Response(body, {
+      headers: { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }
+    })
+  })
+  session.setPermissionCheckHandler(() => false)
+  session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (_, done) =>
+    done({ cancel: true })
+  )
+  return win.loadURL(start)
+}
+module.exports = { init, open, start }

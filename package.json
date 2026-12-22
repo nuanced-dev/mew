@@ -1,16 +1,16 @@
 {
   "name": "mew",
   "productName": "Mew",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "private": true,
   "license": "MIT",
   "main": "main.cjs",
   "scripts": {
-    "start": "electron .",
-    "mew": "electron .",
+    "start": "node tools/run.cjs",
+    "mew": "node tools/run.cjs",
     "test": "node --test test/*.test.cjs",
     "preview": "node test/preview.cjs",
-    "package:mac": "node node_modules/electron/install.js && bash package-mac.sh",
+    "package:mac": "bash package-mac.sh",
     "test:package": "node test/package.cjs"
   },
   "devDependencies": {

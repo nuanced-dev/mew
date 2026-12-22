@@ -1,0 +1,81 @@
+// Preserve drafts across cloud state writes. A retry only clears its own unchanged draft.
+function advance(previous, session) {
+  if (!previous || previous.token !== session.token) return {}
+  let { composerDrafts = [], sendingDraft, preferences } = previous
+  if (session.pending && !previous.pending) {
+    const matches = composerDrafts.filter(
+      ([, text, project]) => project === session.pending.project && text.trim() === session.pending.prompt
+    )
+    sendingDraft = matches.length === 1 ? matches[0][3] : undefined
+  }
+  if (!session.pending) {
+    const request = previous.pending
+    const last = session.history.at(-1)
+    if (
+      request &&
+      sendingDraft &&
+      session.history.length === previous.history.length + 1 &&
+      last.project === request.project &&
+      last.prompt === request.prompt
+    ) {
+      composerDrafts = composerDrafts.filter(
+        ([, text, project, id]) =>
+          !(id === sendingDraft && project === request.project && text.trim() === request.prompt)
+      )
+    }
+    sendingDraft = undefined
+  }
+  return { composerDrafts, sendingDraft, preferences }
+}
+function composer(store, action, args) {
+  const session = store.read()
+  if (!session) throw Error('Sign in first')
+  if (action === 'preferences') return session.preferences ?? {}
+  if (action === 'preference') {
+    const { key, value } = args
+    if (typeof key !== 'string' || typeof value !== 'string') throw Error()
+    if (key === 'size') {
+      if (!['Default', 'Compact', 'Large'].includes(value)) throw Error()
+    } else if (key === 'model') {
+      if (!/^[\w.-]{0,200}$/.test(value)) throw Error()
+    } else if (
+      !/^reasoning\.[\w.-]{1,200}$/.test(key) ||
+      !['none', 'minimal', 'low', 'medium', 'high', 'xhigh'].includes(value)
+    )
+      throw Error()
+    const preferences = { ...session.preferences, [key]: value }
+    if (Object.keys(preferences).length > 250) throw Error('Preference storage full')
+    store.write({ ...session, preferences })
+    return preferences
+  }
+  if (action === 'composerDrafts') return session.composerDrafts ?? []
+  const entries = action === 'saveComposerDrafts' ? args.entries : [args.entry]
+  if (!Array.isArray(entries) || entries.length > 250) throw Error('Too many drafts')
+  const next = new Map(
+    (action === 'saveComposerDrafts' ? [] : (session.composerDrafts ?? [])).map(entry => [entry[0], entry])
+  )
+  for (const entry of entries) {
+    if (!Array.isArray(entry) || entry.length !== 4) throw Error()
+    const [key, text, project, id] = entry
+    if (typeof key !== 'string' || !key || key.length > 4096 || typeof text !== 'string' || text.length > 200000)
+      throw Error()
+    if (project !== null && !require('./cloud.cjs').validRepository(project)) throw Error('Unknown destination')
+    if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) throw Error('Missing draft ID')
+    if (
+      text &&
+      !session.sendingDraft &&
+      session.pending &&
+      args.restore === session.pending.requestId &&
+      project === session.pending.project &&
+      text.trim() === session.pending.prompt
+    )
+      session.sendingDraft = id
+    if (text) next.set(key, entry)
+    else next.delete(key)
+  }
+  const composerDrafts = [...next.values()]
+  if (next.size > 250 || Buffer.byteLength(JSON.stringify(composerDrafts)) > 2000000)
+    throw Error('Draft storage full')
+  store.write({ ...session, composerDrafts })
+}
+module.exports = { advance, composer }

@@ -14,7 +14,7 @@ async function migration(app) {
   const storage = { getSelectedStorageBackend: () => 'fixture', isEncryptionAvailable: () => true,
     encryptString: text => Buffer.from('fixture:' + text),
     decryptString: bytes => { assert(bytes.toString().startsWith('fixture:')); return bytes.toString().slice(8) } }
-  async function boot() {
+  async function boot(renderer) {
     let invoke, startup, loaded
     const frame = {}
     const electron = {
@@ -40,7 +40,7 @@ async function migration(app) {
     const load = createRequire(entry)
     vm.runInNewContext(fs.readFileSync(entry, 'utf8'), {
       require: name => name === 'electron' ? electron : load(name),
-      process, __dirname: app, setInterval() {}, clearInterval() {}
+      process: renderer ? { env: { MEW_RENDERER: renderer } } : process, __dirname: app, setInterval() {}, clearInterval() {}
     })
     await startup
     assert.equal(loaded, 'ui/index.html')
@@ -49,6 +49,14 @@ async function migration(app) {
   try {
     fs.mkdirSync(root)
     fs.writeFileSync(file, storage.encryptString(JSON.stringify(legacy)))
+    // A standalone build must never load an already migrated shared profile.
+    const floor = path.join(root, 'renderer-generation')
+    const oldBytes = fs.readFileSync(file)
+    await assert.rejects(boot('shared'), /Missing shared UI declaration/)
+    fs.writeFileSync(floor, '1')
+    await assert.rejects(boot(), /newer shared version/)
+    assert.deepEqual(fs.readFileSync(file), oldBytes)
+    fs.unlinkSync(floor)
     const call = await boot()
     const state = await call('state')
     assert(state.connected && !('token' in state))

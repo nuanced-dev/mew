@@ -1,3 +1,9 @@
+if ((process.env.MEW_RENDERER ?? 'shared') === 'shared') {
+  require('./shared-package.cjs')
+  return
+}
+if (process.env.MEW_RENDERER !== 'standalone') throw Error('Unknown Mew renderer')
+
 const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
 const path = require('node:path')

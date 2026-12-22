@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 15
     env:
       MEW_RENDERER: standalone
-      MEW_RELEASE_VERSION: 0.1.1
+      MEW_RELEASE_VERSION: 0.1.2
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,3 +29,26 @@ jobs:
       - run: npx playwright install chromium --only-shell
       - run: node test/theme.cjs
       - run: node test/routing.cjs out/Mew-darwin-arm64/Mew.app/Contents/Resources/app
+
+  shared:
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      MEW_RENDERER: shared
+      MEW_RELEASE_VERSION: 0.1.2
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26.12.1
+          package-manager-cache: false
+      - run: node tools/ui.cjs fetch
+      - run: npm ci --prefix out/ui-source --ignore-scripts --no-audit --no-fund
+      - run: node tools/ui.cjs build
+      - run: npm run package:mac
+      - name: Verify the shared release bundle under a restrictive umask
+        run: |
+          umask 077
+          npm run test:package

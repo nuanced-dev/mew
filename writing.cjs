@@ -56,7 +56,7 @@ function writing(dialog, storage) {
     const id = crypto.randomUUID()
     file = { ...disk, target: record.target, key: record.key, id, detached: !disk }
     const { original, draft, versions, review } = record
-    return { id, name: path.basename(record.target), original, draft, versions, review,
+    return { id, key: record.key, name: path.basename(record.target), original, draft, versions, review,
       detached: !disk, conflict: !!disk && disk.original !== original, disk: disk?.original }
   }
   return async (action, args = {}) => {
@@ -65,7 +65,8 @@ function writing(dialog, storage) {
     if (action === 'searchMarkdown') {
       const term = args.query.trim().toLowerCase()
       return Object.values(records).filter(r => [path.basename(r.target), r.draft,
-        ...(r.review?.comments ?? []).flatMap(c => [c.quote, ...c.messages])]
+        ...(r.review?.comments ?? []).flatMap(c => [c.quote, ...c.messages]),
+        ...(r.review?.annotations ?? []).flatMap(t => [t.quote, ...t.messages.map(message => message.text)])]
         .some(s => s.toLowerCase().includes(term)))
         .sort((a, b) => b.updated - a.updated)
         .map(r => ({ key: r.key, name: r.target, dirty: normalize(r.original) !== r.draft }))
@@ -114,9 +115,17 @@ function writing(dialog, storage) {
       put({ ...record, draft: args.draft, review: args.review, updated: Date.now() })
       return
     }
+    if (action === 'compareMarkdown' && !file.detached) {
+      // Bind the next "Use disk version" to exactly the bytes inspected here.
+      const disk = inspect(file.target)
+      if (disk.original === record.original) return { conflict: false }
+      Object.assign(file, disk)
+      return { conflict: true, disk: disk.original }
+    }
     if (action === 'takeDiskMarkdown' && !file.detached) {
       const disk = inspect(file.target)
-      if (disk.original !== file.original || disk.dev !== file.dev || disk.ino !== file.ino) throw Error()
+      if (disk.original !== file.original || disk.dev !== file.dev || disk.ino !== file.ino ||
+          (args.disk !== undefined && args.disk !== disk.original)) throw Error()
       const versions = [{ text: record.draft, time: new Date().toLocaleString() }, ...record.versions].slice(0, 20)
       const next = { ...record, original: disk.original, draft: normalize(disk.original), versions }
       put(next)

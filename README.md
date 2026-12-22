@@ -2,7 +2,7 @@
 
 Mew brings local Codex and cloud project runs into one Home. This early Electron client requires Nuanced browser approval. The hosted API must be available for sign-in and cloud execution.
 
-Use Node 24 or newer. Run `npm ci` and `npm run mew` for development. On macOS, run `./install-mac.sh` from a clean checkout to build a separate, locally signed Mew.app in ~/Applications. The installer refuses to replace an existing app. Check Contents/Resources/REVISION for the commit.
+The Mac app uses shared Home and Docs by default. Follow [the shared build instructions](tools/shared.md) for a local developer build with a separate profile. Run `npm run mew` to open that build. Check `Contents/Resources/REVISION` for the commit. Use the signed updater to upgrade an existing installation.
 
 1. Choose **Sign in to Nuanced** and verify the displayed code on https://app.nuanced.dev.
 2. Home keeps one feed across projects. Home and folders use local Codex by default. Select a public GitHub repository in Projects to send a message as an independent cloud run. Under a folder’s **Execution** settings you can specify a public repository for future messages or return to local execution. Cloud runs receive the submitted prompt only. Writing, local tools and automations stay local. A failed request never changes destinations. Recent reconnects to runs visible to the current account. Retry an uncertain submission with the same request ID. Dismiss only after checking Recent.
@@ -37,9 +37,13 @@ To build without installing, run `bash package-mac.sh node_modules/electron/dist
 
 Open [ios/Mew.xcodeproj](ios/Mew.xcodeproj) to build the native SwiftUI cloud client. See [iOS setup and limitations](ios/README.md) for pairing, offline checks and artwork credits.
 
+### Verify the shared Mac renderer
+
+Follow [the pinned shared build](tools/shared.md) to assemble and check the Home and Docs renderer with public inputs. The local app runs with a separate profile and updates disabled. The shared CI job stages the release renderer and only launches it hidden with disposable storage. The standalone and shared jobs have separate inputs and acceptance checks.
+
 ### Mac release builds
 
-Use Node 24 on Apple silicon in a clean checkout. Run `npm ci`, export `MEW_RELEASE_VERSION=0.1.1` (or another stable three-part version), then run `npm run package:mac` and `npm run test:package`. The output is `out/Mew-darwin-arm64/Mew.app`. Packaging refuses to overwrite it. The local signature is ad hoc. Hosted release automation signs and notarizes the final app. See [release notes](RELEASE_NOTES.md) and the [release skill](.codex/skills/mew-release/SKILL.md).
+Use [the release staging commands](tools/shared.md#stage-the-release) on Apple silicon. The output of `npm run package:mac` is an unsigned shared app in `out/Mew-darwin-arm64/Mew.app`. The hosted release operator verifies the exact public revision and CI run before signing and notarizing it. See [release notes](RELEASE_NOTES.md) and the [release skill](.codex/skills/mew-release/SKILL.md).
 
 Developer ID builds check [Mew releases](https://github.com/nuanced-dev/mew/releases) after startup and every six hours. Use **Mew → Check for Updates…** to check manually. Downloading requires confirmation. Finish active runs and save work before restarting or quitting to install. Development and ad hoc copies require a manual first installation of a signed release. Preserve the existing profile. If macOS denies Keychain access after the signer changes, stop and resolve access before attempting to pair again.
 
@@ -53,16 +57,22 @@ Each stable `vX.Y.Z` release includes `Mew-mac-arm64.dmg`, `Mew-mac-arm64.zip` c
 | file | Mew-mac-arm64.zip |
 | size | Exact ZIP length in bytes, at most 512 MiB |
 | sha256 | Lowercase hexadecimal digest of the finished ZIP |
+| revision | Full Mew source commit |
+| renderer | shared |
+| rendererGeneration | Positive integer, initially 1 |
+| componentVersion | UI package version |
+| componentRevision | Full UI source commit |
+| runtimeSha256 | SHA-256 of the packaged `app/runtime-files.json` bytes |
 
-Mew selects the highest stable release, verifies the archive locally and passes it to the native Mac updater for signature verification. The manifest cannot redirect the app to another repository.
+Mew selects the highest stable release, verifies the archive locally and passes it to the native Mac updater for signature verification. The manifest cannot redirect the app to another repository. The six additional fields after `sha256` are compatible with the 0.1.1 reader. Shared builds require them and reject older generations, UI downgrades, changed sources at the same UI version and standalone or local-only replacements.
 
 ### Verify the standalone renderer without signing
 
-The public build defaults to `MEW_RENDERER=standalone`. Other values fail. CI selects standalone explicitly. Review changes to the UI inventory in `tools/standalone.cjs` alongside renderer changes. From a clean checkout on Node 24, use an empty resources directory to reproduce the app payload without installing dependencies or running Electron.
+Choose `MEW_RENDERER=standalone` explicitly for development with the earlier UI. On Node 24, run `npm ci` and `MEW_RENDERER=standalone npm run mew`. The separate `MEW_RENDERER=standalone ./install-mac.sh` development installer refuses to replace an existing app. The standalone CI job uses an ad hoc signature and cannot qualify a release. Review changes to the UI inventory in `tools/standalone.cjs` alongside renderer changes. From a clean checkout on Node 24, use an empty resources directory to reproduce the app payload without installing dependencies or running Electron.
 
 ```sh
 resources=$(mktemp -d)
-MEW_RENDERER=standalone node tools/standalone.cjs "$resources" "$(git rev-parse HEAD)" 0.1.1
+MEW_RENDERER=standalone node tools/standalone.cjs "$resources" "$(git rev-parse HEAD)" 0.1.2
 node --test test/standalone.test.cjs
 ```
 

@@ -2,6 +2,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 test "$(uname)" = Darwin
+if [[ "${MEW_RENDERER:-shared}" != standalone ]]; then
+  echo 'Use the signed Mew release for upgrades or build the shared app following tools/shared.md.' >&2
+  echo 'This separate installer is only for explicit MEW_RENDERER=standalone development builds.' >&2
+  exit 1
+fi
 revision=$(git rev-parse HEAD)
 test -z "$(git status --porcelain --untracked-files=normal)"
 destination="$HOME/Applications/Mew.app"

@@ -1,10 +1,33 @@
-const draft = $('draft')
+const draft = workspaceHost.editor({
+  verify(owner, id, range, content, replacement) {
+    if (switching || file.id !== owner || passage?.id !== id || passage.reply !== replacement ||
+        content !== draft.value) return false
+    const found = carryPassage(passage.source, passage, content)
+    return found.status === 'found' && found.span.from === range.from && found.span.to === range.to &&
+      content.slice(range.from, range.to) === passage.quote
+  },
+  reviewed(id) {
+    if (passage?.id !== id) return
+    clearReview()
+    checkpoint()
+  },
+  annotations(items) {
+    file.review = { ...file.review, annotations: items }
+    checkpoint()
+  },
+  edit(items) {
+    file.review = { ...file.review, annotations: items }
+    draft.oninput()
+  }
+})
 let file, passage, comments = [], versions = [], dirty = false, pendingWrite, switching = false
 function checkpoint() {
   if (!file || switching) return
   dirty = true
+  $('checkpoint').dataset.tone = 'warn'
   $('checkpoint').textContent = 'Keeping draft…'
   flushDraft().catch(() => {
+    $('checkpoint').dataset.tone = 'error'
     $('checkpoint').textContent = 'Recovery storage failed. Save a copy before leaving.'
     $('saveCopy').hidden = false
   })
@@ -17,15 +40,16 @@ async function flushDraft() {
       dirty = false
       try {
         await call('draftMarkdown', { id: file.id, draft: draft.value,
-          review: { comments, passage, note: $('note').value } })
+          review: { annotations: file.review?.annotations, comments, passage, note: $('note').value } })
       } catch (error) { dirty = true; throw error }
     }
+    $('checkpoint').dataset.tone = 'success'
     $('checkpoint').textContent = 'Draft and review kept locally'
   })()
   try { await pendingWrite } finally { pendingWrite = undefined }
 }
 window.addEventListener('beforeunload', event => {
-  if ((dirty || pendingWrite) && !confirm('Draft recovery is incomplete. Leave anyway?')) {
+  if ((dirty || pendingWrite || workspaceHost.unsaved?.()) && !confirm('Draft recovery is incomplete. Leave anyway?')) {
     event.preventDefault()
     event.returnValue = false
   }
@@ -54,6 +78,19 @@ function clearReview() {
   passage = undefined
   $('suggestion').hidden = true
 }
+async function compareDisk() {
+  if (!workspaceHost.fileUpdated || !file || file.detached) return false
+  const next = await call('compareMarkdown', { id: file.id })
+  if (!next.conflict) return false
+  file.conflict = true
+  file.disk = next.disk
+  $('disk').textContent = next.disk
+  $('conflict').hidden = false
+  $('conflict').open = true
+  $('save').disabled = true
+  workspaceHost.fileUpdated()
+  return true
+}
 async function openDocument(action, args) {
   if (switching) return
   switching = true
@@ -70,9 +107,8 @@ async function openDocument(action, args) {
     file.crlf = file.original.includes('\r\n')
     file.raw = file.original
     file.original = anchorDocument(file.raw)
-    draft.value = file.draft ?? file.original
-    draft.disabled = false
-    $('filename').textContent = file.name
+    draft.open(file)
+    $('saved').dataset.tone = ''
     $('comments').replaceChildren()
     $('versions').replaceChildren()
     $('versions').hidden = true
@@ -84,9 +120,16 @@ async function openDocument(action, args) {
     $('checkpoint').textContent = ''
     $('conflict').hidden = !file.conflict
     $('disk').textContent = file.conflict ? file.disk : ''
+    if (workspaceHost.fileUpdated) {
+      $('conflict').open = false
+      $('disk').hidden = true
+      $('fullText').textContent = 'Full file'
+      $('fullText').setAttribute('aria-expanded', 'false')
+      workspaceHost.fileUpdated()
+    }
     $('save').disabled = file.conflict || file.detached
     $('saveCopy').hidden = false
-    $('saved').textContent = file.conflict ? 'File changed. Compare both versions or save a copy.' :
+    $('saved').textContent = file.conflict ? (workspaceHost.fileUpdated ? '' : 'File changed. Compare both versions or save a copy.') :
       file.detached ? 'Recovered snapshot. Open the original to verify it before saving, or save a copy.' :
       draft.value !== file.original ? 'Recovered unsaved draft' : ''
     clearReview()
@@ -96,19 +139,28 @@ async function openDocument(action, args) {
     pane('Writing')
   } catch (error) {
     if (error.message === 'Session changed') throw error
+    if (action === 'takeDiskMarkdown' && workspaceHost.fileUpdated) {
+      const changed = await compareDisk().catch(() => false)
+      $('saved').dataset.tone = 'error'
+      $('saved').textContent = changed ? 'The file changed again. Review the latest version before continuing.' :
+        'Could not use this version. Your draft is still open. Check storage or reopen the file.'
+      return
+    }
     throw Error('Could not open or create this document. Check permissions, storage and the file name.')
   } finally {
     switching = false
     $('Writing').inert = false
+    workspaceHost.updateFileTools?.()
+    if (file?.review?.annotations && file.review.annotations.length && passage?.reply) checkpoint()
     draft.focus()
   }
 }
 click('openFile', () => openDocument('openMarkdown'))
 click('newFile', () => openDocument('newMarkdown'))
 click('saveCopy', () => openDocument('copyMarkdown', { id: file.id, content: draft.value }))
-click('takeDisk', () => openDocument('takeDiskMarkdown', { id: file.id }))
+click('takeDisk', () => openDocument('takeDiskMarkdown', { id: file.id, disk: file.disk }))
 click('save', async () => {
-  if (!file || switching || draft.value === file.original) return
+  if (!file || switching || file.conflict || file.detached || draft.value === file.original) return
   switching = true
   $('Writing').inert = true
   const content = draft.value
@@ -122,12 +174,15 @@ click('save', async () => {
     $('saved').dataset.tone = 'success'
     $('saved').textContent = 'Saved'
     renderHistory()
-  } catch {
+  } catch (error) {
+    if (error.message === 'Session changed') return
+    const changed = await compareDisk().catch(() => false)
     $('saved').dataset.tone = 'error'
-    $('saved').textContent = 'Save unconfirmed. Open the file again to compare or save a new copy.'
+    $('saved').textContent = changed ? '' : 'Save unconfirmed. Open the file again to compare or save a new copy.'
   } finally {
     switching = false
     $('Writing').inert = false
+    workspaceHost.updateFileTools?.()
   }
 })
 function renderHistory() {
@@ -141,11 +196,7 @@ function renderHistory() {
     element(row, 'button', 'Restore as draft', () => {
       showSource()
       draft.focus()
-      draft.select()
-      if (!document.execCommand(version.text ? 'insertText' : 'delete', false, version.text)) {
-        draft.value = version.text
-        draft.oninput()
-      }
+      draft.replace(0, draft.value.length, version.text)
     })
   }
 }
@@ -156,7 +207,7 @@ click('history', () => {
 for (const command of ['undo', 'redo']) click(command, () => {
   showSource()
   draft.focus()
-  document.execCommand(command)
+  draft.history(command)
 })
 click('preview', () => {
   const reading = $('reading')
@@ -187,6 +238,8 @@ draft.oninput = () => {
   checkpoint()
   $('saved').dataset.tone = 'warn'
   $('saved').textContent = 'Unsaved changes'
+  workspaceHost.updateFileTools?.()
+  if ($('conflict').open) workspaceHost.fileUpdated?.()
 }
 function selection() {
   const from = draft.selectionStart, to = draft.selectionEnd
@@ -203,19 +256,18 @@ function focusPassage(saved) {
 function discuss(revise) {
   if (!file) throw Error('Open a Markdown file first.')
   const selected = selection()
-  if ($('prompt').value) throw Error('Send or clear your draft before discussing a passage.')
-  clearReview()
-  aside.classList.remove('expanded')
-  $('prompt').value = revise ? 'Suggest a revision for this passage in ' + file.name +
+  const message = revise ? 'Suggest a revision for this passage in ' + file.name +
     '. Reply with only the replacement Markdown. Do not edit the file.\n\n' + selected.quote :
     'About this passage from ' + file.name + '\n\n' +
     selected.quote.split('\n').map(line => '> ' + line).join('\n') + '\n\n'
-  if (revise) passage = { ...selected, id: crypto.randomUUID(), prompt: $('prompt').value.trim() }
+  const ready = workspaceHost.passage(message)
+  clearReview()
+  aside.classList.remove('expanded')
+  if (revise) passage = { ...selected, id: crypto.randomUUID(), prompt: message.trim() }
   checkpoint()
   writingDraft = true
-  draftRepository = ''
-  if (destination().repository) return selectProject('homeSelect', 'home').then(() => $('prompt').focus())
-  $('prompt').focus()
+  workspaceHost.updateFileTools?.()
+  return ready
 }
 function reviewReply(run) {
   if (!passage || run.revisionId !== passage.id || run.prompt !== passage.prompt ||
@@ -226,6 +278,13 @@ function reviewReply(run) {
   checkpoint()
 }
 function showSuggestion() {
+  if (draft.suggest) {
+    const found = carryPassage(passage.source, passage, draft.value)
+    if (found.status === 'found') {
+      draft.suggest(passage, found.span)
+      return
+    }
+  }
   $('before').textContent = passage.quote
   $('after').textContent = passage.reply
   $('suggestion').hidden = false
@@ -241,7 +300,9 @@ click('reject', () => {
 click('replace', () => {
   if (!passage?.reply) return
   focusPassage(passage)
-  if (document.execCommand('insertText', false, passage.reply)) { clearReview(); checkpoint() }
+  draft.replace(draft.selectionStart, draft.selectionEnd, passage.reply)
+  clearReview()
+  checkpoint()
 })
 click('comment', () => {
   const saved = selection()
@@ -274,4 +335,3 @@ function renderComment(saved) {
     checkpoint()
   })
 }
-click('expand', () => aside.classList.toggle('expanded'))

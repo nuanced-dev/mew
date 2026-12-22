@@ -5,7 +5,7 @@ description: Prepare Mew for a hosted Mac release, verify the public arm64 sourc
 
 # Mew Mac release
 
-The public workflow only tests ad hoc builds. The authorized hosted operator owns signing, notarization, tags and publication. Never publish a local package or put credentials in this repository.
+The public workflow checks the shared release app and an explicit standalone development build. The authorized hosted operator owns signing, notarization, tags and publication. Never publish a local package or put credentials in this repository.
 
 ## Choose the release
 
@@ -15,19 +15,12 @@ Add user-facing notes since the last release under `## vX.Y.Z - YYYY-MM-DD` in R
 
 ## Rehearse
 
-Use a clean checkout on Apple silicon with Node 24 and a fresh output directory. Export MEW_RELEASE_VERSION as the agreed numeric version without the v prefix. Run these commands in order.
+Use a clean checkout on Apple silicon with Node 26.12.1 and npm 11.20.0 for shared staging. Match the version in package.json, package-lock.json, release notes and CI. Run the commands in [the shared build guide](../../../tools/shared.md#stage-the-release) with a fresh output directory. The separate Node 24 standalone job remains a compatibility check. Require both Mac jobs on the same main push and attempt.
 
-```sh
-npm ci --ignore-scripts
-npm test
-npm run package:mac
-npm run test:package
-```
-
-The package test uses a disposable profile and simulated Electron storage. Keep the live profile closed to tests. Changing signer can require Keychain approval even with the same app name. If decryption fails, preserve the encrypted file and stop the switch.
+The shared package test rebuilds the app, launches it hidden with disposable storage and verifies recovery from altered assets. Keep the live profile closed to tests. Changing signer can require Keychain approval even with the same app name. If decryption fails, preserve the encrypted file and stop the switch.
 
 ## Hand off
 
-Give the hosted operator the public SHA, version, notes and CI run. Rebuild out/Mew-darwin-arm64/Mew.app from those inputs. Preserve dev.nuanced.mew and executable Mew. Verify nested Developer ID signatures, hardened runtime, timestamp, notarization, stapling and Gatekeeper. Require a native upgrade and restart test from an older signed build in a disposable macOS account with synthetic data. Use a lower-version signed fixture for the first release.
+Give the hosted operator the public SHA, version, notes and CI run. Rebuild the shared release app from those inputs and compare the unsigned bundle hash, renderer receipt and runtime inventory. Reject local, verification-only and standalone packages. Preserve dev.nuanced.mew and executable Mew. Verify nested Developer ID signatures, hardened runtime, timestamp, notarization, stapling and Gatekeeper. Require a native upgrade and restart test from an older signed build in a disposable macOS account with synthetic data. Use a lower-version signed fixture for the first release.
 
-Use the README asset contract. Hash the final ZIP after signing and stapling. Keep the release in draft until all assets, tag target, manifest and notes match the handoff. After publication check downloads and SHA256SUMS, then confirm an older signed build sees the update and the current version sees none. Stop on mismatches and report the failing step. Fix a published defect with a higher version.
+Use the README asset contract with shared manifest fields. Hash the final ZIP after signing and stapling. Keep the release in draft until all assets, tag target, manifest and notes match the handoff. After publication check downloads and SHA256SUMS, then confirm an older signed build sees the update and the current version sees none. Stop on mismatches and report the failing step. Fix a published defect with a higher version.

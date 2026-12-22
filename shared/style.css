@@ -1,0 +1,260 @@
+/* Limit Mew controls to the account, project and file panels. */
+@scope (:root) to (#homeView,#fileEditor,#divider,#fileTools,#fileFacts,.beside-toolbar,.home-divider,#browseActions) {
+* {box-sizing:border-box}
+[hidden]{display:none!important}
+body {margin:0;color:var(--text-primary);background:var(--surface-app);font:14px/1.55 system-ui}
+#drag {position:fixed;inset:0 0 auto;height:44px;-webkit-app-region:drag}
+button,input,select,textarea {font:inherit;color:inherit;background:transparent;border:0;border-radius:9px;padding:7px 11px;max-width:100%}
+button,select {cursor:pointer;font-weight:500}
+button {color:var(--text-secondary-strong)}
+button:enabled:hover,select:enabled:hover {background:var(--surface-interactive-hover);color:var(--text-primary)}
+button:enabled:active {background:var(--surface-interactive-selected)}
+button:disabled {opacity:.45;cursor:default}
+.primary {background:var(--accent);color:var(--text-on-accent);box-shadow:var(--primary-shadow);padding:8px 18px}
+.primary:enabled:hover {background:var(--primary-hover);color:var(--text-on-accent)}
+#workspace,#welcome {height:100dvh;display:flex}
+#welcome {align-items:center;justify-content:center}
+.mark {display:block;width:60px;height:auto}
+#welcome .mark {width:76px;margin-bottom:18px}
+#welcome {padding:24px 16px;--space-2:8px;--space-3:12px;--space-4:16px}
+#welcome .line{min-height:44px;gap:16px}
+#welcome #connectStep{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:16px}
+#welcome #hint{margin:12px 0 0}
+#welcome #tryAgain{background:var(--surface-interactive-hover);width:100%}
+#welcome #hint[data-tone=error]{color:var(--docs-error)}
+#welcome section {margin:auto}
+h1 {font-size:26px;letter-spacing:-.8px;margin:10px 0}
+p,span,small,#notice {color:var(--text-secondary)}
+.line {display:flex;align-items:center;justify-content:space-between;gap:5px}
+#sign {width:100%;margin-top:22px}
+#hint {min-height:46px;text-align:center}
+small {display:block;margin:12px 0}
+details {color:var(--text-secondary-strong);font-size:13px}
+summary {cursor:pointer}
+textarea {resize:none;width:100%;outline-offset:1px}
+aside {width:min(315px,44vw);padding:12px 16px;background:var(--surface-nav);border-left:1px solid var(--sidebar-divider);overflow:auto;position:relative}
+aside section button {text-align:left;overflow-wrap:anywhere;display:block}
+input {width:100%;background:var(--surface-elevated);border:1px solid var(--stroke-subtle);margin:6px 0}
+hr {border:0;border-top:1px solid var(--stroke-subtle);margin:24px 0}
+#notice,#retry {font-size:13px;margin:5px}
+:root {--space-2:8px;--space-3:12px;--space-4:16px}
+.mew-welcome footer {padding:0;width:100%}
+#usage {white-space:pre-line}
+#write {width:auto}
+.tools {display:flex;flex-wrap:wrap}
+#comments {overflow-wrap:anywhere}
+
+:root {accent-color:var(--accent)}
+::selection {background:var(--selection)}
+:focus-visible {outline:2px solid var(--focus-ring);outline-offset:1px}
+::placeholder {color:var(--text-tertiary);opacity:1}
+#localProjects>div {border-bottom:1px solid var(--stroke-subtle);padding:8px 0}
+#localProjects small {overflow-wrap:anywhere;margin:0 10px}
+#localProjects button:not(:first-child) {font-size:12px;display:inline;color:var(--text-secondary)}
+#days {display:flex;justify-content:space-between}
+#jobs>div {padding:16px 0;border-top:1px solid var(--stroke-subtle);overflow-wrap:anywhere}
+#jobEditor {padding:10px 0}
+#jobEditor select,#jobPrompt {background:var(--surface-elevated);width:100%;margin:6px 0}
+#reading,#versions pre,#suggestion {padding:12px;background:var(--surface-elevated);overflow-wrap:anywhere;white-space:pre-wrap}
+#reading {min-height:48dvh;white-space:normal}
+#reading pre {white-space:pre-wrap}
+#reading p {color:inherit}
+#suggestion>* {display:block}
+#suggestion del {color:var(--docs-error)}
+#suggestion ins {background:var(--addition);color:var(--text-primary)}
+#comments>div {border-top:1px solid var(--stroke-subtle);padding:10px}
+#comments .resolved>:not(:last-child) {display:none}
+body[data-size=Large] {font-size:17px}
+body[data-size=Compact] {font-size:13px}
+aside:has(#Settings:not([hidden])) {background:var(--surface-canvas)}
+#Settings details {background:var(--surface-app)}
+aside:has(#Writing:not([hidden])) {background:var(--surface-app)}
+#Writing {--success:var(--docs-success);--error:var(--docs-error);--warn:var(--docs-warn)}
+#disk {white-space:pre-wrap;overflow-wrap:anywhere;max-height:35vh;overflow:auto}
+#documents {max-height:32vh;overflow:auto}
+#library,#conflict {padding:8px 0}
+#localProjects details {padding:6px 10px}
+
+/* Keep hit areas fixed and the pressed state immediate. */
+#workspace :is(button:enabled,summary):active {box-shadow:inset 0 0 0 1px currentColor}
+#saved,#checkpoint {display:block;min-height:1lh}
+[data-tone=error] {color:var(--error)}
+[data-tone=warn] {color:var(--warn)}
+[data-tone=success] {color:var(--success)}
+}
+
+/* Inset the floating controls without taking space from the shared transcript. */
+[hidden]{display:none!important}
+:root[data-theme=light] #workspace{--bg:#fff;--sidebar:#fbfbfd;--panel:#fff}
+:root[data-theme=dark] #workspace{--bg:#0f1014;--sidebar:#13141a;--panel:#1b1e28}
+#workspace{display:flex;position:relative;flex-direction:row;overflow:hidden;min-height:0;background:var(--bg)}
+#workspace .home-slot{position:relative;min-height:0;min-width:0;display:flex;flex-direction:column;container-type:inline-size}
+#homeView{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;background:var(--bg)}
+#homeView .mew-nav{position:absolute;inset:0 0 auto;display:flex;justify-content:space-between;align-items:center;
+ height:var(--mew-top,40px);padding:5px 15px 5px var(--mew-left,84px);z-index:6;-webkit-app-region:drag}
+#homeView .mew-nav button{width:30px;height:30px;border-radius:8px;color:var(--dim);cursor:pointer}
+#homeView .mew-nav button{background:var(--bg)}
+#homeView .mew-nav button:hover{color:var(--strong);background:var(--sidebar)}
+#homeView :is(button,input,textarea,select,summary,a),#workspace #paneHeader button{-webkit-app-region:no-drag}
+#homeView[data-home] .chat-log-column:empty{background:center/48px auto no-repeat url(mark.png)}
+#homeView .chat-log {overflow-anchor:none;padding-block:20px 24px}
+#homeView .chat-log[data-reading]{mask-image:linear-gradient(transparent 6px,#000 52px)}
+#homeView .chat-message-assistant .assistant-document-body{min-width:0}
+#homeView .composer-destination{display:flex;align-items:center;gap:8px;min-width:0}
+#homeView .composer-destination>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#homeView .composer-destination button{display:inline-flex;align-items:center;gap:4px;font:500 12px/16px system-ui;
+ white-space:nowrap;min-height:26px;width:auto;color:var(--text);background:transparent;cursor:pointer;
+ border:0;padding:4px 7px;appearance:none;border-radius:7px}
+#homeView .composer-destination button:hover{color:var(--strong);background:var(--line)}
+#homeView .composer-destination .connect-local{background:var(--accent-bg);color:var(--strong)}
+#homeView .home-return{margin-left:auto}
+#homeView .home-return svg{width:14px}
+#homeView .composer-question{color:var(--strong);background:var(--accent-bg);border:0;appearance:none;font:500 12px/18px system-ui;
+ cursor:pointer;border-radius:7px;padding:5px 9px}
+#homeView .composer-question:hover{background:var(--line)}
+#homeView .composer-stop-spinner{width:14px;height:14px;border-radius:50%;border:2px solid currentColor;
+ border-inline-start-color:transparent;animation:mew-running 850ms linear infinite}
+@keyframes mew-running{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){
+ #homeView .composer-stop-spinner{display:none}
+ #homeView .composer-stop-icon{opacity:1}
+}
+@container (width < 985px) {
+  #homeView .chat-log{padding-top:calc(var(--mew-top,40px) + 6px)}
+  #homeView .chat-log[data-reading]{mask-image:linear-gradient(transparent 28px,#000 52px)}
+  #homeView .mew-nav{background:linear-gradient(var(--bg),transparent)}
+}
+#workspace .home-slot>footer{margin:0 auto;width:min(720px,94%);overflow-wrap:anywhere;font-size:13px}
+#workspace .home-slot>footer:has(#notice:empty):has(#retryDraft[hidden]):has(#retry[hidden]){display:none}
+#notice:not(:empty),#retry:not([hidden]){padding:6px 10px}
+#workspace .home-slot>footer:has(#retry:not([hidden])){max-height:30%;overflow:auto}
+#workspace aside{display:flex;flex-direction:column;position:relative;order:2;flex:0 0 min(300px,44vw);
+ width:auto;min-width:0;min-height:0;overflow:hidden;z-index:5;background:var(--sidebar);border-left:1px solid var(--line);padding:0;font-size:13px}
+#workspace aside>section{flex:1;overflow:auto;min-height:0;padding:12px 16px}
+#workspace #paneHeader{display:flex;align-items:center;justify-content:space-between;flex-shrink:0;height:41px;
+ padding-inline:14px 8px;gap:4px;border-bottom:1px solid var(--line);-webkit-app-region:drag}
+#workspace #title{font-weight:550}
+#workspace #close{height:30px;width:30px;padding:0;text-align:center;font-size:19px}
+#workspace #browserTabs{display:flex;flex:1;background:var(--line);padding:3px;border-radius:8px}
+#workspace #browserTabs button{flex:1;font-size:12px;font-weight:500;line-height:16px;padding:4px 6px;border-radius:6px}
+#workspace #browserTabs button[aria-pressed=true]{color:var(--strong);background:var(--panel);box-shadow:0 1px 2px #0001}
+#workspace #Projects{display:flex;flex-direction:column;gap:10px;padding:12px 0}
+#projectList{padding:0 14px;flex:1;overflow:auto}
+#workspace #localProjects>div{padding:2px 0}
+#workspace #localProjects>div>button,#workspace #repos button,#workspace #runs button{display:flex;align-items:center;gap:8px;
+ text-align:left;justify-content:space-between;width:100%;border-radius:8px;min-height:32px;line-height:1.3;padding:7px 10px}
+#workspace #localProjects>div>button[aria-pressed=true],#workspace #repos button[aria-pressed=true]{background:var(--accent-bg);color:var(--strong)}
+#workspace #localProjects small{font-size:12px;margin:0}
+#workspace #localProjects details{padding:6px 0 6px 12px}
+#workspace #localProjects details>summary{font-size:12px;list-style-position:inside}
+#workspace #localProjects details[open]>*+*{margin:8px 0}
+#workspace #repos button:after{content:"Cloud";color:var(--muted);font-size:12px}
+#workspace #addProject{overflow:auto;max-height:73%;padding:4px 16px}
+#workspace #addProject summary{list-style:none;font-weight:500;padding:8px 4px;cursor:pointer}
+#workspace #addProject summary:before{content:"+  "}
+#workspace #addProject[open] summary:before{content:"−  "}
+#workspace #addProject p{font-size:12px;margin:8px 0 12px}
+#browseActions{display:flex;justify-content:flex-start;align-items:center;gap:4px;border-top:1px solid var(--line);padding:4px 12px}
+#workspace #browseActions button{display:grid;place-items:center;width:32px;height:32px;cursor:pointer}
+#workspace #Recent .line{align-items:center}
+#workspace #runs button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}
+#workspace #runs button>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--strong)}
+#workspace #runs button small{grid-column:1/-1}
+#workspace #runs button :is(small,time){font-size:12px;font-weight:400;margin:0;color:var(--muted)}
+#workspace #recentError{color:var(--error);margin-top:4px}
+#workspace #recentError:empty{display:none}
+#workspace [data-panel=Automations]{flex-basis:min(400px,49vw)}
+#workspace #jobEditor label,#workspace #jobPrompt{display:block}
+#workspace #jobPrompt{min-height:94px;resize:vertical}
+#workspace #jobEditor label{margin-bottom:10px}
+#workspace #days input{width:auto}
+#workspace #days label{display:grid;justify-items:center}
+#workspace .tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#workspace aside :is(input:not([type=checkbox]),select,textarea){background:var(--panel);border-radius:8px;
+ border:1px solid var(--line);padding:7px 10px;color:var(--strong);line-height:1.4;font-size:13px}
+#workspace aside :is(.secondary,#Settings button,#newJob,#dismissJob){color:var(--strong);background:var(--bg);
+ padding:6px 10px;font-size:12px;line-height:16px;min-height:30px;border:1px solid var(--line);border-radius:8px}
+#workspace aside :is(.secondary,#Settings button,#newJob,#dismissJob):enabled:hover{background:var(--surface-interactive-hover)}
+#workspace.full-settings>.home-slot,#workspace.full-document>.home-slot{display:none}
+#workspace.full-settings aside,#workspace.full-document aside{flex:1;position:relative;inset:auto}
+#workspace.full-settings #paneHeader,#workspace.full-document .beside-toolbar{padding-left:var(--mew-left,84px)}
+#workspace #Settings{background:var(--bg);padding:0}
+#workspace #Settings .settings-content{padding-top:24px;gap:26px}
+#workspace #Settings .settings-page-header{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
+#workspace #Settings .settings-row{align-items:center;min-height:54px;padding-block:8px}
+#workspace #Settings .settings-label small{margin:0;font-size:12px}
+#workspace #Settings .settings-label-text{color:var(--strong)}
+#workspace #Settings #connection[data-tone=success]{color:var(--docs-success)}
+#workspace #Settings #connection[data-tone=error]{color:var(--docs-error)}
+#workspace #Settings #connection[data-tone=warn]{color:var(--docs-warn)}
+#workspace #Settings .settings-actions{flex-wrap:wrap;gap:6px;justify-content:flex-end}
+#workspace #Settings select{width:240px;max-width:40vw;appearance:auto;height:32px;line-height:18px;padding:0 10px;background:var(--sidebar);margin:0}
+#workspace #Settings .mew-control, #workspace .beside-toolbar .mew-control{display:contents}
+#workspace #Settings details{padding:10px 0;border-top:1px solid var(--line);background:transparent}
+#workspace #Settings summary{font-size:13px;list-style-position:inside;cursor:pointer}
+#workspace #Settings details[open] summary{margin-bottom:8px}
+#workspace #Settings #out{justify-self:start}
+#workspace #Settings #permissions label {display:flex;align-items:center;gap:6px;margin:8px 0}
+#workspace #Settings #permissions select{margin-left:auto}
+#workspace #Settings input[type=checkbox]{width:16px;height:16px;margin:0 4px 0 0;flex:none}
+#workspace .home-slot{order:0}
+#workspace.home-split .home-slot{flex:0 0 var(--home-share,44%)}
+#workspace.home-stacked.home-split{flex-direction:column}
+#workspace.home-split .home-divider{order:1}
+#workspace>aside>.beside-toolbar{order:-1}
+#workspace.home-split>aside,#workspace.full-document>aside{padding:0;min-width:0;flex:1;width:auto;overflow:hidden;border-left:0}
+#workspace #Writing{display:flex;flex-direction:column;position:relative;padding:0;overflow:hidden;background:var(--bg)}
+#fileMenu{overflow:auto;padding:10px}
+#fileMenu.floating{position:absolute;right:12px;top:6px;width:min(300px,calc(100% - 24px));max-height:calc(100% - 14px);
+ border:1px solid var(--line);background:var(--sidebar);box-shadow:var(--shadow-panel);border-radius:12px;z-index:10}
+#fileMenu button,#fileMenu summary{min-height:32px;text-align:left;width:100%;padding:6px 10px}
+#fileMenu summary{list-style-position:inside}
+#workspace #fileMenu details{border-block:1px solid var(--line);padding-block:4px;margin-block:4px}
+#workspace #fileMenu details[open]>*:not(summary){margin:8px;max-width:calc(100% - 16px)}
+#workspace #selectionActions{display:flex;gap:6px;align-items:center}
+#workspace #selectionActions button{padding:4px 6px;cursor:pointer;color:var(--text);font-size:12px;white-space:nowrap;background:transparent;border-radius:6px}
+#workspace #selectionActions button:hover{background:var(--line)}
+#workspace .beside-toolbar .toolbar-actions{gap:4px;flex-shrink:0}
+#workspace .beside-toolbar{container-type:inline-size;padding-inline:12px;gap:8px}
+@container (width<400px){
+ #workspace .beside-toolbar .toolbar-actions {gap:0}
+ #workspace .beside-toolbar #selectionActions{gap:2px}
+ #workspace .beside-toolbar #selectionActions button{padding-inline:5px}
+ #workspace .beside-toolbar #fileToggle{padding-inline:6px;flex:none}
+}
+@container (width<330px){
+ #workspace .beside-toolbar:has(#selectionActions:not([hidden])) .breadcrumbs{display:none}
+ #workspace .beside-toolbar .toolbar-actions{justify-content:flex-end;flex:1}
+ #workspace .beside-toolbar #selectionActions button{padding-inline:4px}
+}
+#workspace .beside-toolbar .breadcrumbs{min-width:0}
+#workspace .beside-toolbar .breadcrumbs span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#workspace #editingTools{min-height:0;flex:1;display:flex;flex-direction:column}
+#workspace :is(#suggestion,#conflict,#versions){overflow:auto;max-height:42%;flex:none}
+#workspace #saved,#workspace #checkpoint{margin:0;font-size:12px;padding:4px 16px}
+#workspace #saved:is(:empty,[data-tone=warn],[data-tone=success]),#workspace #checkpoint:is(:empty,[data-tone=success]){display:none}
+#workspace #conflict{background:color-mix(in srgb,var(--warn) 8%,var(--bg));padding:0 16px 0;font-size:12px}
+#workspace #conflict summary{min-height:40px;line-height:40px;list-style-position:inside;font-weight:500}
+#comparison pre,#disk{margin:3px 0 8px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;padding:5px 10px;background:var(--panel)}
+#comparison pre[data-delta="−"]{border-left:3px solid var(--warn)}
+#comparison pre[data-delta="+"]{border-left:3px solid var(--success)}
+#workspace #copyConflict{margin-left:auto}
+#workspace #versions:not(:empty){padding:10px 18px}
+#workspace #versions summary{list-style-position:inside;cursor:pointer}
+#workspace #reading{overflow:auto;min-height:0;flex:1;padding:24px;background:var(--bg)}
+#fileEditor{position:relative;min-height:0;min-width:0;flex:1}
+#fileEditor>.document-scroll{height:100%;overflow:auto}
+#fileEditor .document{padding-inline:26px}
+#workspace .document-status{display:flex;align-items:center;gap:4px;padding:0 12px;background:var(--sidebar);border-top:1px solid var(--line)}
+#workspace .document-status button svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#workspace .document-status button{border-radius:6px;padding:0;color:var(--muted);width:30px;height:30px;display:grid;place-items:center}
+#fileFacts{flex:1;min-width:0}
+#fileFacts .editor-footer{margin:0;border:0;padding:0 8px;width:100%;font-size:12px}
+#divider{display:contents}
+#fileTools:empty,#fileFacts:empty{display:none}
+#workspace.home-stacked .composer-shell{padding-bottom:4px}
+#workspace.home-stacked .composer-textarea{min-height:36px;height:36px;max-height:60px}
+#workspace.home-stacked.home-split .home-divider{margin-block:-5px}
+body[data-size=Large] #homeView :is(.assistant-markdown,.composer-textarea),body[data-size=Large] #fileEditor .cm-content{font-size:17px}
+body[data-size=Compact] #homeView :is(.assistant-markdown,.composer-textarea),body[data-size=Compact] #fileEditor .cm-content{font-size:13px}
+@media(prefers-reduced-motion:reduce){#workspace *,#workspace *::before,#workspace *::after{animation-duration:0s!important;transition-duration:0s!important;scroll-behavior:auto!important}}

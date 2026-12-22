@@ -1,0 +1,96 @@
+// The UI owns draft keys. Mew persists text separately from the cloud transport.
+function composerStorage(owner, publish) {
+  const drafts = new Map()
+  const records = new Map()
+  let waiting = 0,
+    returning
+  const lastTarget = new Map()
+  const storageMessage = 'The message draft is still on screen. Retry storage or copy it before closing.'
+  function storageFailed() {
+    failedSave = true
+    $('retryDraft').hidden = false
+    report(Error(storageMessage))
+  }
+  function stored() {
+    failedSave = false
+    $('retryDraft').hidden = true
+    if ($('notice').textContent === storageMessage) $('notice').textContent = ''
+  }
+  async function leave() {
+    await pendingSave
+    if (failedSave) {
+      try {
+        await call('saveComposerDrafts', { entries: [...records.values()] })
+        stored()
+      } catch {
+        storageFailed()
+        throw Error(storageMessage)
+      }
+    }
+  }
+  async function confirmed({ project, prompt }) {
+    const candidates = [...records.values()].filter(
+      ([, text, owner]) => owner === project && text.trim() === prompt
+    )
+    const entries = await call('composerDrafts')
+    for (const [key, , , id] of candidates) {
+      if (id && records.get(key)?.[3] === id && !entries.some(([k]) => k === key)) {
+        drafts.delete(key)
+        records.delete(key)
+        publish()
+      }
+    }
+  }
+
+  let pendingSave = Promise.resolve(),
+    failedSave = false
+  const draftStore = {
+    read(key) {
+      return drafts.get(key)
+    },
+    write(key, value) {
+      const before = drafts.get(key)?.text || ''
+      if (value.text || value.files?.length || value.images?.length) drafts.set(key, value)
+      else drafts.delete(key)
+      if (before === (value.text || '')) return
+      const text = value.text || ''
+      const last = lastTarget.get(key)
+      const restore =
+        returning && returning.project === last && returning.prompt === text.trim() ? returning : undefined
+      const project = restore?.project ?? owner(key)
+      if (restore) returning = undefined
+      if (text) lastTarget.set(key, project)
+      const entry = [key, text, project, crypto.randomUUID()]
+      if (text) records.set(key, entry)
+      else records.delete(key)
+      waiting++
+      pendingSave = pendingSave
+        .then(async () => {
+          if (failedSave) {
+            await call('saveComposerDrafts', { entries: [...records.values()] })
+          } else await call('saveComposerDraft', { entry, restore: restore?.requestId })
+          stored()
+        })
+        .catch(storageFailed)
+        .finally(() => waiting--)
+    }
+  }
+
+  async function load() {
+    const entries = await call('composerDrafts')
+    for (const entry of entries) {
+      const [key, text] = entry
+      drafts.set(key, { text, files: [], images: [] })
+      records.set(key, entry)
+      lastTarget.set(key, entry[2])
+    }
+    $('retryDraft').onclick = () => leave().catch(report)
+  }
+  function retain(request) {
+    returning = request
+    setTimeout(() => {
+      returning = undefined
+    }, 0)
+  }
+  return { load, store: draftStore, leave, retain, confirmed, unsaved: () => waiting > 0 || failedSave }
+}

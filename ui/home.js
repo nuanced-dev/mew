@@ -66,6 +66,7 @@ async function syncHome(action = 'homeState', args) {
   finally { if (action !== 'homeState') mutations-- }
   if (current < revision || !state?.projects) return state
   if (!localHome) {
+    workspaceHost.populateModels?.(state)
     $('automationModel').value = state.automationModel ?? ''
     $('childModel').value = state.childModel ?? ''
     $('approval').value = state.approval ?? 'on-request'
@@ -97,49 +98,22 @@ async function syncHome(action = 'homeState', args) {
         element(row, 'button', item.source ? 'Remove clean worktree' : 'Forget folder',
           () => selectProject('homeRemove', item.id))
       }
+      workspaceHost.prepareProject?.(row, button, item, state)
     }
   }
-  const { item, running, repository } = destination()
-  $('project').textContent = repository ? 'GitHub · ' + repository.replace('https://github.com/', '') : item.name
-  $('send').textContent = running ? 'Steer' : 'Send ↑'
-  for (const run of state.runs) {
-    let view = localViews.get(run.id)
-    if (!view) {
-      view = card(run.prompt, run.at)
-      view.details.hidden = true
-      view.cancel = element(view.box, 'button', 'Cancel local task', async () => {
-        if (view.cancel.ariaBusy === 'true') return
-        view.cancel.ariaBusy = 'true'
-        try { await syncHome('homeCancel', { id: run.id }) }
-        finally { view.cancel.ariaBusy = 'false' }
-      })
-      view.link = element($('runs'), 'button', run.name + ' · ' + run.prompt.slice(0, 40), () => openRun(view))
-      localViews.set(run.id, view)
-    }
-    const group = state.threadBooks?.[run.project]
-    view.box.hidden = !!group && !run.automation && (run.group ?? run.project) !== group.current
-    updateText(view.box.firstChild, run.prompt)
-    updateText(view.result, run.output || run.progress || '')
-    describeRun(view, run.name + ' · Local', run.status)
-    if (!run.active && document.activeElement === view.cancel) $('prompt').focus({ preventScroll: true })
-    view.cancel.hidden = !run.active
-    showQuestion(view, run, state.questions?.[run.id])
-    reviewReply(run)
-  }
-  filterRuns()
-  renderWork()
-  renderToday(state.today)
+  renderConversation(state)
   return state
 }
 window.onTodayChanged?.(() => {
   if (localHome) syncHome().catch(report)
 })
-async function sendLocal(prompt) {
+async function sendLocal(prompt, selection) {
   const { item: { id }, running } = destination()
   const revisionId = passage?.prompt === prompt && !passage.sent ? passage.id : undefined
   if (revisionId && running) throw Error('Finish this task before requesting a revision.')
   if (running) return syncHome('homeSteer', { id: running.id, prompt })
-  const state = await syncHome('homeStart', { id, current: id === 'home' ? undefined : localHome.threadBooks?.[id]?.current ?? id, prompt, revisionId, approval: $('approval').value, writable: !revisionId && $('write').checked, model: $('model').value.trim() })
+  const state = await syncHome('homeStart', { id, current: id === 'home' ? undefined : localHome.threadBooks?.[id]?.current ?? id, prompt, revisionId, approval: $('approval').value, writable: !revisionId && $('write').checked, model: selection?.selectedModel || $('model').value.trim(),
+    effort: selection?.selectedReasoningEffort })
   const run = state?.runs.findLast(r => r.project === id)
   if (/^(Start failed|Could not|Codex disconnected)/.test(run?.status)) {
     throw Error('Local task could not start. Check Codex and connect ChatGPT in Settings.')

@@ -1,0 +1,22 @@
+{
+  "name": "@nuanced/ui",
+  "version": "0.1.1",
+  "license": "MIT",
+  "repository": "nuanced-dev/ui",
+  "revision": "2385626325a5cebb34379dfdac8ce77a71b08959",
+  "archiveSha256": "30813496d21bcd0f00ee9db75a48c73334fce61c42aafe638153f0ca2fcbab2c",
+  "lockSha256": "80f054a4acdf7b92bf784fa9554e2b03a34328b1ec39985862ed6e74a73ae879",
+  "notices": 326,
+  "sourceSha256": "ccd8af3bda30aec5b46d31034f97ba9585b14439e03d90dc12c22c225a2412f8",
+  "outputSha256": "d2600257f362e01ccef1641f2ae5aecfad5e8a1a74641e2240c8134dfdc07ea4",
+  "tools": {
+    "node": "26.12.1",
+    "npm": "11.20.0",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "esbuild": "0.28.2"
+  },
+  "packSha256": "28ba8a632edfb760176853174aa334ea2fd286141f6c1f20f53c4bddaee4d675",
+  "packageSha256": "555b58d34b23ce5bb73b7d64e3bc3ce25f960bb4fd00dd2a20cd1266620cd53a",
+  "inputsSha256": "09facc3b8a4d655f289ae2ab60f9dc394f62a67e669718a19e38a61bbaf6b64c"
+}

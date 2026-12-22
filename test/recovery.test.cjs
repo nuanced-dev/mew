@@ -110,3 +110,24 @@ test('project thread archive, rename and restore persist without starting work o
 test('synthetic app restart retains recovery through session writes and isolates sign-out', async () => {
   await require('./profile.cjs').migration(path.resolve(__dirname, '..'))
 })
+
+test('file review binds acceptance to the latest disk bytes and saves the last draft in History', async t => {
+  const { file, restart } = fixture(t)
+  const edit = restart()
+  const { id } = await edit('openMarkdown')
+  const review = { comments: [], annotations: [{ quote: 'Line', messages: [{ text: 'Check the first line' }] }] }
+  await edit('draftMarkdown', { id, draft: 'Line one', review })
+  fs.writeFileSync(file, 'Version one')
+  const first = await edit('compareMarkdown', { id })
+  assert.deepEqual(first, { conflict: true, disk: 'Version one' })
+  await edit('draftMarkdown', { id, draft: 'Line one revised', review })
+  fs.writeFileSync(file, 'Version two')
+  await assert.rejects(edit('takeDiskMarkdown', { id, ...first }))
+  const second = await edit('compareMarkdown', { id })
+  await assert.rejects(edit('takeDiskMarkdown', { id, ...first }))
+  const result = await edit('takeDiskMarkdown', { id, ...second })
+  assert.equal(result.versions[0].text, 'Line one revised')
+  assert.equal(result.original, 'Version two')
+  assert.equal(fs.readFileSync(file, 'utf8'), 'Version two')
+  assert.equal((await restart()('searchMarkdown', { query: 'check the first line' })).length, 1)
+})

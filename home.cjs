@@ -156,7 +156,7 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
       if (run.status !== 'Starting') update(run, await agent.invoke('localState'))
     }
   }
-  async function invoke(action, args = {}) {
+  async function invoke(action, args = {}, enforceDestination = false) {
     if (closed) throw Error()
     const id = args.id
     if (['homeNewThread', 'homeRestoreThread', 'homeRenameThread'].includes(action)) {
@@ -229,9 +229,12 @@ function home(root, dialog, saved, write, makeAgent = local, now = Date.now) {
         if (data.selected === id) data.selected = 'home'
       } finally { locked.delete(id) }
     } else if (action === 'homeStart') {
+      if (enforceDestination && (data.repository || data.selected !== id || find(id).repository ||
+          (id !== 'home' && !args.current))) throw Error('Destination changed')
       if (args.current && book(find(id).id).current !== args.current) throw Error()
-      const { prompt, model, approval, revisionId, writable } = args
-      await start(id, { prompt, model, approval, revisionId, writable: !!writable && !revisionId })
+      const { prompt, model, effort, approval, revisionId, writable } = args
+      if (effort && !['none', 'minimal', 'low', 'medium', 'high', 'xhigh'].includes(effort)) throw Error('Unknown reasoning effort')
+      await start(id, { prompt, model, ...(effort && { effort }), approval, revisionId, writable: !!writable && !revisionId })
     } else if (action === 'homeAnswer') {
       const entry = [...agents.values()].find(item => item.run.id === id)
       if (!entry) throw Error()
