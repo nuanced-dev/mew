@@ -7,7 +7,7 @@ const { versionParts }: import('../release.cts').Release = require('../release.c
 const { source, compile }: import('./compile.cts').Compile = require('./compile.cts')
 const scripts = ['usage.js', 'app.js', 'work.js', 'home.js', 'passages.js', 'writing.js']
 const files = [
-  'LICENSE', 'package.json', 'main.cjs', 'local.cjs', 'activity.cjs', 'thread-engine.cjs', 'thread-events.cjs', 'home.cjs', 'priorities.cjs',
+  'LICENSE', 'package.json', 'main.cjs', 'local.cjs', 'activity.cjs', 'thread-engine.cjs', 'thread-events.cjs', 'runner-turns.cjs', 'home.cjs', 'priorities.cjs',
   'worktrees.cjs', 'automations.cjs', 'schedule.cjs', 'writing.cjs', 'preload.cjs',
   'cloud.cjs', 'release.cjs', 'updater.cjs',
   'ui/index.html', 'ui/mark.png', 'ui/style.css', 'ui/theme.css', 'ui/welcome.css',

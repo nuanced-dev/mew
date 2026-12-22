@@ -3,6 +3,7 @@ import type { Agent, AgentState, Start } from './agent-types'
 import type { Args, Home, Project, Run } from './home-types'
 const { validRepository }: {validRepository(value: unknown): value is string} = require('./cloud.cjs')
 const path: typeof import('node:path') = require('node:path')
+const { realpathSync, statSync }:typeof import('node:fs') = require('node:fs')
 const fs: typeof import('node:fs/promises') = require('node:fs/promises')
 const { local, ToolError }: {ToolError: ErrorConstructor, local: import('./local.cts').Local} = require('./local.cjs')
 const { createTree, removeTree, repositoryBase }: import("./worktrees.cts").Worktrees = require('./worktrees.cjs')
@@ -73,6 +74,18 @@ function home(root: string, dialog: Electron.Dialog, saved: Home | undefined, wr
       defaultId: 0, cancelId: 0 })
     if (closed || answer.response !== 1) throw Error()
   }
+  // Only the supervisor may assign a managed worktree under the profile.
+  // A missing folder or a replacement symlink must never select scratch space.
+  function validateFolder(project:Project) {
+    if (project.id === 'home') return
+    const folder = project.path
+    if (!folder || !path.isAbsolute(folder) || realpathSync(folder) !== folder || !statSync(folder).isDirectory())
+      throw Error('Project folder unavailable')
+    const managed = project.source && folder === path.join(root,'worktrees',project.id)
+    if (folder === root || (!managed && ['Home','codex','worktrees'].some(name =>
+      folder === path.join(root,name) || folder.startsWith(path.join(root,name) + path.sep))))
+      throw Error('Choose a project outside Mew storage')
+  }
   function localTarget(project: Project): project is Project & { path: string } {
     return !closed && project.id !== 'home' && !!project.path && !project.source && !project.repository &&
       !locked.has(project.id) && data.projects.includes(project)
@@ -80,6 +93,7 @@ function home(root: string, dialog: Electron.Dialog, saved: Home | undefined, wr
   async function localRepository(project: Project) {
     if (!localTarget(project)) return
     try {
+      validateFolder(project)
       await repositoryBase(project.path)
       if (localTarget(project)) return project
     } catch { /* Missing folder, non-root checkout or no commit. */ }
@@ -87,6 +101,7 @@ function home(root: string, dialog: Electron.Dialog, saved: Home | undefined, wr
   async function tree(id: string) {
     const parent = find(id)
     if (!parent.path || parent.source) throw Error()
+    validateFolder(parent)
     locked.add(id)
     try {
       const created = await createTree(root, {path:parent.path, name:parent.name})
@@ -140,6 +155,7 @@ function home(root: string, dialog: Electron.Dialog, saved: Home | undefined, wr
   async function start(id: string, options: Start) {
     const project = find(id)
     if ((id !== 'home' && !project.path) || agents.has(id) || !options.prompt?.trim()) throw Error()
+    validateFolder(project)
     const group = id === 'home' || options.automation ? id : book(id).current
     const scope = JSON.stringify([options.model || '', !!options.writable && !!project.path, options.approval || 'on-request'])
     const attachments = [...(options.images || []), ...(options.files || []), ...(options.skills || [])]
@@ -150,6 +166,7 @@ function home(root: string, dialog: Electron.Dialog, saved: Home | undefined, wr
     const run: Run = { ...(attachments.length && {attachments}), id: crypto.randomUUID(), project: id, group, scope, name: project.name, automation: options.automation, revisionId: options.revisionId, prompt: options.prompt,
       active: true, status: 'Starting', at: Date.now(), output: '' }
     const agent = makeAgent(root, dialog, undefined, {
+      validateFolder:() => validateFolder(project),
       threadGroup: group === id ? undefined : group,
       recent() {
         const turns = data.runs.filter(r => r.project === id && (r.group ?? id) === group &&
@@ -210,6 +227,7 @@ function home(root: string, dialog: Electron.Dialog, saved: Home | undefined, wr
     const valid = () => inline && !closed && !data.repository && data.selected === id && !project.repository &&
       (id === 'home' ? !current : project.path && book(id).current === current)
     if (!valid()) throw Error('Destination changed')
+    validateFolder(project)
     const reader = makeAgent(root, dialog, undefined, {folder:project.path})
     try {
       const list = await reader.listSkills()
@@ -265,6 +283,7 @@ function home(root: string, dialog: Electron.Dialog, saved: Home | undefined, wr
         let project = data.projects.find(p => p.path === folder)
         if (!project) {
           project = { id: crypto.randomUUID(), name: path.basename(folder), path: folder }
+          validateFolder(project)
           data.projects.push(project)
         }
         data.repository = undefined
@@ -318,7 +337,9 @@ function home(root: string, dialog: Electron.Dialog, saved: Home | undefined, wr
       update(entry.run, await entry.agent.invoke('localAnswer', input))
     } else if (action === 'homeCancel' || action === 'homeSteer') {
       const entry = [...agents.values()].find(item => item.run.id === id)
-      if (!entry) throw Error()
+      if (!entry || (enforceDestination && action === 'homeSteer' && (entry.run.project !== data.selected ||
+          data.repository || find(entry.run.project).repository || entry.run.group !== book(entry.run.project).current)))
+        throw Error('Turn destination changed')
       const state = await entry.agent.invoke(action === 'homeCancel' ? 'localCancel' : 'localSteer', input)
       if (action === 'homeSteer' && !state.messages) entry.run.prompt += '\n↳ ' + args.prompt
       update(entry.run, state)

@@ -203,7 +203,8 @@ test('speed is explicit on start, resume and turns, and fails closed before subm
     const calls = sent.filter(r => /^(thread|turn)\//.test(r.method))
     assert.deepEqual(calls.map(r => [r.method,r.params.serviceTier]),
       [[speed === 'ultrafast' ? 'thread/start' : 'thread/resume', tier], ['turn/start',tier]])
-    assert.deepEqual(calls[1].params, {threadId:'one', input:[{type:'text',text:'Hello'}], effort:'high', serviceTier:tier})
+    assert.deepEqual(calls[1].params, {threadId:'one', input:[{type:'text',text:'Hello'}], effort:'high', serviceTier:tier,
+      model:'a',cwd:path.join(root,'Home'),approvalPolicy:'on-request',sandboxPolicy:{type:'readOnly',networkAccess:false}})
   }
   sent.length = 0
   assert.match((await start('unsupported')).status, /Nothing sent/)
@@ -319,4 +320,37 @@ test('Desktop stream persists ordered steps across Home restart and never restor
     ? [m.activityItemId,m.activityState,m.activityToolOutput] : m.content),
     ['Checking files',['cmd','completed','Orchard.txt'],'Input decisions:\n- Which fruit?: Pear',['edit','canceled',undefined]])
   await assert.rejects(reopened.invoke('homeDecision',{id,token:edit.token,decision:'accept'},true))
+})
+
+test('turn binding replays early items once and fences late requests after interrupt', async t => {
+  const root = fixture(t)
+  const proc = Object.assign(new EventEmitter(), {stdin:new PassThrough(),stdout:new PassThrough(),kill(){}})
+  const reply = (message:unknown) => proc.stdout.write(JSON.stringify(message)+'\n')
+  const params = {threadId:'t',turnId:'live',command:'ls'}
+  const approval = (id:number) => reply({id,method:'item/commandExecution/requestApproval',params})
+  const responses:number[] = []
+  proc.stdin.on('data',data=>{
+    const {id,method} = JSON.parse(data)
+    if (!method) { responses.push(id); return }
+    if (!id) return
+    if (method === 'turn/start') {
+      reply({method:'item/completed',params:{threadId:'t',item:{id:'old',turnId:'previous',type:'agentMessage',text:'wrong'}}})
+      reply({method:'item/agentMessage/delta',params:{...params,itemId:'note',delta:'Checking'}})
+      approval(77)
+    }
+    reply({id,result:{thread:{id:'t'},turn:{id:'live'}}})
+  })
+  const agent = local(root,{},()=>proc,{inline:true,folder:root})
+  t.after(agent.stop)
+  const started = await agent.invoke('localStart',{prompt:'Check'})
+  assert.equal(started.messages.length,1)
+  assert.equal(started.output,'Checking')
+  assert(started.pending.token)
+  await agent.invoke('localCancel')
+  approval(78)
+  assert.deepEqual(responses,[77,78])
+  await assert.rejects(agent.invoke('localDecision',{token:started.pending.token,decision:'accept'}))
+  await assert.rejects(agent.invoke('localSteer',{prompt:'Too late'}))
+  reply({method:'turn/completed',params:{threadId:'t',turn:{id:'live',status:'interrupted'}}})
+  assert.equal((await agent.invoke('localState')).status,'interrupted')
 })

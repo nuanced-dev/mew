@@ -1,3 +1,4 @@
+const fs: typeof import('node:fs') = require('node:fs')
 const test: typeof import('node:test') = require('node:test')
 const assert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { disposable }: import('./disposable.cts').Disposable = require('./disposable.cjs')
@@ -93,7 +94,8 @@ test('moving a job to another project detaches history and notes while keeping o
     action: 'create_automation', name: 'Orchard', prompt: 'Check', project })
   app.complete = app.demoReport = true
   await app.invoke('homeAutomation', { action: 'run_automation', id: job.id })
-  app.folder = app.root
+  app.folder = app.root + '/Other'
+  fs.mkdirSync(app.folder)
   const other = await app.invoke('homeAdd')
   const moved = await app.invoke('homeAutomation', { action: 'update_automation', id: job.id, project: other.selected })
   assert.equal(moved.automations[0].memory, undefined)

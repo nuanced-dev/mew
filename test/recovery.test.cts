@@ -103,7 +103,8 @@ test('project thread archive, rename and restore persist without starting work o
   assert.equal(restored.threadBooks[id].current, id)
   assert.equal(restored.threadBooks[id].entries[0].name, 'Original task')
   assert.deepEqual(restored.runs.map((r:import('../home-types').Run) => r.group), [id, current])
-  app.folder = app.root
+  app.folder = app.root + '/Other'
+  fs.mkdirSync(app.folder)
   const { selected: other } = await app.invoke('homeAdd')
   await assert.rejects(app.invoke('homeRestoreThread', { id: other, current: other, thread: id }))
 })

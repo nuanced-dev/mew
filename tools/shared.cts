@@ -25,7 +25,7 @@ const common = [
   'main.cjs',
   'preferences.cjs',
   'channel.cjs',
-  'local.cjs', 'activity.cjs', 'thread-engine.cjs', 'thread-events.cjs',
+  'local.cjs', 'activity.cjs', 'thread-engine.cjs', 'thread-events.cjs', 'runner-turns.cjs',
   'home.cjs',
   'priorities.cjs',
   'worktrees.cjs',

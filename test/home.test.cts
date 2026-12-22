@@ -4,7 +4,7 @@ const fs: typeof import('node:fs') = require('node:fs')
 const { disposable }: import('./disposable.cts').Disposable = require('./disposable.cjs')
 
 test('project selection persists without polling workers and the next tick still updates them', async t => {
-  const saved = { projects: [{ id: 'orchard', name: 'Orchard', path: '/orchard' }], selected: 'home', runs: [], sessions: {} }
+  const saved = { projects: [{ id: 'orchard', name: 'Orchard', path: process.cwd() }], selected: 'home', runs: [], sessions: {} }
   let polls = 0, finished = false
   const writes: string[] = []
   const supervisor = require('../home.cjs').home('', {}, saved, (state: import('../home-types').Home) => writes.push(state.selected), () => ({
@@ -169,4 +169,19 @@ test('Today rolls back on storage failure and never dispatches a task', async ()
   assert.deepEqual(after.today, before.today)
   assert.deepEqual(after.runs, [])
   supervisor.stop()
+})
+
+test('project starts refuse missing folders and symlinks into app storage',async t=>{
+  const app = disposable()
+  t.after(app.close)
+  const {selected} = await app.invoke('homeAdd')
+  const start = () => app.invoke('homeStart',{id:selected,current:selected,prompt:'Inspect'})
+  fs.renameSync(app.root+'/Orchard',app.root+'/Moved')
+  await assert.rejects(start)
+  fs.mkdirSync(app.root+'/Home')
+  fs.symlinkSync(app.root+'/Home',app.root+'/Orchard')
+  await assert.rejects(start)
+  app.folder = app.root+'/Home'
+  await assert.rejects(app.invoke('homeAdd'))
+  assert.equal(app.started,undefined)
 })
