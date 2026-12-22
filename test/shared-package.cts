@@ -232,6 +232,11 @@ async function verify() {
     assert.deepEqual(actual, contents(second), 'Packaged Mac files differ from the clean rebuild')
     const identity = inspect(report)
     const update = await checkUpdate(temp, report)
+    if (verificationOnly && !inspectOnly) {
+      const { continuity }: import('./fixtures/continuity.cts').Continuity = require('./fixtures/continuity.cts')
+      const profile = fs.mkdtempSync(path.join(temp, 'continuity-'))
+      await continuity(profile, path.join(bundle, 'Contents/Resources/app'), report.rendererGeneration)
+    }
     const checks = inspectOnly ? { launchSkipped: true } : exercise(second, temp, actual)
     console.log(JSON.stringify({ ...report, ...actual, ...identity, ...update, ...checks }, null, 2))
   } finally {

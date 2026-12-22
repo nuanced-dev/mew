@@ -8,7 +8,8 @@ const { createRequire }: typeof import('node:module') = require('node:module')
 const path: typeof import('node:path') = require('node:path')
 const vm: typeof import('node:vm') = require('node:vm')
 
-type Boot = { app:string, profile:string, key:Buffer, seed:boolean }
+type Seed = boolean | {token:string, history:unknown[]}
+type Boot = { app:string, profile:string, key:Buffer, seed:Seed }
 type Handler = (event:{senderFrame:object}, action:string, args:unknown) => Promise<unknown>
 export interface Host {
   pid:number
@@ -111,7 +112,7 @@ if (require.main === module && process.send) {
   })
 }
 
-function startHost(profile:string, key:Buffer, seed = false, app = path.resolve(__dirname, '../..')) {
+function startHost(profile:string, key:Buffer, seed:Seed = false, app = path.resolve(__dirname, '../..')) {
   const child = fork(__filename, [], { serialization:'advanced', env:{ HOME:profile, TMPDIR:profile } })
   const pending = new Map<number,{resolve(value:unknown):void,reject(error:Error):void}>()
   let sequence = 0

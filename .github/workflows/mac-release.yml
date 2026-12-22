@@ -163,8 +163,8 @@ jobs:
           mkdir -p "$CAPTURES"
           ./node_modules/.bin/playwright install chromium --only-shell
           ./node_modules/.bin/playwright install webkit
-          node test/sessions.cjs out/Mew-darwin-arm64 | tee out/sessions.log
-          node test/document-restart.cjs out/Mew-darwin-arm64 | tee out/documents.log
+          node out/build/test/sessions.cjs out/Mew-darwin-arm64 | tee out/sessions.log
+          node out/build/test/document-restart.cjs out/Mew-darwin-arm64 | tee out/documents.log
       - name: Verify the release qualification results
         run: python3 -B tools/mac-release/package.py qualify
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
