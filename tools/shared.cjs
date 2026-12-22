@@ -4,7 +4,8 @@ const path = require('node:path')
 const { execFileSync } = require('node:child_process')
 const { pin, sha, inventory } = require('./ui.cjs')
 const { bundle } = require('./bundle.cjs')
-const { versionParts } = require('../release.cjs')
+const { versionParts } = require('../release.cts')
+const { source, compile } = require('./compile.cts')
 const root = path.resolve(__dirname, '..')
 const electron = { version: '45.8.2', sha256: '4b70082b29acbb746d1a0d4f20290ca7f988f2c07a29a2082b2b3b88bac79b1e' }
 const localOnly = process.env.MEW_LOCAL_VERSION !== undefined
@@ -54,6 +55,7 @@ function checkSource(revision) {
     throw Error('Use an exact Mew checkout')
   git('diff', '--quiet', revision, '--')
   for (const name of [
+    'tools/compile.cts',
     'tools/shared.cjs',
     'tools/ui.cjs',
     'tools/ui.lock.json',
@@ -63,7 +65,7 @@ function checkSource(revision) {
     if (!read(revision, name).equals(fs.readFileSync(path.join(root, name))))
       throw Error('Use committed packaging tools')
   }
-  const expected = [...host, ...renderer, ...examples, 'components.jsx', 'loopback.cjs'].map(f => 'shared/' + f).sort()
+  const expected = [...host, ...renderer, ...examples, 'components.tsx', 'loopback.cjs'].map(f => 'shared/' + f).sort()
   const actual = git('ls-tree', '-r', '--name-only', '-z', revision, 'shared')
     .toString()
     .split('\0')
@@ -76,7 +78,7 @@ function payload(resources, dir, stage, revision, version) {
   const app = path.join(resources, 'app')
   fs.mkdirSync(app)
   fs.mkdirSync(path.join(app, 'ui'))
-  for (const name of common) write(path.join(app, name), read(revision, name))
+  for (const name of common) write(path.join(app, name), compile(source(name), read(revision, source(name))))
   for (const name of localOnly ? [...host, 'loopback.cjs'] : host) write(path.join(app, name), read(revision, 'shared/' + name))
   for (const name of localOnly ? [...renderer, ...examples] : renderer)
     write(path.join(app, 'ui', name), read(revision, 'shared/' + name))
@@ -106,7 +108,7 @@ function payload(resources, dir, stage, revision, version) {
     localOnly
   }
   write(path.join(app, 'package.json'), json(pkg))
-  const receipt = bundle(dir, stage, read(revision, 'shared/components.jsx').toString(), app, revision)
+  const receipt = bundle(dir, stage, read(revision, 'shared/components.tsx').toString(), app, revision)
   write(path.join(app, 'components.json'), json(receipt))
   const files = inventory(app)
   for (const name of Object.keys(files)) {

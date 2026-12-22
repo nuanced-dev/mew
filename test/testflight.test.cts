@@ -1,8 +1,8 @@
-const { test } = require('node:test')
-const assert = require('node:assert/strict')
-const { spawnSync } = require('node:child_process')
+const { test }: typeof import('node:test') = require('node:test')
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const { spawnSync }: typeof import('node:child_process') = require('node:child_process')
 
-function preview(...args) {
+function preview(...args: string[]) {
   return spawnSync('/bin/bash', ['ios/scripts/testflight.sh', '--dry-run', '--build', '42', ...args], {
     encoding: 'utf8',
     env: { PATH: '/usr/bin:/bin' }

@@ -24,7 +24,7 @@ fi
 revision=$(git rev-parse HEAD)
 git diff --quiet HEAD -- || { echo 'Package committed changes only' >&2; exit 1; }
 version=$(node -e 'const v = process.env.MEW_RELEASE_VERSION ?? require("./package.json").version
-require("./release.cjs").versionParts(v)
+require("./release.cts").versionParts(v)
 console.log(v)')
 test "$(cat "$dist/version")" = "$(node -p 'require("./package.json").devDependencies.electron')"
 test "$(lipo -archs "$dist/Electron.app/Contents/MacOS/Electron")" = arm64

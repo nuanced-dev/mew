@@ -3,7 +3,7 @@
 const { createHash } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const { promisify } = require('node:util')
-const { validate, newer } = require('./release.cjs')
+const { validate, newer } = require(require('node:fs').existsSync(__dirname + '/release.cts') ? './release.cts' : './release.cjs')
 const run = promisify(execFile)
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
 const gitId = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value)

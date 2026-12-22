@@ -1,5 +1,6 @@
+interface UsageWindow { windowDurationMins?: number, observedAt?: number, resetsAt?: number, usedPercent: number }
 
-function usageWindowLabel(window, fallback) {
+function usageWindowLabel(window: UsageWindow, fallback: string) {
   const minutes = window.windowDurationMins;
   if (!minutes) return fallback;
   if (minutes === 10080) return "Weekly";
@@ -8,12 +9,12 @@ function usageWindowLabel(window, fallback) {
   return `${minutes}-minute`;
 }
 
-function outdated(window, now) {
+function outdated(window: UsageWindow, now: number) {
   return !window.observedAt || window.observedAt > now || now - window.observedAt >= 15 * 60_000 ||
     (window.resetsAt !== undefined && window.resetsAt <= now);
 }
 
-function remaining(window) {
+function remaining(window: UsageWindow) {
   const amount = 100 - window.usedPercent;
   if (amount > 0 && amount < 0.1) return "<0.1%";
   if (amount < 100 && amount > 99.9) return ">99.9%";

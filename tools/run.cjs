@@ -7,7 +7,7 @@ const renderer = process.env.MEW_RENDERER ?? 'shared'
 let program, args
 if (renderer === 'standalone') {
   program = require('electron')
-  args = [root]
+  args = [path.join(root, 'out/build')]
 } else if (renderer === 'shared') {
   const contents = path.join(root, 'out/local-mac/Mew.app/Contents')
   const entry = path.join(contents, 'Resources/app/package.json')

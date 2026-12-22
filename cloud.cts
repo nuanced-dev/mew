@@ -1,23 +1,44 @@
+type Fields = Record<string, unknown>
+type Pending = { project: string, prompt: string, requestId: string }
+export type Account = { token: string, pending?: Pending, history: unknown[] }
+interface Store {
+  read(): Account | null
+  write(session: Account | null): void
+  revoke?(project?: string, session?: string): void
+}
+function fields(value: unknown): Fields {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Expected an object')
+  return value as Fields
+}
+function rows(value: unknown): Fields[] {
+  if (!Array.isArray(value)) throw Error('Expected a list')
+  return value.map(fields)
+}
+function label(value: unknown) {
+  if (typeof value !== 'string' || !value) throw Error('Expected a nonempty string')
+  return value
+}
 const origin = 'https://app.nuanced.dev'
 const base = origin + '/api/mew/v1'
 const repository = /^https:\/\/github\.com\/[\w-]+\/[\w.-]+$/
-function validRepository(url) {
+function validRepository(url: unknown): url is string {
   return typeof url === 'string' && repository.test(url) && !/\/\.{1,2}$/.test(url)
 }
-function pathFor(id) {
+function pathFor(id: unknown) {
   if (typeof id !== 'string' || !/^[\w:-][\w.:-]*$/.test(id)) throw Error()
   return '/runs/' + encodeURIComponent(id)
 }
 
-function cloud(store, open, transport = fetch) {
+function cloud(store: Store, open: ((url: string) => void) | null,
+    transport: (url: string, options: RequestInit) => Promise<Response> = fetch) {
   let session = store.read()
-  let pairing
+  let pairing: { pollToken?: string } | undefined
   let posting = false
-  function save(value) {
+  function save(value: Account | null) {
     store.write(value)
     session = value
   }
-  async function request(path, body, owner = null) {
+  async function request(path: string, body?: Fields, owner: Account | null = null): Promise<Fields> {
     const response = await transport(path.startsWith("/api/canvas/") ? origin + path : base + path, {
       method: body ? 'POST' : 'GET', redirect: 'error',
       signal: AbortSignal.timeout(20000),
@@ -29,24 +50,24 @@ function cloud(store, open, transport = fetch) {
     })
     if (owner && session?.token !== owner.token) throw Error()
     if (!response.ok) {
-      const error = Error()
+      const error: Error & {status?: number, unsupported?: boolean} = Error()
       error.status = response.status
       // An older host can return a non-JSON 404, including an empty response.
       // A JSON 404 from the sessions API still means access is unavailable.
       if (path === '/sessions' && response.status === 404 &&
           !/[/+]json$/i.test(response.headers?.get?.('content-type')?.split(';')[0].trim() || '')) error.unsupported = true
       if (owner && store.revoke && !error.unsupported && [401,403,404].includes(response.status)) {
-        let detail
-        try { detail = (await response.json()).error } catch {}
+        let detail: unknown
+        try { detail = fields(await response.json()).error } catch {}
         if (session?.token !== owner.token) throw Error()
-        if (response.status === 401 && ['Session is invalid.', 'Pair Mew to continue.'].includes(detail)) store.revoke()
-        else if (path === '/sessions' && body.projectId &&
+        if (response.status === 401 && typeof detail === 'string' && ['Session is invalid.', 'Pair Mew to continue.'].includes(detail)) store.revoke()
+        else if (path === '/sessions' && typeof body?.projectId === 'string' && body.projectId &&
             ((response.status === 404 && detail === 'Session unavailable.') ||
              (response.status === 403 && detail === 'Permission denied.'))) {
           const { projectId, sessionId, op } = body
           if (op === 'list' && response.status === 404) store.revoke(projectId)
-          else if (sessionId && [403,404].includes(response.status) &&
-              (op === 'read' || (op === 'project' && body.request?.task === 'recover'))) {
+          else if (typeof sessionId === 'string' && sessionId && [403,404].includes(response.status) &&
+              (op === 'read' || (op === 'project' && body.request && fields(body.request).task === 'recover'))) {
             store.revoke(projectId, sessionId)
             // Room denial alone cannot establish loss of the entire project.
             await request('/sessions', { op:'list', projectId }, owner).catch(() => {})
@@ -57,12 +78,14 @@ function cloud(store, open, transport = fetch) {
     }
     const data = response.status === 204 ? {} : await response.json()
     if (owner && session?.token !== owner.token) throw Error()
-    return data
+    return fields(data)
   }
   function state() {
     return { connected: !!session, pending: session?.pending, history: session?.history ?? [] }
   }
-  return async function invoke(action, args = {}) {
+  function invoke(action: 'state'): Promise<ReturnType<typeof state>>
+  function invoke(action: string, args?: Fields): Promise<unknown>
+  async function invoke(action: string, args: Fields = {}) {
     const owner = session
     switch (action) {
       case 'state': return state()
@@ -72,12 +95,12 @@ function cloud(store, open, transport = fetch) {
         return state()
       case 'pair': {
         if (owner) throw Error()
-        const attempt = pairing = {}
+        const attempt: { pollToken?: string } = pairing = {}
         const { code, verificationUrl, pollToken } = await request('/pair/start', {})
-        const url = new URL(verificationUrl)
+        const url = new URL(label(verificationUrl))
         if (attempt !== pairing || url.origin !== origin || url.username || url.password ||
-            !code || !pollToken) throw Error()
-        attempt.pollToken = pollToken
+            !open || !label(code) || !label(pollToken)) throw Error()
+        attempt.pollToken = label(pollToken)
         await open(url.href)
         return { code }
       }
@@ -96,19 +119,20 @@ function cloud(store, open, transport = fetch) {
     if (!owner) throw Error()
     switch (action) {
       case 'session': {
-        if (args.body.op === 'discoverProjects') {
+        const body = fields(args.body)
+        if (body.op === 'discoverProjects') {
           const { projects } = await request('/api/canvas/projects', { op:'list' }, owner)
-          return { projects: projects.map(({ id, name, role, source }) => ({ id, name:name || source.ref, role })) }
+          return { projects: rows(projects).map(({ id, name, role, source }) => ({ id:label(id), name:label(name || fields(source).ref), role:label(role) })) }
         }
-        if (args.body.op === 'discoverMembers') {
+        if (body.op === 'discoverMembers') {
           const { roster, you } = await request('/api/canvas/sharing',
-            { op:'project-status', projectId:args.body.projectId }, owner)
-          return { members: roster.filter(m => m.id !== you).map(({ id, name, githubLogin }) =>
-            ({ id, name:githubLogin ? '@' + githubLogin : name })) }
+            { op:'project-status', projectId:body.projectId }, owner)
+          return { members: rows(roster).filter(m => m.id !== you).map(({ id, name, githubLogin }) =>
+            ({ id:label(id), name:githubLogin ? '@' + label(githubLogin) : label(name) })) }
         }
-        return request('/sessions', args.body, owner)
+        return request('/sessions', body, owner)
       }
-      case 'list': return (await request('/runs', undefined, owner)).runs
+      case 'list': return rows((await request('/runs', undefined, owner)).runs)
       case 'get': return request(pathFor(args.id), undefined, owner)
       case 'cancel': return request(pathFor(args.id) + '/cancel', {}, owner)
       case 'discard':
@@ -134,5 +158,7 @@ function cloud(store, open, transport = fetch) {
       default: throw Error()
     }
   }
+  return invoke
 }
+export type Cloud = typeof cloud
 module.exports = { cloud, validRepository }

@@ -13,6 +13,7 @@ const {
 } = require('../tools/shared.cjs')
 const { pin, sha, inventory } = require('../tools/ui.cjs')
 const { componentSource, verifyArchive } = require('../channel.cjs')
+const { compile, source } = require('../tools/compile.cts')
 const root = path.resolve(__dirname, '..')
 const out = path.join(root, 'out')
 const inspectOnly = process.argv[2] === '--inspect-only'
@@ -73,7 +74,7 @@ function inspect(report) {
   if (!localOnly && !verificationOnly) {
     assert.equal(pkg.version, require('../package.json').version)
     assert.equal(pkg.version, require('../package-lock.json').packages[''].version)
-    assert(require('../release.cjs').newer(pkg.version, '0.1.2'))
+    assert(require('../release.cts').newer(pkg.version, '0.1.2'))
     assert.equal(pkg.rendererGeneration, 1)
   }
   assert.equal(pkg.componentRevision, pin.revision)
@@ -86,7 +87,7 @@ function inspect(report) {
   for (const name of ['loopback.cjs', 'ui/review-project.js', 'ui/review.js', 'ui/review.css'])
     assert.equal(Object.hasOwn(files, name), localOnly, name)
   for (const name of ['local.cjs', 'cloud.cjs', 'main.cjs', 'preferences.cjs'])
-    assert.equal(files[name], sha(read(root, name)), name)
+    assert.equal(files[name], sha(compile(source(name), read(root, source(name)))), name)
   for (const name of ['sessions.js', 'sessions.css', 'run-review.js', 'run-review.css'])
     assert.equal(files['ui/' + name], sha(read(root, 'shared', name)), name)
   const receipt = json(app, 'components.json')

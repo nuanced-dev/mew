@@ -1,8 +1,23 @@
-const { app, BrowserWindow, ipcMain, safeStorage, shell, dialog } = require('electron')
-const crypto = require('node:crypto')
-const fs = require('node:fs')
-const path = require('node:path')
-const { cloud } = require('./cloud.cjs')
+const { app, BrowserWindow, ipcMain, safeStorage, shell, dialog }: typeof import('electron') = require('electron')
+const crypto: typeof import('node:crypto') = require('node:crypto')
+const fs: typeof import('node:fs') = require('node:fs')
+const path: typeof import('node:path') = require('node:path')
+type Account = import('./cloud.cts').Account
+type Arguments = Record<string, unknown>
+interface HomeState {
+  days?: unknown
+  selected?: string
+  repository?: string
+  runs?: { project: string, active?: boolean }[]
+  projects?: { id: string, repository?: string }[]
+}
+type Profile = Account & { home?: HomeState, library?: string } & Arguments
+interface Supervisor {
+  tick(): Promise<void>
+  stop(): void
+  invoke(action: string, args: Arguments | undefined, shared: boolean): Promise<unknown>
+}
+const { cloud }: {cloud: import('./cloud.cts').Cloud} = require('./cloud.cjs')
 const { local } = require('./local.cjs')
 
 const pkg = require('./package.json')
@@ -29,7 +44,7 @@ const floor = path.join(root, 'renderer-generation')
 function profileGeneration() {
   const entry = fs.lstatSync(floor, { throwIfNoEntry: false })
   if (!entry) return 0
-  const generation = entry.isFile() && Number(fs.readFileSync(floor, 'utf8'))
+  const generation = entry.isFile() ? Number(fs.readFileSync(floor, 'utf8')) : NaN
   if (!shared || !Number.isSafeInteger(generation) || generation < 1 || generation > pkg.rendererGeneration)
     throw Error('This profile needs a newer shared version of Mew.')
   return generation
@@ -50,14 +65,16 @@ else app.whenReady().then(async () => {
     if (!safeStorage.isEncryptionAvailable() ||
         (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) throw Error()
   }
-  function encrypted(file) {
+  function encrypted(file: string) {
     return {
       read() {
         if (!fs.existsSync(file)) return null
         check()
-        return JSON.parse(safeStorage.decryptString(fs.readFileSync(file)))
+        const value: unknown = JSON.parse(safeStorage.decryptString(fs.readFileSync(file)))
+        if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Invalid encrypted record')
+        return value as Arguments
       },
-      write(value) {
+      write(value: unknown) {
         if (!value) return fs.rmSync(file, { force: true })
         check()
         const temp = file + '.' + crypto.randomUUID() + '.tmp'
@@ -77,8 +94,18 @@ else app.whenReady().then(async () => {
       fs.renameSync(temp, floor)
     } finally { fs.rmSync(temp, { force: true }) }
   }
-  const store = encrypted(file)
-  let library
+  const encryptedSession = encrypted(file)
+  const store = {
+    write: encryptedSession.write,
+    read() {
+      const value = encryptedSession.read()
+      if (!value) return null
+      if (typeof value.token !== 'string' || !value.token || !Array.isArray(value.history) ||
+          (value.library !== undefined && typeof value.library !== 'string')) throw Error('Invalid profile')
+      return value as Profile
+    }
+  }
+  let library: string | undefined
   function documentPrefix() {
     if (!library) {
       const session = store.read()
@@ -96,21 +123,24 @@ else app.whenReady().then(async () => {
   }
   const documents = {
     read() {
-      const records = {}
+      const records: Record<string, Arguments> = {}
       for (const name of documentFiles()) {
         const record = encrypted(path.join(root, name)).read()
-        if (!record || name !== documentPrefix() + record.key + '.bin') throw Error()
+        if (!record || typeof record.key !== 'string' || name !== documentPrefix() + record.key + '.bin') throw Error()
         records[record.key] = record
       }
       return records
     },
-    write(records, key) {
+    write(records: Record<string, Arguments>, key: string) {
       if (!/^[a-f0-9-]{36}$/.test(key)) throw Error()
       encrypted(path.join(root, documentPrefix() + key + '.bin')).write(records[key])
     }
   }
-  let api, supervisor, history, signingOut = false
-  function saveHome(value) {
+  let api: ReturnType<typeof cloud> | undefined
+  let supervisor: Supervisor | undefined
+  let history: HomeState | undefined
+  let signingOut = false
+  function saveHome(value: HomeState) {
     const session = store.read()
     if (!session) throw Error()
     store.write({ ...session, home: value })
@@ -118,7 +148,7 @@ else app.whenReady().then(async () => {
     history = { ...value }
   }
   const sessionStore = {
-    revoke(project, room) { preferences?.revoke(store, project, room) },
+    revoke(project?: string, room?: string) { preferences?.revoke(store, project, room) },
     read() {
       const session = store.read()
       protectProfile()
@@ -134,7 +164,7 @@ else app.whenReady().then(async () => {
       }
       return session
     },
-    write(session) {
+    write(session: Account | null) {
       if (!session && library) {
         for (const name of documentFiles()) fs.unlinkSync(path.join(root, name))
         library = undefined
@@ -158,10 +188,12 @@ else app.whenReady().then(async () => {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', event => event.preventDefault())
   win.webContents.session.setPermissionRequestHandler((_wc, _permission, reply) => reply(false))
-  ipcMain.handle('mew', async (event, action, args) => {
+  ipcMain.handle('mew', async (event, action: unknown, input: unknown) => {
     if (signingOut || event.senderFrame !== win.webContents.mainFrame || typeof action !== 'string' ||
+        (input !== undefined && (!input || typeof input !== 'object' || Array.isArray(input))) ||
         (runtime && event.senderFrame.url !== runtime.start)) return { error: true }
     try {
+      const args = input as Arguments | undefined
       if (isolated) return { value: await isolated(action, args) }
       if (action === 'sessionDirectory') return { value: null }
       api ??= cloud(sessionStore, url => shell.openExternal(url))
@@ -172,11 +204,11 @@ else app.whenReady().then(async () => {
         const state = await api('state')
         if (!state.connected) throw Error()
         if (state.pending) {
-          if (args.requestId !== state.pending.requestId) throw Error('Verify the pending request before retrying.')
+          if (args?.requestId !== state.pending.requestId) throw Error('Verify the pending request before retrying.')
         } else {
-          const active = history?.runs?.some(run => run.project === history.selected && run.active)
-          const destination = history?.repository || (!active && history?.projects?.find(p => p.id === history.selected)?.repository)
-          if (!destination || args.project !== destination || args.requestId) throw Error('Destination changed')
+          const active = history?.runs?.some(run => run.project === history?.selected && run.active)
+          const destination = history?.repository || (!active && history?.projects?.find(p => p.id === history?.selected)?.repository)
+          if (!destination || args?.project !== destination || args.requestId) throw Error('Destination changed')
         }
       }
       if (action === 'logout') {
@@ -193,7 +225,7 @@ else app.whenReady().then(async () => {
         } finally { signingOut = false }
       }
       if (action.startsWith('home') && (await api('state')).connected) {
-        supervisor ??= require('./home.cjs').home(root, dialog, history && { ...history }, saveHome)
+        supervisor ??= require('./home.cjs').home(root, dialog, history && { ...history }, saveHome) as Supervisor
         return { value: await supervisor.invoke(action, args, shared) }
       }
       if (action.endsWith('Markdown') && (await api('state')).connected && !signingOut)
@@ -201,7 +233,8 @@ else app.whenReady().then(async () => {
       if (['localState', 'localLogin', 'localCancel', 'localCheck'].includes(action) && (await api('state')).connected)
         return { value: await agent.invoke(action, args) }
       return { value: await api(action, args) }
-    } catch (e) {
+    } catch (error) {
+      const e = error && typeof error === 'object' ? error as Arguments : {}
       return {
         error: true, status: Number(e.status) || undefined,
         ...(action === 'session' && e.unsupported === true && { unsupported: true })

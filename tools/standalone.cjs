@@ -3,7 +3,8 @@ const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
-const { versionParts } = require('../release.cjs')
+const { versionParts } = require('../release.cts')
+const { source, compile } = require('./compile.cts')
 const scripts = ['usage.js', 'app.js', 'work.js', 'home.js', 'passages.js', 'writing.js']
 const files = [
   'LICENSE', 'package.json', 'main.cjs', 'local.cjs', 'home.cjs', 'priorities.cjs',
@@ -18,7 +19,7 @@ function standalone(resources, revision, version, renderer, write = false) {
   const git = (...args) => execFileSync('git', args, { maxBuffer: 16 * 1024 * 1024, cwd: path.join(__dirname, '..') })
   if (!/^[a-f0-9]{40}$/.test(revision)) throw Error('Expected full commit ID')
   const ui = git('ls-tree', '-r', '--name-only', '-z', revision, 'ui').toString().split('\0').filter(Boolean)
-  if (JSON.stringify(ui) !== JSON.stringify(files.filter(f => f.startsWith('ui/')).sort()))
+  if (JSON.stringify(ui) !== JSON.stringify(files.filter(f => f.startsWith('ui/')).map(source).sort()))
     throw Error('Review the standalone UI file list before packaging')
   const app = path.join(resources, 'app')
   for (const name of ['app.asar', 'default_app.asar']) {
@@ -42,7 +43,7 @@ function standalone(resources, revision, version, renderer, write = false) {
   check('REVISION', Buffer.from(revision + '\n'))
   check('Mew.icns', git('show', revision + ':assets/Mew.icns'))
   for (const file of files) {
-    let bytes = git('show', revision + ':' + file)
+    let bytes = compile(source(file), git('show', revision + ':' + source(file)))
     if (file === 'ui/index.html') {
       const tags = bytes.toString().match(/<script\b[^>]*>/gi)
       if (JSON.stringify(tags) !== JSON.stringify(scripts.map(name => `<script src="${name}">`)))
@@ -53,7 +54,7 @@ function standalone(resources, revision, version, renderer, write = false) {
   }
   for (const dir of ['', 'ui']) {
     const folder = path.join(app, dir)
-    const names = dir ? ui.map(f => f.slice(3)) : [...files.filter(f => !f.includes('/')), 'ui']
+    const names = dir ? files.filter(f => f.startsWith('ui/')).map(f => f.slice(3)) : [...files.filter(f => !f.includes('/')), 'ui']
     if (fs.readdirSync(folder).sort().join('\0') !== names.sort().join('\0'))
       throw Error('Unexpected package contents')
   }

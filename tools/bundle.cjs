@@ -14,7 +14,7 @@ function inspect(result, pkg, dependencies, diagramGuard) {
   const licenses = JSON.parse(fs.readFileSync(path.join(pkg, 'dist/licenses.json')))
   const lock = JSON.parse(fs.readFileSync(path.join(dependencies, '..', 'package-lock.json')))
   for (const name of Object.keys(result.metafile.inputs)) {
-    if (name === 'mew.jsx') continue
+    if (name === 'mew.tsx') continue
     const source = path.resolve(path.dirname(dependencies), name)
     if (fs.realpathSync(source) !== source) throw Error('Linked renderer input')
     if (source === diagramGuard || source === path.join(pkg, 'dist/index.js')) continue
@@ -72,7 +72,7 @@ function bundle(dir, stage, entry, app, revision) {
   const diagramGuard = path.join(__dirname, 'no-diagrams.js')
   const result = esbuild.buildSync({
     absWorkingDir: dir,
-    stdin: { contents: entry, loader: 'jsx', resolveDir: dir, sourcefile: 'mew.jsx' },
+    stdin: { contents: entry, loader: 'tsx', resolveDir: dir, sourcefile: 'mew.tsx' },
     alias: { '@nuanced/ui': path.join(pkg, 'dist/index.js'), mermaid: diagramGuard },
     nodePaths: [dependencies],
     platform: 'browser',

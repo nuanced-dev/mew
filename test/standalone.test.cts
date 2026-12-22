@@ -1,16 +1,16 @@
-const test = require('node:test')
-const assert = require('node:assert/strict')
-const { execFileSync } = require('node:child_process')
-const fs = require('node:fs')
-const os = require('node:os')
-const path = require('node:path')
-const { standalone } = require('../tools/standalone.cjs')
+const test: typeof import('node:test') = require('node:test')
+const assert: typeof import('node:assert/strict') = require('node:assert/strict')
+const { execFileSync }: typeof import('node:child_process') = require('node:child_process')
+const fs: typeof import('node:fs') = require('node:fs')
+const os: typeof import('node:os') = require('node:os')
+const path: typeof import('node:path') = require('node:path')
+const { standalone }: { standalone(resources:string, revision:string, version:string, renderer:string, write?:boolean): unknown } = require('../../../tools/standalone.cjs')
 
 test('standalone payload is reproducible and rejects renderer substitution', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mew-package-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
-  const inputs = [revision, '1.2.3', 'standalone']
+  const inputs = [revision, '1.2.3', 'standalone'] as const
   assert.throws(() => standalone(root, revision, '1.2.3', 'shared', true), /MEW_RENDERER/)
   const first = standalone(root, ...inputs, true)
   const second = path.join(root, 'second')

@@ -24,7 +24,53 @@ import {
   SettingsSection
 } from '@nuanced/ui'
 
-const nonce = document.querySelector('meta[name="editor-nonce"]')?.content
+import type { HomeThreadsProps, HomeView, HomePosition, TranscriptPosition, EditorDraftStore, EditorDraftTarget, EditCandidate, VerifyEdit } from '@nuanced/ui'
+type Composer = NonNullable<HomeThreadsProps['composer']>
+type Drafts = NonNullable<HomeThreadsProps['drafts']>
+interface HomeAdapter {
+  host: HomeThreadsProps['host']
+  drafts: Drafts
+  target(): NonNullable<Parameters<typeof createHomeSelection>[0]>
+  error(e: unknown): void
+  toggle(panel: 'Projects' | 'Writing'): void
+  open(panel: 'Settings'): void
+  navigate: HomeThreadsProps['openThread']
+  artifact(message: Parameters<NonNullable<Composer['renderArtifact']>>[0]): {hint: string, name: string, open(): void} | undefined
+}
+type HomeDisplay = { title: string, cloud: boolean, models: boolean, reasoning: boolean, needsConnection: boolean, waiting: boolean }
+type Suggestions = NonNullable<React.ComponentProps<typeof FileEditor>['suggestions']>
+type Annotation = Suggestions['list'][number] & {detached?: boolean}
+type Span = {from: number, to: number}
+type DocumentState = {id: string, key: string, draft?: string, original: string, review?: {annotations?: Annotation[]}}
+type Notes = (EditorDraftTarget & { text: string })[]
+interface DocumentStore {
+  error(e: unknown): void
+  annotations(threads: Annotation[], notes?: Notes): void
+  drafts(file: DocumentState): EditorDraftStore & {afterPost(target: EditorDraftTarget, message: string): Notes}
+  verify(owner: string, ...args: Parameters<VerifyEdit>): boolean
+  unavailable(owner: string, candidate: EditCandidate): string | undefined
+  reviewed(id: string): void
+  edit(threads: Annotation[]): void
+  recoverRange(thread: Annotation, text: string): Span | undefined
+}
+interface SessionDisplay {
+  choices: {value: string, label: string, disabled?: boolean}[]
+  session: string
+  mode: string
+  locked: boolean
+  text: string
+  placeholder: string
+  canSend: boolean
+  focus?: boolean
+}
+declare global {
+  interface Window {
+    sharedSummary?: string
+    resumeShared(): void
+    MewUI: typeof ui
+  }
+}
+const nonce = document.querySelector<HTMLMetaElement>('meta[name="editor-nonce"]')?.content
 if (!nonce || !/^[A-Za-z0-9+/]{32}$/.test(nonce)) throw Error('Missing editor stylesheet authorization')
 setStyleNonce(nonce)
 const scheme = matchMedia('(prefers-color-scheme: dark)')
@@ -35,7 +81,7 @@ theme()
 scheme.addEventListener('change', theme)
 
 const home = { workspaceId: GLOBAL_HOME_WORKSPACE_ID, threadId: 'home' }
-function Header({ adapter }) {
+function Header({ adapter }: {adapter: HomeAdapter}) {
   return (
     <nav className="mew-nav" aria-label="Workspace">
       <CommandButton
@@ -60,7 +106,7 @@ function Header({ adapter }) {
   )
 }
 
-function ResumeProject({ container }) {
+function ResumeProject({ container }: {container: HTMLElement}) {
   const [summary, setSummary] = useState(() => window.sharedSummary)
   useLayoutEffect(() => {
     const update = () => setSummary(window.sharedSummary)
@@ -68,7 +114,7 @@ function ResumeProject({ container }) {
     update()
     return () => window.removeEventListener('sharedProject', update)
   }, [])
-  const [slot, setSlot] = useState(null)
+  const [slot, setSlot] = useState<Element | null>(null)
   useLayoutEffect(() => {
     const locate = () => setSlot(container.querySelector('.active-work.priorities'))
     const observer = new MutationObserver(locate)
@@ -83,12 +129,12 @@ function ResumeProject({ container }) {
   ) : null
 }
 
-function mountHome(container, adapter) {
+function mountHome(container: HTMLElement, adapter: HomeAdapter) {
   const selection = createHomeSelection(adapter.target())
   const host = { ...adapter.host, selection }
   const root = createRoot(container, { onUncaughtError: adapter.error })
-  const positions = new Map()
-  let view, transition, transcript
+  const positions = new Map<string, {position: HomePosition, draft: ReturnType<Drafts['read']>}>()
+  let view: HomeView | null, transition: {from: string, focus: boolean} | undefined, transcript: TranscriptPosition | undefined
   function focus() {
     if (transition) {
       transition.focus = true
@@ -110,7 +156,7 @@ function mountHome(container, adapter) {
       field.scrollTop = scrollTop
     }
   }
-  const viewOptions = {
+  const viewOptions: HomeThreadsProps['view'] = {
     preserveComposerFocus: true,
     preserveTranscriptPosition: true,
     onTranscriptScroll(next) {
@@ -131,21 +177,21 @@ function mountHome(container, adapter) {
       if (requested && (document.activeElement === document.body || container.contains(document.activeElement))) focus()
     }
   }
-  const paint = ({ title, cloud, models, reasoning, needsConnection, waiting }) => {
+  const paint = ({ title, cloud, models, reasoning, needsConnection, waiting }: HomeDisplay) => {
     const selected = adapter.target()
     container.toggleAttribute('data-home', selected.workspaceId === home.workspaceId)
     const current = selection.current()
-    if (current.workspaceId !== selected.workspaceId || current.threadId !== selected.threadId) {
+    if (current?.workspaceId !== selected.workspaceId || current.threadId !== selected.threadId) {
       const position = view?.capturePosition()
       if (position) {
         const key = position.conversationKey
         positions.set(key, { position, draft: adapter.drafts.read(key) })
-        if (positions.size > 100) positions.delete(positions.keys().next().value)
+        if (positions.size > 100) positions.delete(positions.keys().next().value!)
         transition = { from: key, focus: false }
       }
       selection.select(selected)
     }
-    const composer = {
+    const composer: Composer = {
       attachments: false,
       skills: false,
       diagrams: false,
@@ -196,20 +242,22 @@ function mountHome(container, adapter) {
   return { paint, focus, showLatest: () => view?.scrollToBottom(), current: selection.current }
 }
 
-function mountFile(container, store) {
+function mountFile(container: HTMLElement, store: DocumentStore) {
   const root = createRoot(container, { onUncaughtError: store.error })
   const history = createEditorHistory()
-  let current,
-    fileId,
-    drafts,
-    reveal,
-    revision,
+  let current: string,
+    fileId: string,
+    drafts: ReturnType<DocumentStore['drafts']>,
+    reveal: Suggestions['reveal'],
+    revision: string,
     text = '',
-    threads = []
+    threads: Annotation[] = []
   const view = () => {
-    const node = container.querySelector('.cm-editor')
+    const node = container.querySelector<HTMLElement>('.cm-editor')
     if (!node) throw Error('Open a document first.')
-    return EditorView.findFromDOM(node)
+    const editor = EditorView.findFromDOM(node)
+    if (!editor) throw Error('Missing document editor')
+    return editor
   }
   // FileEditor measures Add comment on a selection transaction. Reuse the
   // exact selection (including direction) after wrapping changes its line.
@@ -219,7 +267,7 @@ function mountFile(container, store) {
     if (!editor.composing && !editor.state.selection.main.empty)
       editor.dispatch({ selection: editor.state.selection })
   })
-  function persist(next, notes) {
+  function persist(next: Annotation[], notes?: Notes) {
     threads = next
     store.annotations(threads, notes)
     paint()
@@ -229,7 +277,7 @@ function mountFile(container, store) {
     function assertCurrent() {
       if (!owner || owner !== current) throw Error('The document changed. Select the passage again.')
     }
-    function change(id, apply, notes) {
+    function change(id: string, apply: (t: Annotation) => Partial<Annotation>, notes?: Notes) {
       assertCurrent()
       if (!threads.some(t => t.id === id && !t.detached && t.status === 'open')) throw Error('This review has closed.')
       persist(
@@ -239,7 +287,7 @@ function mountFile(container, store) {
         notes
       )
     }
-    const suggestions = {
+    const suggestions: Suggestions = {
       drafts,
       reveal,
       getEditDisabledReason: candidate => store.unavailable(owner, candidate),
@@ -273,7 +321,7 @@ function mountFile(container, store) {
       onReply: async (id, message) => {
         assertCurrent()
         const thread = threads.find(t => t.id === id)
-        const editId = thread?.messages.findLast(m => m.edit?.status === 'pending')?.edit.id
+        const editId = thread?.messages.findLast(m => m.edit?.status === 'pending')?.edit?.id
         const remaining = drafts.afterPost({ kind: 'reply', fileId, threadId: id, editId }, message)
         change(id, t => ({
           messages: [...t.messages, { from: 'user', text: message, at: new Date().toISOString() }]
@@ -288,7 +336,7 @@ function mountFile(container, store) {
         if (docId !== fileId || owner !== current) return
         const quotes = new Map(movements.map(m => [m.threadId, m.quote]))
         const next = threads.map(t =>
-          quotes.has(t.id) && quotes.get(t.id) !== t.quote ? { ...t, quote: quotes.get(t.id) } : t
+          quotes.has(t.id) && quotes.get(t.id) !== t.quote ? { ...t, quote: quotes.get(t.id)! } : t
         )
         if (next.some((item, i) => item !== threads[i])) persist(next)
       },
@@ -330,7 +378,7 @@ function mountFile(container, store) {
           const spans = new Map(ranges.map(r => [r.threadId, r]))
           threads = threads.map(t => {
             const span = spans.get(t.id)
-            if (!span) return t
+            if (!span || !t.anchor) return t
             const anchor = span.gone ? { ...t.anchor, gone: true } : captureAnchor(text, span, revision)
             return { ...t, quote: span.gone ? t.quote : anchor.text, anchor }
           })
@@ -340,7 +388,7 @@ function mountFile(container, store) {
     )
   }
   return {
-    open(file) {
+    open(file: DocumentState) {
       reflow.disconnect()
       current = file.id
       fileId = file.key
@@ -359,28 +407,28 @@ function mountFile(container, store) {
       reflow.observe(view().dom)
     },
     refreshReview: paint,
-    reveal(id) {
+    reveal(id: string) {
       const thread = threads.find(t => t.id === id && !t.detached && t.status === 'open')
-      if (!thread) return
+      if (!thread?.anchor) return
       const owner = current
       view().dispatch({ selection: { anchor: thread.anchor.from } })
       reveal = { id, at: Date.now() }
       flushSync(paint)
       requestAnimationFrame(() => {
         if (owner !== current || !view().hasFocus) return
-        container.querySelector(`[data-thread="${CSS.escape(id)}"] .sg-reply-input`)?.focus()
+        container.querySelector<HTMLElement>(`[data-thread="${CSS.escape(id)}"] .sg-reply-input`)?.focus()
       })
     },
-    reject(id) {
+    reject(id: string) {
       persist(threads.map(t => t.id === id ? { ...t, status: 'completed' } : t))
     },
-    suggest(passage, range) {
+    suggest(passage: {id: string, quote: string, reply: string}, range: Span) {
       const existing = threads.find(t => t.id === passage.id)
       if (existing) return !existing.detached && existing.status === 'open'
       const anchor = captureAnchor(text, range, revision)
       if (anchor.text !== passage.quote) throw Error('Select the passage again.')
       const at = new Date().toISOString()
-      const edit = { id: crypto.randomUUID(), find: passage.quote, replace: passage.reply, status: 'pending' }
+      const edit = { id: crypto.randomUUID(), find: passage.quote, replace: passage.reply, status: 'pending' } as const
       persist([
         ...threads,
         {
@@ -415,42 +463,42 @@ function mountFile(container, store) {
     set hidden(hidden) {
       container.hidden = hidden
     },
-    setSelectionRange(anchor, head) {
+    setSelectionRange(anchor: number, head: number) {
       view().dispatch({ selection: { anchor, head }, scrollIntoView: true })
     },
-    replace(from, to, insert) {
+    replace(from: number, to: number, insert: string) {
       view().dispatch({
         changes: { from, to, insert },
         selection: { anchor: from + insert.length },
         userEvent: 'input'
       })
     },
-    history(command) {
+    history(command: 'redo' | 'undo') {
       ;(command === 'redo' ? redo : undo)(view())
     }
   }
 }
 
 // Preserve Mew's original controls, input values and event handlers across React layout changes.
-function Control({ node }) {
-  const slot = useRef()
+function Control({ node }: {node: Element}) {
+  const slot = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
     const original = node.parentNode
-    slot.current.append(node)
+    slot.current?.append(node)
     return () => {
       if (original?.isConnected) original.append(node)
     }
   }, [node])
   return <span className="mew-control" ref={slot} />
 }
-function chrome(split, top, footer, close, expand, menu) {
+function chrome(split: HTMLElement, top: HTMLElement, footer: HTMLElement, close: () => void, expand: () => void, menu: () => void) {
   const divider = createRoot(split),
     heading = createRoot(top),
     facts = createRoot(footer)
-  const actions = document.getElementById('selectionActions')
-  return function update({ open, title, content, saveState, error, expanded, menuOpen }) {
+  const actions = document.getElementById('selectionActions')!
+  return function update({ open, title, content, saveState, error, expanded, menuOpen }: React.ComponentProps<typeof DocumentFooter> & {open: boolean, title: string, error?: string, expanded: boolean, menuOpen: boolean}) {
     divider.render(
-      open && !expanded ? createPortal(<HomeDivider close={close} stackBelow={height => height * 0.44 < 510 ? 540 : 650} />, split.parentElement) : null
+      open && !expanded ? createPortal(<HomeDivider close={close} stackBelow={height => height * 0.44 < 510 ? 540 : 650} />, split.parentElement!) : null
     )
     heading.render(
       open
@@ -467,7 +515,7 @@ function chrome(split, top, footer, close, expand, menu) {
                 File
               </CommandButton>
             </BesideToolbar>,
-            top.parentElement
+            top.parentElement!
           )
         : null
     )
@@ -475,16 +523,16 @@ function chrome(split, top, footer, close, expand, menu) {
   }
 }
 
-function groupSettings(container, open) {
+function groupSettings(container: HTMLElement, open: (panel: string) => void) {
   const items = new Map([...container.querySelectorAll('[id]')].map(node => [node.id, node]))
-  const control = id => <Control key={id} node={items.get(id)} />
-  const row = (id, label) => (
+  const control = (id: string) => <Control key={id} node={items.get(id)!} />
+  const row = (id: string, label: string) => (
     <SettingsRow key={id} label={<label htmlFor={id}>{label}</label>}>
       {control(id)}
     </SettingsRow>
   )
   const settings = createRoot(container)
-  const actions = createRoot(document.getElementById('browseActions'))
+  const actions = createRoot(document.getElementById('browseActions')!)
   flushSync(() => {
     actions.render(
       <>
@@ -548,10 +596,10 @@ function groupSettings(container, open) {
 }
 
 // Separate from the personal thread host, including its drafts, tools and attachments.
-function sessionComposer(container, change, submit, recipient) {
+function sessionComposer(container: HTMLElement, change: (text: string) => void, submit: () => Promise<void>, recipient: (value: string) => void) {
   const root = createRoot(container)
   const none = () => {}
-  return state => {
+  return (state: SessionDisplay) => {
     const destination = (
       <div className="recipients" role="group" aria-label="Send to">
         {state.choices.map(({ value, label, disabled }) =>
@@ -568,7 +616,7 @@ function sessionComposer(container, change, submit, recipient) {
         canEditModelSelection={false} canEditReasoningSelection={false} canEditServiceTierSelection={false}
         isModelRefreshing={false} isLoggedIn hasSelectedWorkspace canSend={state.canSend}
         isStreaming={false} isSubmitPending={false} isInputLocked={state.locked}
-        onSubmit={submit} onCancelStream={none} />
+        onModelChange={none} onReasoningChange={none} onServiceTierChange={none} onSubmit={submit} onCancelStream={none} />
     </ThreadUiRoot>
     // The session owns keyboard focus once on open. Subsequent feed updates
     // must never move focus or reset a selection.
@@ -577,10 +625,10 @@ function sessionComposer(container, change, submit, recipient) {
   }
 }
 
-function reviewNavigation(container, pages, open) {
+function reviewNavigation(container: HTMLElement, pages: Map<string, string>, open: (key: string) => void) {
   const root = createRoot(container)
   const groups = [['checkpoint','spec-v2','decision-4','diff'], [...pages.keys()].slice(4)]
-  return id => {
+  return (id: string) => {
     const selected = id === 'spec-v1' ? 'spec-v2' : id
     const group = groups[1].includes(selected) ? 1 : 0
     root.render(<>
@@ -597,4 +645,5 @@ function reviewNavigation(container, pages, open) {
   }
 }
 
-window.MewUI = Object.freeze({ sessionComposer, reviewNavigation, home, mountHome, mountFile, chrome, groupSettings })
+const ui = Object.freeze({ sessionComposer, reviewNavigation, home, mountHome, mountFile, chrome, groupSettings })
+window.MewUI = ui

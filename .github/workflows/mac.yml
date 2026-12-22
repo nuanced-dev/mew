@@ -25,12 +25,13 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts
       - run: python3 -B tools/mac-release/test_release.py
+      - run: npm run typecheck
       - run: npm test
       - run: npm run package:mac
       - run: npm run test:package
       - run: npx playwright install chromium --only-shell
-      - run: node test/theme.cjs
-      - run: node test/routing.cjs out/Mew-darwin-arm64/Mew.app/Contents/Resources/app
+      - run: node out/build/test/theme.cjs
+      - run: node out/build/test/routing.cjs out/Mew-darwin-arm64/Mew.app/Contents/Resources/app
 
   shared:
     runs-on: macos-15
@@ -49,6 +50,8 @@ jobs:
       - run: node tools/ui.cjs fetch
       - run: npm ci --prefix out/ui-source --ignore-scripts --no-audit --no-fund
       - run: node tools/ui.cjs build
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run typecheck:ui
       - run: npm run package:mac
       - name: Verify the shared release bundle under a restrictive umask
         shell: bash

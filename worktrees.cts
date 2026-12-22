@@ -1,9 +1,9 @@
-const { execFile } = require('node:child_process')
-const { promisify } = require('node:util')
-const fs = require('node:fs/promises')
-const path = require('node:path')
+const { execFile }: typeof import('node:child_process') = require('node:child_process')
+const { promisify }: typeof import('node:util') = require('node:util')
+const fs: typeof import('node:fs/promises') = require('node:fs/promises')
+const path: typeof import('node:path') = require('node:path')
 
-async function git(cwd, ...args) {
+async function git(cwd: string, ...args: string[]) {
   const { stdout } = await promisify(execFile)('git', [
     '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', ...args
   ], { cwd, timeout: 60000, env: {
@@ -13,7 +13,7 @@ async function git(cwd, ...args) {
   return stdout.trim()
 }
 
-async function createTree(root, project) {
+async function createTree(root: string, project: {path: string, name: string}) {
   const source = await fs.realpath(project.path)
   if (source !== await git(source, 'rev-parse', '--show-toplevel')) throw Error()
   const base = await git(source, 'rev-parse', '--verify', 'HEAD^{commit}')
@@ -26,7 +26,7 @@ async function createTree(root, project) {
   return { id, path: target, source, base, branch, name: project.name + ' · ' + id.slice(0, 8) }
 }
 
-async function removeTree(root, project) {
+async function removeTree(root: string, project: Awaited<ReturnType<typeof createTree>>) {
   if (!project.source || project.path !== path.join(root, 'worktrees', project.id) ||
       await fs.realpath(project.path) !== project.path ||
       await git(project.path, 'branch', '--show-current') !== project.branch ||

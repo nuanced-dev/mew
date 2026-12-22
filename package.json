@@ -12,16 +12,22 @@
   "license": "MIT",
   "main": "main.cjs",
   "scripts": {
-    "start": "node tools/run.cjs",
-    "mew": "node tools/run.cjs",
-    "test": "node --test test/*.test.cjs",
-    "design:check": "node --test test/design.test.cjs",
-    "preview": "node test/preview.cjs",
+    "typecheck:ui": "tsc -p tsconfig.ui.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json",
+    "build": "npm run typecheck && node tools/build.cts",
+    "start": "npm run build && node tools/run.cjs",
+    "mew": "npm run build && node tools/run.cjs",
+    "test": "npm run build && node --test out/build/test/*.test.cjs",
+    "design:check": "npm run build && node --test out/build/test/design.test.cjs",
+    "preview": "npm run build && node out/build/test/preview.cjs",
     "package:mac": "bash package-mac.sh",
     "test:package": "node test/package.cjs"
   },
   "devDependencies": {
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.3",
     "electron": "45.8.2",
-    "playwright": "1.66.1"
+    "playwright": "1.66.1",
+    "typescript": "5.9.3"
   }
 }
