@@ -8,7 +8,7 @@ function output(file: string) {
   return file.replace(/\.(c?)ts$/, '.$1js')
 }
 function source(file: string) {
-  if (file === 'ui/usage.js') return 'ui/usage.ts'
+  if (['ui/usage.js', 'shared/sessions.js', 'shared/run-review.js'].includes(file)) return file.replace('.js', '.ts')
   return /^(main|preload|release|schedule|cloud|worktrees)\.cjs$/.test(file) ? file.replace('.cjs', '.cts') : file
 }
 module.exports = { compile, output, source }

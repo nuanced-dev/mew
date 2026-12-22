@@ -89,7 +89,7 @@ function inspect(report) {
   for (const name of ['local.cjs', 'cloud.cjs', 'main.cjs', 'preferences.cjs'])
     assert.equal(files[name], sha(compile(source(name), read(root, source(name)))), name)
   for (const name of ['sessions.js', 'sessions.css', 'run-review.js', 'run-review.css'])
-    assert.equal(files['ui/' + name], sha(read(root, 'shared', name)), name)
+    assert.equal(files['ui/' + name], sha(compile(source('shared/' + name), read(root, source('shared/' + name)))), name)
   const receipt = json(app, 'components.json')
   assert.deepEqual(receipt.package, pin)
   assert(componentSource(receipt, pin.revision))

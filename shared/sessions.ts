@@ -83,12 +83,20 @@
   else {
     dialog.hidden = true
     dialog.tabIndex = -1
-    document.getElementById('homeView').after(dialog)
+    document.getElementById('homeView')!.after(dialog)
   }
-  const el = id => dialog.querySelector('#' + id)
-  const input = dialog.querySelector('textarea')
+  type Control<K> = K extends 'objective' | 'mode' ? HTMLSelectElement :
+    K extends 'projectNote' | 'titleField' ? HTMLInputElement :
+    K extends 'proof' | 'projectPane' ? HTMLDetailsElement :
+    K extends 'send' | 'leave' | 'retrySession' | 'keepSessionDraft' | 'refreshSession' | 'reviewSource' ? HTMLButtonElement :
+    K extends 'record' | 'invite' ? HTMLFormElement : HTMLElement
+  const el = <K extends string>(id: K) => dialog.querySelector<Control<K>>('#' + id)!
+  const kind = el('record').elements.namedItem('kind') as RadioNodeList
+  const failure = (cause: unknown): SessionFailure => cause && typeof cause === 'object' ? cause : {}
+  type Pending = {body: SessionBody, blocked?: boolean, done?: (result: {sessionId: string}) => void}
+  const input = dialog.querySelector('textarea')!
   const mode = el('mode')
-  let paint, memberId, currentPeople = new Set()
+  let paint: (state: SessionDisplay) => void, memberId: string | null, currentPeople = new Set<string>()
   el('reviewSource').onclick = () => {
     if (online && room) window.runReview.open(scope(), project, reviewStates, events)
   }
@@ -99,7 +107,7 @@
       paint = MewUI.sessionComposer(el('docsComposer'), value => {
         if (!room || restoring || room.role === 'viewer' || pending || busy) return
         input.value = value
-        input.oninput()
+        input.dispatchEvent(new Event('input'))
       }, submit, chooseRecipient)
     })
   } else {
@@ -112,9 +120,9 @@
     for (const choice of mode.options) button(targets, choice.text, () => chooseRecipient(choice.value))
     paint = state => {
       state.choices.forEach((choice,i) => {
-        const target = targets.children[i]
+        const target = targets.children[i] as HTMLButtonElement
         target.textContent = choice.label
-        target.disabled = state.locked || choice.disabled
+        target.disabled = state.locked || !!choice.disabled
         target.setAttribute('aria-pressed',String(choice.value === state.mode))
       })
       fitDraft()
@@ -129,15 +137,18 @@
     const viewport = window.visualViewport
     viewport?.addEventListener('resize', () => { dialog.style.height = viewport.height + 'px' })
   }
-  let projectId, room, timer, busy, pending, running, execute, online, generation = 0
-  let messages = [], events = [], cursor = 0, reviewStates = []
+  let projectId: string | undefined, room: SessionRoom | null = null, timer: number | undefined
+  let busy = false, pending: Pending | null | undefined, running: string | null | undefined, execute = false, online = false, generation = 0
+  let messages: SessionMessage[] = [], events: RunEvent[] = [], cursor = 0, reviewStates: RunState[] = []
   // A private draft is bound to one room and one destination. A refreshed
   // list must never implicitly select its first checkpoint for a saved draft.
-  let recipient, selection, restoring, destinations = []
-  const field = () => mobile ? input : el('docsComposer').querySelector('.composer-textarea')
+  let recipient: Recipient | undefined, selection: DraftSelection | undefined
+  let restoring: {previous: Element | null, saved?: SessionDraft} | undefined
+  let destinations: ReturnType<typeof boundTargets> = []
+  const field = () => mobile ? input : el('docsComposer').querySelector<HTMLTextAreaElement>('.composer-textarea')
   // Each recovered checkpoint carries its own server precondition. Duplicate
   // or legacy rows cannot safely identify a destination.
-  function boundTargets(data) {
+  function boundTargets(data?: SessionProject | null) {
     const rows = data?.history.filter(({record}) => record.kind === 'checkpoint' && record.command === 'mew-agent') || []
     const ids = new Set(), duplicates = new Set()
     for (const {record} of rows) {
@@ -148,7 +159,7 @@
       typeof expectedTarget === 'string' && expectedTarget.trim() && expectedTarget.length <= 256)
       .map(({record, expectedTarget}) => ({ ...record, expectedTarget }))
   }
-  function chosen(value) {
+  function chosen(value: string) {
     if (value === 'message') return { mode:value }
     if (!execute) return
     if (value === 'steer' && running) {
@@ -164,20 +175,20 @@
     return target && recipient && target.mode === recipient.mode && target.run === recipient.run &&
       target.checkpointId === recipient.checkpointId && target.pin === recipient.pin && target.expectedTarget === recipient.expectedTarget
   }
-  const agentRequest = body => body?.op === 'invoke' || body?.op === 'steer'
+  const agentRequest = (body?: SessionBody) => body?.op === 'invoke' || body?.op === 'steer'
   // An idempotency key protects a request that reached the service. It cannot
   // bind an undelivered request to the original run behind a checkpoint ID.
-  function sameAgent(body, data) {
+  function sameAgent(body: SessionBody, data?: SessionProject | null) {
     if (!room || room.role === 'viewer' || body.sessionId !== room.sessionId || body.projectId !== projectId ||
         body.op !== recipient?.mode || body.text !== input.value.trim() || !recipient.run) return false
     if (data?.projectId !== projectId || !recipient.expectedTarget) return false
-    const point = boundTargets(data).find(t => t.runId === recipient.run)
+    const point = boundTargets(data).find(t => t.runId === recipient?.run)
     if (!point || point.expectedTarget !== recipient.expectedTarget) return false
     if (body.op === 'steer') return body.run === recipient.run && body.run === running
     return body.expectedTarget === point.expectedTarget && body.checkpointId === recipient.checkpointId &&
       point.checkpointId === recipient.checkpointId && point.pin === recipient.pin
   }
-  async function confirmAgent(body) {
+  async function confirmAgent(body: SessionBody) {
     if (!online || !execute || !sameAgent(body, project)) return false
     const ids = scope()
     const [data, latest] = await Promise.all([
@@ -188,7 +199,7 @@
     return body.op !== 'steer' || !latest.events.some(event => event.run === body.run &&
       ['cancelling','cancelled','completed','failed'].includes(event.kind))
   }
-  function chooseRecipient(value) {
+  function chooseRecipient(value: string) {
     if (!room || restoring || pending || busy || room.role === 'viewer') return
     const next = chosen(value)
     if (!next) return
@@ -198,7 +209,7 @@
     controls()
   }
   const feed = el('feed')
-  let following = true, measuredHeight
+  let following = true, measuredHeight: number | undefined
   feed.addEventListener('scroll', () => {
     if (feed.clientHeight === measuredHeight)
       following = feed.scrollHeight - feed.clientHeight - feed.scrollTop <= 1
@@ -213,39 +224,69 @@
     evidence([])
   }
   const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
-  const scope = () => ({ projectId, sessionId: room.sessionId })
-  async function api(body) {
+  const scope = (): SessionScope => {
+    if (!room || !projectId) throw Error('No active session')
+    return { projectId, sessionId: room.sessionId }
+  }
+  type Replies = {
+    read: {people: SessionPerson[], messages: SessionMessage[], cursor: number, more?: boolean}
+    history: {execute: boolean, credentials: boolean, events: RunEvent[], more?: boolean}
+    checkpoint: RunState
+    list: {sessions: SessionRoom[]}
+    projects: {projects: {projectId:string, name:string, role:string}[]}
+    members: {members: SessionPerson[], you:string}
+    discoverProjects: {projects: DirectoryEntry[]}
+    discoverMembers: {members: DirectoryEntry[]}
+    project: SessionProject & {checkpoint: ProjectRecord, repository:{files:string[]}}
+  }
+  function api<K extends keyof Replies>(body: SessionBody & {op: K}): Promise<Replies[K]>
+  function api(body: SessionBody): Promise<{sessionId:string}>
+  async function api(body: SessionBody): Promise<unknown> {
     const data = { body }
     const result = await (mobile ? mobile.postMessage(data) : window.mew('session', data))
-    if (!result?.value) throw Object.assign(Error(), { body, status: result?.status, unsupported: result?.unsupported })
-    return result.value
+    if (!result?.value || typeof result.value !== 'object' || Array.isArray(result.value)) throw Object.assign(Error(), { body, status: result?.status, unsupported: result?.unsupported })
+    const value = result.value as Record<string, unknown>
+    const lists: Record<string, string[]> = { read:['people','messages'], history:['events'], list:['sessions'],
+      members:['members'], projects:['projects'], discoverMembers:['members'], discoverProjects:['projects'], checkpoint:['artifacts'] }
+    for (const field of body.request?.task === 'recover' ? ['history'] : lists[body.op] ?? []) {
+      const rows = value[field]
+      if (!Array.isArray(rows) || rows.some(row => !row || typeof row !== 'object' || Array.isArray(row))) throw Error('Invalid session list')
+    }
+    if (body.op === 'history' && (typeof value.execute !== 'boolean' || typeof value.credentials !== 'boolean'))
+      throw Error('Invalid session permissions')
+    if (body.op === 'read' && !Number.isSafeInteger(value.cursor)) throw Error('Invalid session cursor')
+    if (body.op === 'create' && typeof value.sessionId !== 'string') throw Error('Missing session ID')
+    return value
   }
   // Prefer the Mew-scoped directory. Older servers may only support
   // discovery for desktop sessions. Never fall back on an access denial.
-  async function directory(op) {
+  function directory(op: 'projects'): Promise<Replies['discoverProjects']>
+  function directory(op: 'members'): Promise<Replies['discoverMembers']>
+  async function directory(op: 'projects' | 'members') {
     const scope = op === 'projects' ? {} : { projectId }
     try {
-      const data = await api({ op, ...scope })
-      if (op === 'projects') return { projects:data.projects.map(p =>
+      if (op === 'projects') return { projects:(await api({ op, ...scope })).projects.map(p =>
         ({id:p.projectId, name:p.name, role:p.role})) }
+      const data = await api({op, ...scope})
       return { members:data.members.filter(m => m.userId !== data.you).map(m =>
         ({id:m.userId, name:'@' + m.login})) }
-    } catch (error) {
+    } catch (cause) {
+      const error = failure(cause)
       if (error.status !== 400) throw error
       return api({op:op === 'projects' ? 'discoverProjects' : 'discoverMembers', ...scope})
     }
   }
   // Persist an account-scoped pointer only. Always recover content with current permissions.
-  let pin = '', project, checkpoint, homeRead = 0
-  function publish(summary) {
+  let pin = '', project: SessionProject | null | undefined, checkpoint: ProjectRecord | null | undefined, homeRead = 0
+  function publish(summary: string) {
     if (mobile) return
     window.sharedSummary = summary
-    const node = document.getElementById('pinnedSession')
+    const node = document.getElementById('pinnedSession')!
     node.hidden = !summary
     node.textContent = summary
     window.dispatchEvent(new Event('sharedProject'))
   }
-  function remember(value) {
+  function remember(value: string) {
     if (pin === value) return
     pin = value
     homeRead++
@@ -255,21 +296,22 @@
       if (result?.error) status('Could not remember this project on this device.')
     }).catch(() => status('Could not remember this project on this device.'))
   }
-  async function recover(ids) {
+  async function recover(ids: SessionScope) {
     try {
       return await api({ ...ids, op:'project', request:{task:'recover'} })
-    } catch (error) {
+    } catch (cause) {
+      const error = failure(cause)
       if (error.status !== 400) throw error
     }
   }
-  function summary(data) {
-    const latest = kind => data.history.findLast(row => row.record.kind === kind)?.record
+  function summary(data: SessionProject) {
+    const latest = (kind: string) => data.history.findLast(row => row.record.kind === kind)?.record
     const point = latest('checkpoint')
     const lines = [latest('goal')?.text || 'Shared project',
-      latest('decision')?.text, point && 'Resume ' + point.command + ' · ' + point.pin.split('@').at(-1).slice(0,8)]
-    return { point, lines:lines.filter(Boolean) }
+      latest('decision')?.text, point && 'Resume ' + point.command + ' · ' + point.pin.split('@').at(-1)!.slice(0,8)]
+    return { point, lines:lines.filter((line): line is string => !!line) }
   }
-  function projectInfo(data) {
+  function projectInfo(data?: SessionProject) {
     project = data
     show('projectPane', data)
     if (!data) {
@@ -288,7 +330,7 @@
     el('projectLine').textContent = lines[0]
     el('projectNotes').textContent = lines.slice(1).join('\n') || 'No decisions yet.'
     show('resumePoint', point)
-    show('record', room.role !== 'viewer')
+    show('record', room?.role !== 'viewer')
     publish(lines.join(' · '))
   }
   el('resumePoint').onclick = async () => {
@@ -315,21 +357,21 @@
   form('record', () => {
     const text = el('projectNote').value.trim()
     if (text && project) write({ op:'project', ...scope(), request:{ task:'append', revision:project.revision,
-      entry:{ kind:el('record').elements.kind.value, text }, requestId:requestId() } }, () => { el('projectNote').value = '' })
+      entry:{ kind:kind.value, text }, requestId:requestId() } }, () => { el('projectNote').value = '' })
   })
-  function show(id, visible) { el(id).hidden = !visible }
-  function status(text) {
+  function show(id: string, visible: unknown) { el(id).hidden = !visible }
+  function status(text: string) {
     el('status').textContent = room ? text : ''
     el('lobbyStatus').textContent = room ? '' : text
   }
   function controls(focus = false) {
     const locked = busy || !!pending
-    for (const node of dialog.querySelectorAll('button,input,select')) if (!node.closest('#docsComposer')) node.disabled = locked
-    el('record').elements.kind[1].disabled = locked || room?.role !== 'owner'
+    for (const node of dialog.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>('button,input,select')) if (!node.closest('#docsComposer')) node.disabled = locked
+    ;(kind[1] as HTMLInputElement).disabled = locked || room?.role !== 'owner'
     el('leave').disabled = busy && !(mobile && restoring)
     el('leave').textContent = 'Done'
     const agent = agentRequest(pending?.body)
-    if (agent && online && !busy && (!execute || !sameAgent(pending.body, project))) pending.blocked = true
+    if (pending && agent && online && !busy && (!execute || !sameAgent(pending.body, project))) pending.blocked = true
     const blocked = !!pending?.blocked
     const reconnect = agent && !online && !blocked
     el('retrySession').disabled = busy || blocked || reconnect
@@ -350,7 +392,7 @@
     show('compose', room && !restoring && room.role !== 'viewer')
     if (!online) for (const node of el('running').querySelectorAll('button')) node.disabled = true
     show('invite', room?.role === 'owner')
-    el('invite').querySelector('button[type=submit]').disabled = locked || !memberId
+    el('invite').querySelector<HTMLButtonElement>('button[type=submit]')!.disabled = locked || !memberId
     el('heading').textContent = room?.title || 'Shared sessions'
     if (room) el('heading').title = room.title
     else el('heading').removeAttribute('title')
@@ -368,7 +410,7 @@
     if (el('recipientWarning').textContent !== warning) el('recipientWarning').textContent = warning
     const invoking = mode.value === 'invoke' && !blocked && (!pending || stillSelected())
     show('objective', invoking)
-    el('objective').parentElement.classList.toggle('choosing',invoking)
+    el('objective').parentElement!.classList.toggle('choosing',invoking)
     show('context', invoking)
     if (invoking) {
       el('included').textContent = messages.slice(-12).map(m => m.login + ' · ' + m.text).join('\n') || 'No shared discussion yet.'
@@ -401,10 +443,10 @@
     if (!mobile && document.getElementById('RunReview')?.hidden === false) pane('')
     el('proof').open = false
     el('leave').textContent = 'Done'
-    el('record').elements.kind.value = 'decision'
+    kind.value = 'decision'
     el('projectPane').open = false
     el('resumeResult').removeAttribute('title')
-    el('members').querySelector('details').open = false
+    el('members').querySelector('details')!.open = false
     for (const id of ['projectLine','projectNotes','resumeResult']) el(id).textContent = ''
     busy = execute = online = false
     messages = []
@@ -447,7 +489,7 @@
       let closed
       try { closed = await mobile.postMessage({ close:true }) } catch {}
       if (ticket !== generation) return
-      if (closed === true) dialog.close()
+      if (closed === true && dialog instanceof HTMLDialogElement) dialog.close()
       else {
         show('findProjects', true)
         status('Could not close shared sessions. Try Done again.')
@@ -458,7 +500,7 @@
       workspaceHost.focus()
     }
   }
-  function button(parent, label, action, style = '') {
+  function button(parent: HTMLElement, label: string, action: () => void, style = '') {
     const node = document.createElement('button')
     node.type = 'button'
     node.textContent = label
@@ -466,8 +508,8 @@
     node.onclick = action
     parent.append(node)
   }
-  let evidenceKey
-  function evidence(states) {
+  let evidenceKey: string | undefined
+  function evidence(states: RunState[]) {
     const current = states.find(s => s.unresolved) || states.find(s => s.status === 'running') ||
       states.find(s => s.lastConfirmed) || states[0]
     show('proof', current)
@@ -493,7 +535,7 @@
         earlier.append(summary)
         el('receipts').append(earlier)
       }
-      const group = state === current || state.unresolved ? el('receipts') : earlier
+      const group = state === current || state.unresolved ? el('receipts') : earlier!
       const title = document.createElement('strong')
       title.textContent = 'Run ' + state.run.slice(0,8) + ' · ' + state.status
       const detail = document.createElement('div')
@@ -507,10 +549,10 @@
       }
       for (const item of state.artifacts) {
         const receipt = events.find(e => e.run === state.run && e.seq === item.seq &&
-          e.kind === 'worker' && item.session === room.sessionId && e.data.type === item.type)?.data
+          e.kind === 'worker' && item.session === room?.sessionId && e.data.type === item.type)?.data
         if (!receipt || item.type !== 'output') continue
         const pre = document.createElement('pre')
-        const stream = key => key + (receipt[key+'Truncated'] ? ' (truncated)' : '') +
+        const stream = (key: string) => key + (receipt[key+'Truncated'] ? ' (truncated)' : '') +
           (receipt[key+'Redacted'] ? ' (redacted)' : '') +
           (typeof receipt[key] === 'string' && receipt[key+'Truncated'] === false &&
             receipt[key+'Redacted'] === false ? '' : ' · Full stream unavailable') + '\n' + (receipt[key] ?? 'Missing')
@@ -524,11 +566,11 @@
     if (earlier) earlier.before(note)
     else el('receipts').append(note)
   }
-  function render(people) {
+  function render(people: SessionPerson[]) {
     currentPeople = new Set(people.map(p => p.userId))
     const names = new Map(people.map(p => [p.userId, p.login]))
     el('names').textContent = people.map(p => p.login).join(', ') +
-      ' · ' + people.filter(p => p.online).length + ' online' + (room.role === 'owner' ? ' · Invite' : '')
+      ' · ' + people.filter(p => p.online).length + ' online' + (room?.role === 'owner' ? ' · Invite' : '')
     el('roster').replaceChildren()
     for (const person of people) {
       const row = document.createElement('div')
@@ -537,15 +579,16 @@
     }
     const log = el('feed')
     const bottom = following
-    const runs = new Map()
-    const rows = messages.map(m => ({ key: 'm'+m.cursor, author:m.login, text:m.text, date:m.sentAt }))
+    const runs = new Map<string, string>()
+    const rows: {key:string, author:string, text:string, date:string, action?:string, agent?:boolean}[] = messages.map(m => ({ key: 'm'+m.cursor, author:m.login, text:m.text, date:m.sentAt }))
     for (const event of events) {
       const { kind, run, actor, data } = event
       const queued = runs.get(run) === 'queued'
       if (kind === 'invoke') runs.set(run, 'queued')
       if (['running','cancelling'].includes(kind)) runs.set(run, kind)
       if (['completed','failed','cancelled'].includes(kind)) runs.delete(run)
-      let action = { invoke:'Asked agent', steer:'Steering submitted', cancel:'Requested stop', chat:'', worker:'' }[kind] ?? kind
+      const actions: Record<string,string> = { invoke:'Asked agent', steer:'Steering submitted', cancel:'Requested stop', chat:'', worker:'' }
+      let action = actions[kind] ?? kind
       if (kind === 'cancel' && queued) action = 'Requested queue cancellation'
       if (kind === 'cancelled') action = queued ? 'Queued run cancelled' : 'Run cancelled'
       if (kind === 'grant' || kind === 'message') continue
@@ -587,12 +630,12 @@
       }
     }
     const keys = new Set(rows.map(row => row.key))
-    for (const child of [...log.children]) if (!keys.has(child.dataset.key)) child.remove()
+    for (const child of [...(log.children as HTMLCollectionOf<HTMLElement>)]) if (!keys.has(child.dataset.key ?? "")) child.remove()
     rows.sort((a,b) => Date.parse(a.date) - Date.parse(b.date))
     rows.forEach((row,i) => {
-      if (log.children[i]?.dataset.key === row.key) return
-      const existing = Array.from(log.children).find(child => child.dataset.key === row.key)
-      if (existing) { log.insertBefore(existing, log.children[i]); return }
+      if ((log.children as HTMLCollectionOf<HTMLElement>)[i]?.dataset.key === row.key) return
+      const existing = Array.from((log.children as HTMLCollectionOf<HTMLElement>)).find(child => child.dataset.key === row.key)
+      if (existing) { log.insertBefore(existing, (log.children as HTMLCollectionOf<HTMLElement>)[i]); return }
       const article = document.createElement('article')
       article.dataset.key = row.key
       const author = document.createElement('strong')
@@ -601,19 +644,19 @@
       const time = document.createElement('small')
       time.textContent = '  ' + [row.action, new Date(row.date).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})].filter(Boolean).join(' · ')
       article.append(author, time, document.createElement('br'), row.text)
-      log.insertBefore(article, log.children[i] || null)
+      log.insertBefore(article, (log.children as HTMLCollectionOf<HTMLElement>)[i] || null)
     })
     return bottom
   }
   // A missing route is different from revoked project access. Keep the
   // encrypted outbox, hide shared content and retry only on an explicit open.
   let unavailable = false
-  function unsupported(error) {
+  function unsupported(error: SessionFailure) {
     return error.unsupported || error.status === 405 || error.status === 501
   }
   // Native storage handles revocation even after the sheet is dismissed.
   // Drop the in-memory pointer only for a matching access check.
-  function forgetDeniedPin({ status, body }) {
+  function forgetDeniedPin({ status, body }: SessionFailure) {
     if (status === 401 || (body?.op === 'list' && status === 404 && pin.startsWith(body.projectId + ':')) ||
         ((body?.op === 'read' || (body?.op === 'project' && body.request?.task === 'recover')) &&
           pin === body.projectId + ':' + body.sessionId)) {
@@ -621,10 +664,10 @@
       homeRead++
     }
   }
-  function failed(error) {
+  function failed(error: SessionFailure) {
     clearEvidence()
     const missing = unsupported(error)
-    if (missing || [401,403,404].includes(error.status)) {
+    if (missing || [401,403,404].includes(error.status ?? 0)) {
       unavailable = missing
       if (!missing) forgetDeniedPin(error)
       clearDirectory()
@@ -659,7 +702,7 @@
       const recovered = await recover(ids)
       if (ticket !== generation) return
       let more = page.more
-      let states = []
+      let states: RunState[] = []
       if (project?.revision !== recovered?.revision) {
         events = []
         el('feed').replaceChildren()
@@ -678,13 +721,15 @@
           try {
             const state = await api({ ...ids, op:'checkpoint', run })
             return state.run === run && state.projectId === ids.projectId ? state : null
-          } catch (error) {
+          } catch (cause) {
+            const error = failure(cause)
             if (error.status !== 400) throw error
             return null
           }
-        }))).filter(Boolean)
+        }))).filter(state => state !== null)
         if (ticket !== generation) return
-      } catch (error) {
+      } catch (cause) {
+        const error = failure(cause)
         if (ticket !== generation) return
         if (error.status !== 400) throw error
         execute = false
@@ -721,7 +766,8 @@
         lastSeen = Date.now()
       }
       timer = setTimeout(refresh, more ? 0 : 3000)
-    } catch (e) {
+    } catch (cause) {
+      const e = failure(cause)
       if (ticket !== generation) return
       failed(e)
       if (room) timer = setTimeout(refresh, 5000)
@@ -729,9 +775,9 @@
     }
   }
   // Persist the exact request before delivery. Restoring never sends it.
-  const cacheKey = () => projectId + ':' + room.sessionId
-  let writer
-  async function storeDraft(key, value, discard = false) {
+  const cacheKey = () => projectId + ':' + scope().sessionId
+  let writer: string | undefined
+  async function storeDraft(key: string, value: SessionDraft | null, discard = false) {
     try {
       const reply = await (mobile ? mobile.postMessage({ sessionCache:key, writer, discard, value:JSON.parse(JSON.stringify(value)) })
         : window.mew('saveSessionCache', { key, writer, discard, value }))
@@ -759,16 +805,25 @@
   dialog.addEventListener('select', event => {
     if (event.target === field()) rememberSelection()
   }, true)
-  function forget(key) {
+  function forget(key: string) {
     if (key) storeDraft(key, null, true).then(ok => {
       if (!ok) status('Could not clear the private session draft. Check secure storage or sign out.')
     })
   }
   let lastSeen = 0
-  function restoreDraft(saved) {
-    if (saved?.body?.sessionId === room.sessionId && saved.body.projectId === projectId)
+  function validDraft(value: unknown): value is SessionDraft {
+    if (!value || typeof value !== 'object') return false
+    const { draft, body, recipient, selection } = value as Partial<SessionDraft>
+    return typeof draft === 'string' && (!recipient || ['message','invoke','steer'].includes(recipient.mode)) &&
+      (!selection || (Array.isArray(selection) && selection.length === 3 && Number.isInteger(selection[0]) &&
+        Number.isInteger(selection[1]) && ['none','forward','backward'].includes(selection[2]))) &&
+      (!body || (typeof body.op === 'string' && body.projectId === projectId && body.sessionId === room?.sessionId))
+  }
+  function restoreDraft(saved?: SessionDraft) {
+    if (!room || !saved) return
+    if (saved.body?.sessionId === room.sessionId && saved.body.projectId === projectId)
       pending = { body:saved.body, blocked:!!saved.blocked, done:() => {
-        if (['message','steer','invoke'].includes(saved.body.op)) clearMessage()
+        if (['message','steer','invoke'].includes(saved.body!.op)) clearMessage()
       } }
     input.value = saved?.draft || ''
     if (!input.value) return
@@ -777,9 +832,9 @@
     mode.value = recipient?.mode || ''
     selection = saved.selection
   }
-  function focusDraft(previous) {
+  function focusDraft(previous?: Element | null) {
     const item = room
-    if (item.role === 'viewer' || (mobile && !selection)) return
+    if (!item || item.role === 'viewer' || (mobile && !selection)) return
     requestAnimationFrame(() => {
       const box = field()
       if (room !== item || !box || (document.activeElement !== previous &&
@@ -788,7 +843,7 @@
       if (selection && box.value === input.value) box.setSelectionRange(...selection)
     })
   }
-  async function open(item) {
+  async function open(item: SessionRoom) {
     reset()
     room = item
     lastSeen = 0
@@ -807,13 +862,17 @@
       if (ticket !== generation) return
       busy = false
       if (!result || !Object.hasOwn(result,'value') || result.error) { reset(); status('Cannot read the private draft. Reopen this session.'); return }
-      restoring.saved = result.value
+      const saved = result.value
+      if (saved != null) {
+        if (!validDraft(saved)) { reset(); status('Cannot read the private draft. Reopen this session.'); return }
+        restoring.saved = saved
+      }
     }
     status('Connecting…')
     controls()
     refresh()
   }
-  let projectRole
+  let projectRole: string | undefined
   async function discover(resume = false) {
     unavailable = false
     show('findProjects', true)
@@ -834,7 +893,8 @@
         publish('')
         // Discovery can be filtered. Check the project's own grant before pruning.
         try { await api({ op:'list', projectId:id }) }
-        catch (error) {
+        catch (cause) {
+      const error = failure(cause)
           if (ticket !== generation) return
           if (error.status === 401) return failed(error)
           if (!unsupported(error) && error.status === 404) forgetDeniedPin(error)
@@ -842,7 +902,7 @@
         if (ticket !== generation) return
       }
       status(available.length ? '' : 'No accessible projects. Join a shared project in Docs first.')
-      function choose(item, target) {
+      function choose(item: DirectoryEntry, target?: string) {
         projectId = item.id
         projectRole = item.role
         el('projectsList').replaceChildren()
@@ -853,16 +913,17 @@
       if (resume && previous) return choose(previous,session)
       if (available.length === 1) return choose(available[0])
       for (const item of available) button(el('projectsList'),item.name + ' · ' + item.role, () => choose(item), 'entry')
-    } catch (e) {
+    } catch (cause) {
+      const e = failure(cause)
       if (ticket !== generation) return
       if (unsupported(e)) return failed(e)
-      if ([401,403,404].includes(e.status)) {
+      if ([401,403,404].includes(e.status ?? 0)) {
         forgetDeniedPin(e); publish('')
         status('Project access unavailable. This account needs Docs project access.')
       } else status('Could not load projects. Refresh to check access.')
     }
   }
-  async function lookup(resumeId) {
+  async function lookup(resumeId?: string) {
     unavailable = false
     reset()
     if (!projectId) return discover()
@@ -887,7 +948,8 @@
           () => item.accepted ? open(item) : write({ op:'accept', projectId, sessionId:item.sessionId,
             invitationId:item.invitationId }, () => open(item)), 'entry')
       }
-    } catch (e) {
+    } catch (cause) {
+      const e = failure(cause)
       if (ticket !== generation) return
       failed(e)
     }
@@ -901,7 +963,7 @@
     bytes[8] = (bytes[8] & 63) | 128
     return Array.from(bytes, (b,i) => ([4,6,8,10].includes(i) ? '-' : '') + b.toString(16).padStart(2,'0')).join('')
   }
-  async function write(fields, done) {
+  async function write(fields: SessionBody, done?: Pending['done']) {
     if (busy || pending) return
     pending = { body:fields.op === 'project' ? fields : { ...fields, requestId:requestId() }, done }
     return retry(true)
@@ -916,10 +978,11 @@
     if (agentRequest(body)) {
       let allowed = false
       try { allowed = await confirmAgent(body) }
-      catch (error) {
+      catch (cause) {
+      const error = failure(cause)
         if (ticket !== generation) return
         busy = false
-        if (!first && [400,409].includes(error.status)) {
+        if (!first && [400,409].includes(error.status ?? 0)) {
           pending.blocked = true
           status('Delivery unconfirmed.')
         } else {
@@ -937,7 +1000,7 @@
           pending = recipient = undefined
           mode.value = ''
           keepDraft()
-        } else pending.blocked = true
+        } else if (pending) pending.blocked = true
         controls()
         status(first ? 'Agent target changed. Nothing sent.' : 'Delivery unconfirmed.')
         timer = setTimeout(refresh, 3000)
@@ -963,16 +1026,17 @@
       done?.(result)
       if (ticket !== generation) return
       if (room) { saveDraft(); refresh() }
-    } catch (error) {
+    } catch (cause) {
+      const error = failure(cause)
       if (ticket !== generation) return
       busy = false
-      if (agentRequest(body) && [400,409,412].includes(error.status)) {
+      if (agentRequest(body) && [400,409,412].includes(error.status ?? 0)) {
         // Never fall back to an unbound request, including on mixed versions.
         execute = false
         if (first) {
           pending = recipient = undefined
           mode.value = ''
-        } else pending.blocked = true
+        } else if (pending) pending.blocked = true
         status(first ? 'Destination could not be confirmed. Check the project and choose again.'
           : 'Delivery unconfirmed. Check history before sending again.')
         keepDraft()
@@ -1003,14 +1067,14 @@
   }
   async function submit() {
     controls()
-    if (el('send').disabled || !stillSelected()) return
+    if (!recipient || el('send').disabled || !stillSelected()) return
     const text = input.value.trim()
     const sent = clearMessage
     if (mode.value === 'message') return write({ op:'message', ...scope(), text }, sent)
     const target = mode.value === 'invoke' ? { checkpointId:recipient.checkpointId, expectedTarget:recipient.expectedTarget } : { run:recipient.run }
     return write({ op:mode.value, ...scope(), ...target, text }, sent)
   }
-  function form(id, action) {
+  function form(id: string, action: () => void) {
     el(id).onsubmit = event => { event.preventDefault(); action() }
   }
   el('findProjects').onclick = () => {
@@ -1024,7 +1088,7 @@
     controls()
     try {
       const { members } = await directory('members')
-      if (selected !== room || !list.closest('details').open) return
+      if (selected !== room || !list.closest('details')?.open) return
       list.replaceChildren()
       for (const person of members) {
         if (!uuid.test(person.id) || !person.name || currentPeople.has(person.id)) continue
@@ -1034,7 +1098,7 @@
           controls()
         })
         const target = list.lastElementChild
-        target.setAttribute('aria-pressed','false')
+        target?.setAttribute('aria-pressed','false')
       }
       if (!list.children.length) list.textContent = 'No other project members available.'
     } catch {
@@ -1051,7 +1115,7 @@
   form('invite', () => {
     const userId = memberId
     if (!userId || currentPeople.has(userId)) return
-    write({ op:'invite', ...scope(), userId, role:el('invite').elements.role.value }, () => {
+    write({ op:'invite', ...scope(), userId, role:(el('invite').elements.namedItem('role') as HTMLSelectElement).value }, () => {
       memberId = null
       el('candidates').textContent = 'Invitation sent.'
       status('Invitation sent.')
@@ -1093,10 +1157,10 @@
     controls()
   }
   el('projectPane').ontoggle = () => {
-    if (el('projectPane').open) el('members').querySelector('details').open = false
+    if (el('projectPane').open) el('members').querySelector('details')!.open = false
   }
-  el('members').querySelector('details').ontoggle = event => {
-    if (event.target.open) {
+  el('members').querySelector('details')!.ontoggle = event => {
+    if (event.target instanceof HTMLDetailsElement && event.target.open) {
       el('projectPane').open = false
       if (room?.role === 'owner') candidates()
     }
@@ -1132,6 +1196,7 @@
       const ticket = generation
       show('findProjects', false)
       status('Opening shared sessions…')
+      if (!(dialog instanceof HTMLDialogElement)) throw Error('Expected a session dialog')
       dialog.showModal()
       let saved
       try { saved = await mobile.postMessage({ restore:true }) } catch {}
@@ -1154,8 +1219,8 @@
   if (mobile) {
     start(true)
   } else {
-    document.getElementById('openSessions').onclick = () => start()
-    window.resumeShared = document.getElementById('pinnedSession').onclick = () => start(true)
+    document.getElementById('openSessions')!.onclick = () => start()
+    window.resumeShared = document.getElementById('pinnedSession')!.onclick = () => start(true)
     window.restoreShared = async value => {
       if (!value || dialog.hasAttribute('open')) return
       pin = value
@@ -1164,12 +1229,13 @@
       try {
         const data = await recover({projectId,sessionId})
         if (ticket === homeRead) publish(data ? summary(data).lines.join(' · ') : 'Shared sessions')
-      } catch (e) {
+      } catch (cause) {
+        const e = failure(cause)
         if (ticket !== homeRead) return
         if (unsupported(e)) {
           unavailable = true
           publish('')
-        } else if ([401,403,404].includes(e.status)) { forgetDeniedPin(e); publish('') }
+        } else if ([401,403,404].includes(e.status ?? 0)) { forgetDeniedPin(e); publish('') }
         else publish('Reconnect to shared project')
       }
     }

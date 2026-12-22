@@ -8,14 +8,24 @@ targets:
     platform: iOS
     sources:
       - Mew
-      - path: ../shared/sessions.js
-        buildPhase: resources
-      - path: ../shared/run-review.js
-        buildPhase: resources
       - path: ../shared/run-review.css
         buildPhase: resources
       - path: ../shared/sessions.css
         buildPhase: resources
+    preBuildScripts:
+      - name: Compile session scripts
+        script: |
+          set -eu
+          export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+          node "$SRCROOT/../tools/mobile.cts" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+        inputFiles:
+          - $(SRCROOT)/../tools/mobile.cts
+          - $(SRCROOT)/../tools/compile.cts
+          - $(SRCROOT)/../shared/sessions.ts
+          - $(SRCROOT)/../shared/run-review.ts
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/sessions.js
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/run-review.js
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: dev.nuanced.mew.ios
       MARKETING_VERSION: "0.1.0"

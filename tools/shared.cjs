@@ -65,7 +65,7 @@ function checkSource(revision) {
     if (!read(revision, name).equals(fs.readFileSync(path.join(root, name))))
       throw Error('Use committed packaging tools')
   }
-  const expected = [...host, ...renderer, ...examples, 'components.tsx', 'loopback.cjs'].map(f => 'shared/' + f).sort()
+  const expected = [...host, ...renderer, ...examples, 'components.tsx', 'loopback.cjs'].map(f => source('shared/' + f)).sort()
   const actual = git('ls-tree', '-r', '--name-only', '-z', revision, 'shared')
     .toString()
     .split('\0')
@@ -81,7 +81,7 @@ function payload(resources, dir, stage, revision, version) {
   for (const name of common) write(path.join(app, name), compile(source(name), read(revision, source(name))))
   for (const name of localOnly ? [...host, 'loopback.cjs'] : host) write(path.join(app, name), read(revision, 'shared/' + name))
   for (const name of localOnly ? [...renderer, ...examples] : renderer)
-    write(path.join(app, 'ui', name), read(revision, 'shared/' + name))
+    write(path.join(app, 'ui', name), compile(source('shared/' + name), read(revision, source('shared/' + name))))
   const {
     name,
     productName,

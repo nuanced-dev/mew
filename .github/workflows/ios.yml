@@ -1,10 +1,10 @@
 name: iOS source checks
 on:
   pull_request:
-    paths: ['ios/**', 'shared/sessions.js', 'shared/sessions.css', 'shared/run-review.js', 'shared/run-review.css', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'tools/compile.cts', 'tools/mobile.cts', 'shared/sessions.ts', 'shared/sessions.css', 'shared/run-review.ts', 'shared/run-review.css', '.github/workflows/ios.yml']
   push:
     branches: [main]
-    paths: ['ios/**', 'shared/sessions.js', 'shared/sessions.css', 'shared/run-review.js', 'shared/run-review.css', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'tools/compile.cts', 'tools/mobile.cts', 'shared/sessions.ts', 'shared/sessions.css', 'shared/run-review.ts', 'shared/run-review.css', '.github/workflows/ios.yml']
   workflow_dispatch:
 
 permissions:
@@ -22,6 +22,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26.12.1
+          package-manager-cache: false
       - if: matrix.device == 'iPhone'
         run: ios/scripts/testflight.sh --unsigned
       - name: Exercise the offline cloud fixture

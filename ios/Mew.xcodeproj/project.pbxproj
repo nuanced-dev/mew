@@ -7,8 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		0DE5170241399AF42963A4DC /* sessions.js in Resources */ = {isa = PBXBuildFile; fileRef = 8C7AA54C3F48C17097730D9D /* sessions.js */; };
-		275A903776FC8404635F4565 /* run-review.js in Resources */ = {isa = PBXBuildFile; fileRef = 6878245F130EAFAA1D7C0EB8 /* run-review.js */; };
 		3723ED8CC8E3EEF508085C58 /* Markdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA204BAF658EB2EFBC32E7F7 /* Markdown.swift */; };
 		3A25335377FD596AAC4B43A9 /* Fixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C8886D87BCE44BC49D5A16F /* Fixture.swift */; };
 		400A5EE2F06075C11258F8D7 /* sessions.css in Resources */ = {isa = PBXBuildFile; fileRef = 0F0145E2A44711432A89F1B6 /* sessions.css */; };
@@ -57,13 +55,11 @@
 		2D93210E91D56C5FEA78DC36 /* TimelineStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineStore.swift; sourceTree = "<group>"; };
 		39DAD94951EF9CAC97293932 /* SharedSessions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedSessions.swift; sourceTree = "<group>"; };
 		4375DEC09AA3CCA06D819B05 /* run-review.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = "run-review.css"; sourceTree = "<group>"; };
-		6878245F130EAFAA1D7C0EB8 /* run-review.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "run-review.js"; sourceTree = "<group>"; };
 		77EDC118EB671A71CE44D307 /* TimelineStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineStoreTests.swift; sourceTree = "<group>"; };
 		78148DF2D4FB81CA63F6F8B6 /* Writing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Writing.swift; sourceTree = "<group>"; };
 		7B13FAD516FDD616121F8DC1 /* Cloud.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Cloud.swift; sourceTree = "<group>"; };
 		7C07358CF4C1B1BE0BBB6BE5 /* Home.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Home.swift; sourceTree = "<group>"; };
 		81E4D497CC4567CB5D9827F3 /* MewUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MewUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		8C7AA54C3F48C17097730D9D /* sessions.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = sessions.js; sourceTree = "<group>"; };
 		97E079BF156203E946450385 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B27F5BCC5E249DED496F6BAD /* MewApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MewApp.swift; sourceTree = "<group>"; };
 		FA204BAF658EB2EFBC32E7F7 /* Markdown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Markdown.swift; sourceTree = "<group>"; };
@@ -122,9 +118,7 @@
 			isa = PBXGroup;
 			children = (
 				4375DEC09AA3CCA06D819B05 /* run-review.css */,
-				6878245F130EAFAA1D7C0EB8 /* run-review.js */,
 				0F0145E2A44711432A89F1B6 /* sessions.css */,
-				8C7AA54C3F48C17097730D9D /* sessions.js */,
 			);
 			name = shared;
 			path = ../shared;
@@ -147,6 +141,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 42F5153BE92DEA6E6FCE8848 /* Build configuration list for PBXNativeTarget "Mew" */;
 			buildPhases = (
+				17A406CA732976818CB78D9C /* Compile session scripts */,
 				8B0AB85C272809DF0E6BDC9D /* Sources */,
 				A33ACAC1200121BE78BCC0D9 /* Resources */,
 			);
@@ -238,13 +233,38 @@
 			files = (
 				E60AE612800D7ED20A5A1899 /* Assets.xcassets in Resources */,
 				CC72143CBB3E302B4FDE8754 /* run-review.css in Resources */,
-				275A903776FC8404635F4565 /* run-review.js in Resources */,
 				400A5EE2F06075C11258F8D7 /* sessions.css in Resources */,
-				0DE5170241399AF42963A4DC /* sessions.js in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		17A406CA732976818CB78D9C /* Compile session scripts */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/../tools/mobile.cts",
+				"$(SRCROOT)/../tools/compile.cts",
+				"$(SRCROOT)/../shared/sessions.ts",
+				"$(SRCROOT)/../shared/run-review.ts",
+			);
+			name = "Compile session scripts";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/sessions.js",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/run-review.js",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\nexport PATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin\"\nnode \"$SRCROOT/../tools/mobile.cts\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		0FFD9363C92669B58B5A3733 /* Sources */ = {

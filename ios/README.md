@@ -2,11 +2,11 @@
 
 Work with coding agents on public GitHub repositories, follow active runs, and draft local Markdown notes from iPhone and iPad.
 
-Open [Mew.xcodeproj](Mew.xcodeproj) and run the `Mew` scheme on an iOS 17 or newer simulator. The universal target uses `dev.nuanced.mew.ios`. To regenerate the project after target changes, run `xcodegen generate` in this directory. No package dependencies or embedded service credentials are needed.
+Make Node 26.12.1 available on PATH for the session resource build phase. Open [Mew.xcodeproj](Mew.xcodeproj) and run the `Mew` scheme on an iOS 17 or newer simulator. The universal target uses `dev.nuanced.mew.ios`. To regenerate the project after target changes, run `xcodegen generate` in this directory. No package dependencies or embedded service credentials are needed.
 
 ## Cloud Home
 
-Sign in, open Nuanced in the browser and approve only the matching code. Return to Mew to finish pairing. Select a public GitHub repository in Projects or below the composer. Sending starts an independent cloud run and can incur usage. The client follows the [desktop contract](../cloud.cjs) at `https://app.nuanced.dev/api/mew/v1`.
+Sign in, open Nuanced in the browser and approve only the matching code. Return to Mew to finish pairing. Select a public GitHub repository in Projects or below the composer. Sending starts an independent cloud run and can incur usage. The client follows the [desktop contract](../cloud.cts) at `https://app.nuanced.dev/api/mew/v1`.
 
 Switching projects changes the destination and restores that project’s draft. A message typed before choosing a first project stays in the composer. Home combines the local transcript and account-visible runs. Use Active Work to jump to a running task, cancel in the transcript, or pull down to refresh. Foreground polling resumes when you return. If submission is uncertain, check Home and retry with the saved request ID. Dismiss and Return to draft preserve the prompt and forget the request ID. Check for an existing run before sending the draft as a new request.
 
