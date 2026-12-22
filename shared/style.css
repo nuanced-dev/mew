@@ -97,8 +97,9 @@ aside:has(#Writing:not([hidden])) {background:var(--surface-app)}
 #homeView .mew-nav button:hover{color:var(--strong);background:var(--sidebar)}
 #homeView :is(button,input,textarea,select,summary,a),#workspace #paneHeader button{-webkit-app-region:no-drag}
 #homeView[data-home] .chat-log-column:empty{background:center/48px auto no-repeat url(mark.png)}
-#homeView .chat-log {overflow-anchor:none;padding-block:20px 24px}
-#homeView .chat-log[data-reading]{mask-image:linear-gradient(transparent 6px,#000 52px)}
+#homeView .chat-log {padding-block:20px 24px}
+#homeView .chat-log[data-reading]{--fade-top:6px;mask-image:linear-gradient(transparent var(--fade-top),#000 calc(var(--fade-top) + 26px),#000 calc(100% - var(--fade-bottom,0px)),transparent)}
+#homeView .chat:has(button[aria-label="Scroll to bottom"]) .chat-log{--fade-bottom:24px}
 #homeView .chat-message-assistant .assistant-document-body{min-width:0}
 #homeView .composer-destination{display:flex;align-items:center;gap:8px;min-width:0}
 #homeView .composer-destination>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -107,26 +108,49 @@ aside:has(#Writing:not([hidden])) {background:var(--surface-app)}
  border:0;padding:4px 7px;appearance:none;border-radius:7px}
 #homeView .composer-destination button:hover{color:var(--strong);background:var(--line)}
 #homeView .composer-destination .connect-local{background:var(--accent-bg);color:var(--strong)}
-#homeView .home-return{margin-left:auto}
-#homeView .home-return svg{width:14px}
-#homeView .composer-question{color:var(--strong);background:var(--accent-bg);border:0;appearance:none;font:500 12px/18px system-ui;
- cursor:pointer;border-radius:7px;padding:5px 9px}
-#homeView .composer-question:hover{background:var(--line)}
-#homeView .composer-stop-spinner{width:14px;height:14px;border-radius:50%;border:2px solid currentColor;
- border-inline-start-color:transparent;animation:mew-running 850ms linear infinite}
-@keyframes mew-running{to{transform:rotate(1turn)}}
-@media(prefers-reduced-motion:reduce){
- #homeView .composer-stop-spinner{display:none}
- #homeView .composer-stop-icon{opacity:1}
+/* Keep a pending answer distinct from the editable draft for a later turn. */
+#homeView .composer-shell:has(> .composer-question) {
+  display:grid;grid-template-columns:minmax(0,1fr) auto
+}
+#homeView .composer-shell:has(> .composer-question) > * {grid-column:1/-1;min-width:0}
+#homeView .composer-shell:has(> .composer-question) > .composer-destination {
+  grid-area:1/1;align-self:center;padding:6px 0 0 12px;gap:8px
+}
+#homeView .mew-draft-label {
+  color:var(--text-secondary-strong);font-weight:500;flex:none;cursor:text
+}
+#homeView .composer-shell > button.composer-question {
+  grid-area:1/2;appearance:none;cursor:pointer;margin:6px 8px 0 6px;
+  padding:4px 8px;line-height:16px;font-size:12px;max-width:none;
+  border:1px solid transparent;border-radius:7px;box-shadow:none;
+  color:var(--text-primary);background:var(--surface-interactive-hover)
+}
+#homeView .composer-shell > button.composer-question:hover {background:var(--surface-interactive-selected)}
+@container (width < 335px) {
+  #homeView .composer-shell:has(> .composer-question) > .composer-destination {grid-area:2/1/3/-1}
+  #homeView .composer-shell > button.composer-question {grid-area:1/1/2/-1;justify-self:start;margin-left:8px}
+}
+/* Leave room for the current answer, Continue and an actionable failure
+   together. The follow-up still scrolls and respects manual resizing. */
+@media (height < 510px) {
+  #homeView .composer-shell:has(> .composer-question) .composer-textarea {
+    height:36px;min-height:36px;padding-block:6px
+  }
+  #homeView .disambiguation-inline-textarea {min-height:40px;max-height:64px;overflow:auto}
+  #homeView [data-testid=chat-inline-disambiguation] {gap:4px;padding-block:0}
+  #homeView [data-testid=chat-inline-disambiguation] .assistant-document {padding-block:4px}
+  #homeView [data-testid=chat-inline-answer-row] {gap:4px}
+  #homeView [data-testid=chat-inline-disambiguation] > .text-error {padding:4px 6px}
 }
 @container (width < 985px) {
   #homeView .chat-log{padding-top:calc(var(--mew-top,40px) + 6px)}
-  #homeView .chat-log[data-reading]{mask-image:linear-gradient(transparent 28px,#000 52px)}
+  #homeView .chat-log[data-reading]{--fade-top:38px}
   #homeView .mew-nav{background:linear-gradient(var(--bg),transparent)}
 }
 #workspace .home-slot>footer{margin:0 auto;width:min(720px,94%);overflow-wrap:anywhere;font-size:13px}
 #workspace .home-slot>footer:has(#notice:empty):has(#retryDraft[hidden]):has(#retry[hidden]){display:none}
 #notice:not(:empty),#retry:not([hidden]){padding:6px 10px}
+#notice[data-tone=error]{color:var(--docs-error)}
 #workspace .home-slot>footer:has(#retry:not([hidden])){max-height:30%;overflow:auto}
 #workspace aside{display:flex;flex-direction:column;position:relative;order:2;flex:0 0 min(300px,44vw);
  width:auto;min-width:0;min-height:0;overflow:hidden;z-index:5;background:var(--sidebar);border-left:1px solid var(--line);padding:0;font-size:13px}
@@ -138,34 +162,68 @@ aside:has(#Writing:not([hidden])) {background:var(--surface-app)}
 #workspace #browserTabs{display:flex;flex:1;background:var(--line);padding:3px;border-radius:8px}
 #workspace #browserTabs button{flex:1;font-size:12px;font-weight:500;line-height:16px;padding:4px 6px;border-radius:6px}
 #workspace #browserTabs button[aria-pressed=true]{color:var(--strong);background:var(--panel);box-shadow:0 1px 2px #0001}
-#workspace #Projects{display:flex;flex-direction:column;gap:10px;padding:12px 0}
-#projectList{padding:0 14px;flex:1;overflow:auto}
-#workspace #localProjects>div{padding:2px 0}
-#workspace #localProjects>div>button,#workspace #repos button,#workspace #runs button{display:flex;align-items:center;gap:8px;
- text-align:left;justify-content:space-between;width:100%;border-radius:8px;min-height:32px;line-height:1.3;padding:7px 10px}
-#workspace #localProjects>div>button[aria-pressed=true],#workspace #repos button[aria-pressed=true]{background:var(--accent-bg);color:var(--strong)}
-#workspace #localProjects small{font-size:12px;margin:0}
-#workspace #localProjects details{padding:6px 0 6px 12px}
-#workspace #localProjects details>summary{font-size:12px;list-style-position:inside}
-#workspace #localProjects details[open]>*+*{margin:8px 0}
-#workspace #repos button:after{content:"Cloud";color:var(--muted);font-size:12px}
-#workspace #addProject{overflow:auto;max-height:73%;padding:4px 16px}
+#workspace #Projects{display:flex;flex-direction:column;gap:6px;padding:9px 0;font-size:12px}
+#projectList,#addProject,#Recent{scroll-padding-block:8px}
+#projectList{padding:2px 12px 6px;flex:1;overflow:auto}
+#workspace #localProjects>div{padding:2px 0;border-bottom:0}
+#workspace #localProjects .project-row{display:flex;align-items:center;gap:2px}
+#workspace #localProjects .project-row>button[aria-expanded]{display:grid;place-items:center;padding:0;flex:0 0 24px;height:28px}
+#workspace #localProjects .project-name:only-child,#workspace #repos button{margin-left:26px}
+#workspace #localProjects .project-name,#workspace #repos button,#workspace .thread-link,#workspace #runs button{
+ display:flex;flex:1;gap:10px;min-width:0;align-items:center;text-align:left;justify-content:space-between;overflow-wrap:anywhere;
+ border-radius:7px;min-height:28px;line-height:16px;padding:6px 8px;font-size:12px;color:var(--strong)}
+#workspace #repos button{width:calc(100% - 26px)}
+#workspace #localProjects .project-name[aria-pressed=true],#workspace #repos button[aria-pressed=true],
+#workspace .thread-link[aria-current]{background:var(--accent-bg);color:var(--strong)}
+#workspace #localProjects small,#workspace #repos button:after{font-size:11px;line-height:16px;margin:0;font-weight:400;color:var(--muted)}
+#workspace #localProjects small.running:before{content:"";display:inline-block;width:6px;height:6px;background:var(--accent);border-radius:100%;margin-right:5px;vertical-align:1px}
+#workspace #localProjects .project-threads{margin-left:29px;padding:1px 0 4px;border-bottom:1px solid var(--line)}
+#workspace #localProjects .thread-link{display:flex;width:100%;font-weight:400}
+#workspace #localProjects .thread-link:disabled{opacity:.76}
+#workspace #localProjects .thread-link small{max-width:42%;overflow:hidden;text-overflow:ellipsis}
+#workspace summary{border-radius:5px}
+#workspace #Projects:has(#addProject[open]) #projectList{flex:0 1 auto;min-height:42px}
+#workspace #Projects #addProject[open]{border-top:1px solid var(--line);padding-bottom:10px;flex:none}
+#workspace #localProjects .thread-link span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#workspace #localProjects :is(.project-name,.thread-link) small{white-space:nowrap;flex:none}
+#workspace #localProjects details{padding:0}
+#workspace #localProjects details>summary{font-size:12px;padding:6px 0;cursor:pointer}
+#workspace #localProjects details[open]>*+*{margin:6px 0;display:block}
+#workspace #localProjects details :is(label,input,button){font-size:12px}
+#workspace #localProjects details input{width:100%}
+#workspace #localProjects .new-thread{font-size:12px;color:var(--strong);padding:5px 8px;min-height:28px}
+#workspace #repos button:after{content:"Cloud";flex:none}
+#workspace #addProject{overflow:auto;max-height:67%;padding:4px 16px}
 #workspace #addProject summary{list-style:none;font-weight:500;padding:8px 4px;cursor:pointer}
 #workspace #addProject summary:before{content:"+  "}
 #workspace #addProject[open] summary:before{content:"−  "}
-#workspace #addProject p{font-size:12px;margin:8px 0 12px}
+#workspace #addProject p{font-size:12px;margin:6px 0 10px}
+#workspace #addProject input{margin-bottom:6px}
+#workspace #Projects :is(#openSessions,#pinnedSession){margin:0 12px;min-height:28px;text-align:left;padding:5px 10px;line-height:17px}
+#workspace #Projects #pinnedSession{max-height:54px;overflow:auto;overflow-wrap:anywhere;font-weight:400;color:var(--muted)}
+#workspace summary:has(>.mew-chevron){list-style:none;cursor:pointer}
+#workspace .mew-chevron{display:inline-block;vertical-align:-3px;flex:none;width:14px;height:14px;
+ stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.6;fill:none}
+#workspace summary .mew-chevron{margin-right:6px}
+#workspace .mew-chevron path+path,
+#workspace :is(details[open]>summary,[aria-expanded=true])>.mew-chevron path:first-child{display:none}
+#workspace :is(details[open]>summary,[aria-expanded=true])>.mew-chevron path+path{display:inline}
 #browseActions{display:flex;justify-content:flex-start;align-items:center;gap:4px;border-top:1px solid var(--line);padding:4px 12px}
 #workspace #browseActions button{display:grid;place-items:center;width:32px;height:32px;cursor:pointer}
-#workspace #Recent .line{align-items:center}
-#workspace #runs button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}
+#workspace #Recent{font-size:12px;padding:12px}
+#workspace #Recent #runSearch{width:100%;height:30px;line-height:16px;font-size:12px;margin:5px 0}
+#workspace #Recent .line{align-items:center;min-height:30px;margin-bottom:4px}
+#workspace #Recent :is(#matches,#refresh){margin:0;font-size:11px}
+#workspace #Recent #refresh{margin-left:auto;padding:5px 8px}
+#workspace #runs button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;width:100%;padding:8px 6px;border-bottom:1px solid var(--line);border-radius:0}
 #workspace #runs button>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--strong)}
 #workspace #runs button small{grid-column:1/-1}
-#workspace #runs button :is(small,time){font-size:12px;font-weight:400;margin:0;color:var(--muted)}
-#workspace #recentError{color:var(--error);margin-top:4px}
-#workspace #recentError:empty{display:none}
+#workspace #runs button :is(small,time){font-size:11px;font-weight:400;margin:0;color:var(--muted)}
+#workspace :is(#recentError,#runWarning){color:var(--docs-error);margin-top:4px}
+#workspace :is(#recentError,#runWarning):empty{display:none}
 #workspace [data-panel=Automations]{flex-basis:min(400px,49vw)}
 #workspace #jobEditor label,#workspace #jobPrompt{display:block}
-#workspace #jobPrompt{min-height:94px;resize:vertical}
+#workspace #jobPrompt{min-height:94px;resize:none}
 #workspace #jobEditor label{margin-bottom:10px}
 #workspace #days input{width:auto}
 #workspace #days label{display:grid;justify-items:center}
@@ -179,21 +237,29 @@ aside:has(#Writing:not([hidden])) {background:var(--surface-app)}
 #workspace.full-settings aside,#workspace.full-document aside{flex:1;position:relative;inset:auto}
 #workspace.full-settings #paneHeader,#workspace.full-document .beside-toolbar{padding-left:var(--mew-left,84px)}
 #workspace #Settings{background:var(--bg);padding:0}
-#workspace #Settings .settings-content{padding-top:24px;gap:26px}
+#workspace #Settings .settings-content{padding-top:18px;gap:20px}
 #workspace #Settings .settings-page-header{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
-#workspace #Settings .settings-row{align-items:center;min-height:54px;padding-block:8px}
+#workspace #Settings .settings-row{align-items:center;min-height:50px;padding-block:7px}
 #workspace #Settings .settings-label small{margin:0;font-size:12px}
 #workspace #Settings .settings-label-text{color:var(--strong)}
 #workspace #Settings #connection[data-tone=success]{color:var(--docs-success)}
 #workspace #Settings #connection[data-tone=error]{color:var(--docs-error)}
 #workspace #Settings #connection[data-tone=warn]{color:var(--docs-warn)}
 #workspace #Settings .settings-actions{flex-wrap:wrap;gap:6px;justify-content:flex-end}
-#workspace #Settings select{width:240px;max-width:40vw;appearance:auto;height:32px;line-height:18px;padding:0 10px;background:var(--sidebar);margin:0}
+#workspace #Settings select{width:240px;max-width:40vw;appearance:none;height:32px;line-height:18px;padding:0 25px 0 10px;margin:0;
+ background:linear-gradient(45deg,transparent 45%,currentColor 45% 65%,transparent 65%) right 13px center/5px 5px no-repeat,
+ linear-gradient(135deg,transparent 35%,currentColor 35% 55%,transparent 55%) right 9px center/5px 5px no-repeat var(--sidebar)}
+@media(forced-colors:active){#workspace #Settings select{appearance:auto;background:Canvas}}
 #workspace #Settings .mew-control, #workspace .beside-toolbar .mew-control{display:contents}
 #workspace #Settings details{padding:10px 0;border-top:1px solid var(--line);background:transparent}
 #workspace #Settings summary{font-size:13px;list-style-position:inside;cursor:pointer}
 #workspace #Settings details[open] summary{margin-bottom:8px}
-#workspace #Settings #out{justify-self:start}
+#workspace #Settings #out{justify-self:start;opacity:1;color:var(--text-primary)}
+#workspace #usage{white-space:normal;font-size:12px}
+#workspace #usage>span{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:5px 0}
+#workspace #usage strong{font-weight:500;color:var(--text-primary);text-align:right}
+#workspace #Settings #refreshUsage{margin-left:auto}
+#workspace #Settings #connection{font-size:12px}
 #workspace #Settings #permissions label {display:flex;align-items:center;gap:6px;margin:8px 0}
 #workspace #Settings #permissions select{margin-left:auto}
 #workspace #Settings input[type=checkbox]{width:16px;height:16px;margin:0 4px 0 0;flex:none}
@@ -209,6 +275,11 @@ aside:has(#Writing:not([hidden])) {background:var(--surface-app)}
  border:1px solid var(--line);background:var(--sidebar);box-shadow:var(--shadow-panel);border-radius:12px;z-index:10}
 #fileMenu button,#fileMenu summary{min-height:32px;text-align:left;width:100%;padding:6px 10px}
 #fileMenu summary{list-style-position:inside}
+:is(#unplaced,#unsentList)>div{overflow-wrap:anywhere;font-size:12px;padding:5px 0}
+:is(#unplaced,#unsentList) p{margin:4px 0;white-space:pre-wrap}
+#unsentList>div+div{border-top:1px solid var(--line);margin-top:6px}
+#unsentList p{user-select:text;max-height:10em;overflow:auto}
+#workspace #unsentList button{color:var(--text-primary);background:var(--surface-interactive-hover);margin-top:4px}
 #workspace #fileMenu details{border-block:1px solid var(--line);padding-block:4px;margin-block:4px}
 #workspace #fileMenu details[open]>*:not(summary){margin:8px;max-width:calc(100% - 16px)}
 #workspace #selectionActions{display:flex;gap:6px;align-items:center}
@@ -223,8 +294,8 @@ aside:has(#Writing:not([hidden])) {background:var(--surface-app)}
  #workspace .beside-toolbar #fileToggle{padding-inline:6px;flex:none}
 }
 @container (width<330px){
- #workspace .beside-toolbar:has(#selectionActions:not([hidden])) .breadcrumbs{display:none}
- #workspace .beside-toolbar .toolbar-actions{justify-content:flex-end;flex:1}
+ #workspace .beside-toolbar:has(#selectionActions:not([hidden])) .breadcrumbs svg{display:none}
+ #workspace .beside-toolbar .toolbar-actions{justify-content:flex-end;flex:none}
  #workspace .beside-toolbar #selectionActions button{padding-inline:4px}
 }
 #workspace .beside-toolbar .breadcrumbs{min-width:0}
@@ -239,10 +310,15 @@ aside:has(#Writing:not([hidden])) {background:var(--surface-app)}
 #comparison pre[data-delta="−"]{border-left:3px solid var(--warn)}
 #comparison pre[data-delta="+"]{border-left:3px solid var(--success)}
 #workspace #copyConflict{margin-left:auto}
-#workspace #versions:not(:empty){padding:10px 18px}
-#workspace #versions summary{list-style-position:inside;cursor:pointer}
+#workspace #versions:not(:empty){padding:0 16px 8px;border-bottom:1px solid var(--line);background:var(--sidebar);font-size:12px}
+#workspace #versions .line{position:sticky;top:0;background:var(--sidebar);justify-content:space-between;min-height:34px}
+#workspace #versions summary{padding-block:6px}
+#workspace #versions pre{margin:8px 0 0}
 #workspace #reading{overflow:auto;min-height:0;flex:1;padding:24px;background:var(--bg)}
 #fileEditor{position:relative;min-height:0;min-width:0;flex:1}
+/* A stale edit still offers Reject and the explanation. A disabled
+   approval must not look like the primary action in either review surface. */
+#fileEditor :is(button.sg-edit-accept,.sg-edit button.is-primary):disabled{display:none}
 #fileEditor>.document-scroll{height:100%;overflow:auto}
 #fileEditor .document{padding-inline:26px}
 #workspace .document-status{display:flex;align-items:center;gap:4px;padding:0 12px;background:var(--sidebar);border-top:1px solid var(--line)}
@@ -258,3 +334,65 @@ aside:has(#Writing:not([hidden])) {background:var(--surface-app)}
 body[data-size=Large] #homeView :is(.assistant-markdown,.composer-textarea),body[data-size=Large] #fileEditor .cm-content{font-size:17px}
 body[data-size=Compact] #homeView :is(.assistant-markdown,.composer-textarea),body[data-size=Compact] #fileEditor .cm-content{font-size:13px}
 @media(prefers-reduced-motion:reduce){#workspace *,#workspace *::before,#workspace *::after{animation-duration:0s!important;transition-duration:0s!important;scroll-behavior:auto!important}}
+
+#workspace #reviewError:not(:empty) {color:var(--error);background:color-mix(in srgb,currentColor 6%,transparent);font-size:12px;padding:7px 12px}
+#homeView .composer-stop-spinner{display:none}
+#homeView .composer-stop-icon{opacity:1}
+#homeView .active-work:not([hidden]):has(> .active-work-list:not([hidden])) {display:flex;flex-direction:column-reverse}
+#homeView .active-work-list{position:relative;inset:auto;margin:-1px -5px 0;max-height:min(380px,max(80px,calc(100vh - 445px)))}
+@container (width<390px){
+  #homeView .active-work>button[aria-expanded]{gap:5px;padding-inline:6px;font-size:12px}
+}
+#workspace .beside-toolbar #fileToggle{padding-inline:7px;min-width:36px;flex:none}
+@media(prefers-reduced-motion:no-preference){
+  #workspace.home-split > .workspace-content:has(> .beside-toolbar){animation:mew-open 120ms ease-out}
+  @keyframes mew-open{from{opacity:0}}
+}
+#homeView .composer-shell[role=group]:focus-visible {
+  outline:2px solid var(--focus-ring);outline-offset:1px
+}
+#homeView .relative:has(>button[aria-label="Scroll to bottom"]){flex:0 0 32px}
+#homeView button[aria-label="Scroll to bottom"]{top:50%;bottom:auto;transform:translate(-50%,-50%)}
+@media (forced-colors:active),(prefers-contrast:more){
+  #homeView .relative:has(>button[aria-label="Scroll to bottom"]){flex-basis:48px}
+  #homeView .chat-log[data-reading]{mask-image:none}
+  #homeView .chat-log{scroll-padding-bottom:32px;padding-bottom:32px}
+  #homeView .composer-shell[role=group]:focus-visible{outline-color:Highlight}
+}
+@container (width < 985px) {
+  #homeView .chat-log{clip-path:inset(var(--mew-top,40px) 0 0);scroll-padding-top:calc(var(--mew-top,40px) + 6px)}
+}
+@media(prefers-color-scheme:light) {
+  #homeView,#homeView .nuanced-thread-ui,#homeView .chat,#homeView .chat-log,#homeView .mew-nav button{--bg:#fff;background-color:#fff}
+}
+#homeView .mew-artifact {
+  display:inline-flex;align-items:center;gap:6px;vertical-align:middle;margin-top:6px;max-width:100%;overflow-wrap:anywhere;
+  border:1px solid var(--stroke-subtle);background:var(--surface-interactive-hover);color:var(--text-primary);
+  border-radius:7px;padding:5px 9px;font-size:12px;line-height:16px;cursor:pointer
+}
+#homeView .mew-artifact svg {width:15px;height:15px}
+#homeView .message-copy-button {
+  appearance:none;cursor:pointer;border:1px solid transparent;box-shadow:none;
+  background:transparent;color:var(--text-secondary-strong)
+}
+#homeView .mew-artifact + .message-copy-button {
+  position:static;vertical-align:middle;margin:6px 0 0 6px;border-color:var(--stroke-subtle)
+}
+#homeView :is(.message-copy-button,.mew-artifact):hover {background:var(--surface-interactive-selected);color:var(--strong)}
+#homeView :is(.composer-question,.mew-artifact,.message-copy-button):focus-visible {
+  outline:2px solid var(--accent);outline-offset:1px;box-shadow:none
+}
+@media (forced-colors:active) {
+  #homeView :is(.composer-question,.mew-artifact,.message-copy-button):focus-visible {outline-color:Highlight}
+}
+/* Keep the next title in the accessible name when only a glyph would fit.
+   A pending action takes priority over the title at compact widths. */
+@container (width < 245px) {
+  #homeView .active-work > button[aria-expanded] > span {max-width:0}
+}
+@container (width < 320px) {
+  #homeView .active-work > button[aria-expanded]:has(> small) {flex-wrap:wrap;row-gap:0;padding-block:3px}
+  #homeView .active-work > button[aria-expanded]:has(> small) > span {max-width:0}
+  #homeView .active-work > button[aria-expanded] > small {order:1;flex-basis:100%;max-width:none}
+  #homeView .active-work > button[aria-expanded] > b {margin-left:auto}
+}

@@ -1,18 +1,40 @@
 const draft = workspaceHost.editor({
-  verify(owner, id, range, content, replacement) {
-    if (switching || file.id !== owner || passage?.id !== id || passage.reply !== replacement ||
-        content !== draft.value) return false
-    const found = carryPassage(passage.source, passage, content)
-    return found.status === 'found' && found.span.from === range.from && found.span.to === range.to &&
-      content.slice(range.from, range.to) === passage.quote
+  unavailable(owner, candidate) {
+    return reviewUnavailable(file, passage, owner, candidate)
+  },
+  verify(owner, threadId, range, content, replacement) {
+    if (switching || content !== draft.value) return false
+    const reason = reviewUnavailable(file, passage, owner, { threadId, range, content, replacement })
+    if ($('reviewError')) $('reviewError').textContent = reason || ''
+    return !reason
+  },
+  drafts(opened) {
+    return documentDrafts(opened, () => file === opened ? draft.value : undefined, noteDrafts => {
+      if (file !== opened || switching) throw Error('The document changed.')
+      file.review = { ...file.review, noteDrafts }
+      checkpoint()
+    })
   },
   reviewed(id) {
+    if ($('reviewError')) $('reviewError').textContent = ''
     if (passage?.id !== id) return
     clearReview()
     checkpoint()
   },
-  annotations(items) {
-    file.review = { ...file.review, annotations: items }
+  recoverRange(thread, text) {
+    const { anchor, quote } = thread
+    if (thread.detached || !anchor || anchor.gone || !quote || anchor.text !== quote) return
+    const saved = file.review?.passage
+    if (saved?.id === thread.id) return carryPassage(saved.source, saved, text).span
+    const previous = file.review?.annotationSource
+    if (typeof previous === 'string') return carryPassage(previous, { ...anchor, quote }, text).span
+    // Older files had no snapshot. Only accept proven unique quotes.
+    const from = text.indexOf(quote)
+    if (anchor.unique && from >= 0 && from === text.lastIndexOf(quote))
+      return { from, to: from + quote.length }
+  },
+  annotations(items, noteDrafts = file.review?.noteDrafts) {
+    file.review = { ...file.review, annotations: items, noteDrafts }
     checkpoint()
   },
   edit(items) {
@@ -40,7 +62,8 @@ async function flushDraft() {
       dirty = false
       try {
         await call('draftMarkdown', { id: file.id, draft: draft.value,
-          review: { annotations: file.review?.annotations, comments, passage, note: $('note').value } })
+          review: { annotations: file.review?.annotations, noteDrafts: file.review?.noteDrafts,
+            annotationSource: file.review?.annotations?.length ? draft.value : undefined, comments, passage, note: $('note').value } })
       } catch (error) { dirty = true; throw error }
     }
     $('checkpoint').dataset.tone = 'success'
@@ -75,6 +98,7 @@ function showSource() {
   draft.hidden = false
 }
 function clearReview() {
+  if ($('reviewError')) $('reviewError').textContent = ''
   passage = undefined
   $('suggestion').hidden = true
 }
@@ -83,6 +107,7 @@ async function compareDisk() {
   const next = await call('compareMarkdown', { id: file.id })
   if (!next.conflict) return false
   file.conflict = true
+  draft.refreshReview?.()
   file.disk = next.disk
   $('disk').textContent = next.disk
   $('conflict').hidden = false
@@ -107,11 +132,28 @@ async function openDocument(action, args) {
     file.crlf = file.original.includes('\r\n')
     file.raw = file.original
     file.original = anchorDocument(file.raw)
+    clearReview()
+    passage = file.review?.passage
     draft.open(file)
+    const archive = $('detachedNotes')
+    if (archive) {
+      $('unsentNotes').open = false
+      $('unsentNotes').hidden = true
+      $('unsentList').replaceChildren()
+      const detached = file.review?.annotations?.filter(t => t.detached && t.status === 'open') ?? []
+      archive.hidden = !detached.length
+      archive.open = false
+      $('unplaced').replaceChildren()
+      for (const item of detached) {
+        const card = element($('unplaced'), 'div', '')
+        element(card, 'strong', item.quote)
+        for (const message of item.messages) element(card, 'p', message.text)
+      }
+    }
     $('saved').dataset.tone = ''
     $('comments').replaceChildren()
     $('versions').replaceChildren()
-    $('versions').hidden = true
+    setHistoryVisible(false)
     $('library').open = false
     versions = file.versions || []
     comments = file.review?.comments || []
@@ -132,8 +174,6 @@ async function openDocument(action, args) {
     $('saved').textContent = file.conflict ? (workspaceHost.fileUpdated ? '' : 'File changed. Compare both versions or save a copy.') :
       file.detached ? 'Recovered snapshot. Open the original to verify it before saving, or save a copy.' :
       draft.value !== file.original ? 'Recovered unsaved draft' : ''
-    clearReview()
-    passage = file.review?.passage
     if (passage?.reply) showSuggestion()
     showSource()
     pane('Writing')
@@ -157,14 +197,15 @@ async function openDocument(action, args) {
 }
 click('openFile', () => openDocument('openMarkdown'))
 click('newFile', () => openDocument('newMarkdown'))
-click('saveCopy', () => openDocument('copyMarkdown', { id: file.id, content: draft.value }))
+const diskContent = text => file.crlf ? text.replaceAll('\n', '\r\n') : text
+click('saveCopy', () => openDocument('copyMarkdown', { id: file.id, content: diskContent(draft.value) }))
 click('takeDisk', () => openDocument('takeDiskMarkdown', { id: file.id, disk: file.disk }))
 click('save', async () => {
   if (!file || switching || file.conflict || file.detached || draft.value === file.original) return
   switching = true
   $('Writing').inert = true
   const content = draft.value
-  const raw = file.crlf ? content.replaceAll('\n', '\r\n') : content
+  const raw = diskContent(content)
   try {
     await flushDraft()
     const result = await call('saveMarkdown', { id: file.id, original: file.raw, content: raw })
@@ -185,24 +226,41 @@ click('save', async () => {
     workspaceHost.updateFileTools?.()
   }
 })
+function setHistoryVisible(open) {
+  $('versions').hidden = !open
+  $('history').setAttribute('aria-expanded', String(open))
+}
 function renderHistory() {
   const box = $('versions')
   box.replaceChildren()
-  if (!versions.length) box.textContent = 'No earlier saves for this document.'
+  if (workspaceHost.disclosure) {
+    const header = element(box, 'div', '')
+    header.className = 'line'
+    element(header, 'strong', 'History')
+    element(header, 'button', 'Done', () => {
+      setHistoryVisible(false)
+      draft.focus()
+    }).className = 'secondary'
+  }
+  if (!versions.length) element(box, 'p', 'No earlier saves for this document.')
   for (const version of versions) {
     const row = element(box, 'details', '')
-    element(row, 'summary', 'Before ' + version.time)
-    element(row, 'pre', version.text)
+    const summary = element(row, 'summary', 'Before ' + version.time)
+    workspaceHost.disclosure?.(summary)
     element(row, 'button', 'Restore as draft', () => {
+      setHistoryVisible(false)
       showSource()
       draft.focus()
       draft.replace(0, draft.value.length, version.text)
-    })
+    }).className = 'secondary'
+    element(row, 'pre', version.text)
   }
 }
 click('history', () => {
   renderHistory()
-  $('versions').hidden = !$('versions').hidden
+  setHistoryVisible($('versions').hidden)
+  if (workspaceHost.disclosure && !$('versions').hidden)
+    $('versions').querySelector('summary, button').focus()
 })
 for (const command of ['undo', 'redo']) click(command, () => {
   showSource()
@@ -265,6 +323,7 @@ function discuss(revise) {
   aside.classList.remove('expanded')
   if (revise) passage = { ...selected, id: crypto.randomUUID(), prompt: message.trim() }
   checkpoint()
+  draft.refreshReview?.()
   writingDraft = true
   workspaceHost.updateFileTools?.()
   return ready
@@ -281,10 +340,12 @@ function showSuggestion() {
   if (draft.suggest) {
     const found = carryPassage(passage.source, passage, draft.value)
     if (found.status === 'found') {
-      draft.suggest(passage, found.span)
-      return
+      if (draft.suggest(passage, found.span)) return
     }
   }
+  // Unanchored edits are for comparison only, including keyboard activation.
+  $('replace').hidden = $('replace').disabled = !!draft.suggest
+  if (draft.suggest) $('reviewError').textContent = 'The passage changed or is ambiguous. Select it again to request a new edit.'
   $('before').textContent = passage.quote
   $('after').textContent = passage.reply
   $('suggestion').hidden = false
@@ -292,13 +353,14 @@ function showSuggestion() {
 click('discuss', () => discuss(false))
 click('suggest', () => discuss(true))
 click('reject', () => {
+  if (passage?.id) draft.reject?.(passage.id)
   clearReview()
   checkpoint()
   showSource()
   draft.focus({ preventScroll: true })
 })
 click('replace', () => {
-  if (!passage?.reply) return
+  if (draft.suggest || !passage?.reply) return
   focusPassage(passage)
   draft.replace(draft.selectionStart, draft.selectionEnd, passage.reply)
   clearReview()

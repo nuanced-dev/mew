@@ -54,18 +54,19 @@
       <button hidden id="pinnedSession"></button>
       <div id="projectList"><div id="localProjects"></div><div id="repos"></div></div>
       <details id="addProject"><summary>Add project</summary>
-        <button class="secondary" id="folder">Choose local folder…</button>
-        <p>Local tasks can read the selected folder. Allow edits in Settings only for a folder you trust.</p>
+        <button class="secondary" id="folder" aria-describedby="folderHint">Choose local folder…</button>
+        <p id="folderHint">Local tasks can read the selected folder. Allow edits in Settings only for a folder you trust.</p>
         <label for="url">Public GitHub project</label>
-        <p>Cloud runs send your message to the cloud worker for this public repository. Local files stay on this Mac.</p>
-        <input id="url" type="url" placeholder="https://github.com/owner/repo" aria-label="Repository URL">
-        <button class="secondary" id="add">Use for cloud runs</button>
+        <p id="cloudHint">Cloud runs send your message to the cloud worker for this public repository. Local files stay on this Mac.</p>
+        <input id="url" aria-describedby="cloudHint" type="url" placeholder="https://github.com/owner/repo" aria-label="Repository URL">
+        <button class="secondary" id="add" aria-describedby="cloudHint">Use for cloud runs</button>
       </details>
     </section>
     <section id="Recent">
       <label>Search recent threads and runs<input type="search" id="runSearch" placeholder="Project, prompt, status or reply"></label>
-      <div class="line"><small id="matches" role="status"></small><button id="refresh">Refresh</button></div>
+      <div class="line"><small id="matches" role="status"></small><button id="refresh">Refresh cloud runs</button></div>
       <p id="recentError" role="alert"></p>
+      <p id="runWarning" role="alert"></p>
       <div id="runs"></div>
     </section>
     <div id="browseActions" hidden></div>
@@ -98,7 +99,15 @@
           <button id="save">Save</button>
           <button id="saveCopy" hidden>Save a copy…</button>
           <button id="preview">Preview</button>
-          <button id="history">History</button>
+          <button id="history" aria-controls="versions" aria-expanded="false">History</button>
+          <details id="unsentNotes" hidden>
+            <summary>Unsent comments and replies</summary>
+            <div id="unsentList"></div>
+          </details>
+          <details id="detachedNotes" hidden>
+            <summary>Comments on changed passages</summary>
+            <div id="unplaced"></div>
+          </details>
           <details id="reviewNotes"><summary>Notes on this file</summary>
             <input id="note" aria-label="Note on selection" placeholder="Note on selection">
             <button id="comment">Comment</button><div id="comments"></div>
@@ -108,6 +117,7 @@
       <div id="editingTools" hidden>
         <div id="saved" role="status"></div>
         <small id="checkpoint" role="status"></small>
+        <div id="reviewError" role="alert"></div>
         <details id="conflict" hidden>
           <summary>File changed on disk · Compare versions</summary>
           <div id="comparison"></div>

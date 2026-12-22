@@ -32,7 +32,9 @@ function click(id, fn) {
 function element(parent, tag, text, handler) {
   const item = document.createElement(tag)
   item.textContent = text
-  if (handler) item.onclick = () => Promise.resolve(handler()).catch(report)
+  if (handler) item.onclick = async () => {
+    try { await handler() } catch (error) { report(error) }
+  }
   parent.append(item)
   return item
 }
@@ -41,7 +43,7 @@ function pane(name) {
   aside.classList.remove('expanded')
   aside.hidden = !name
   for (const tab of document.querySelectorAll('nav [data-pane]')) tab.setAttribute('aria-pressed', String(tab.dataset.pane === name))
-  $('title').textContent = name
+  $('title').textContent = name === 'Writing' && workspaceHost.fileUpdated ? 'Documents' : name
   for (const item of aside.querySelectorAll(':scope > section')) item.hidden = item.id !== name
   workspaceHost.panelChanged?.(name)
   workspaceHost.updateFileTools?.()
@@ -76,10 +78,15 @@ async function choose(url) {
   pane('')
   workspaceHost.focus()
 }
-click('add', () => {
+click('add', async () => {
   const url = $('url').value.trim().replace(/\/$/, '')
   if (!/^https:\/\/github\.com\/[\w-]+\/[\w.-]+$/.test(url)) throw Error('Enter a public GitHub repository URL.')
-  return choose(url)
+  await choose(url)
+  const add = $('addProject')
+  if (add && destination().repository === url) {
+    add.open = false
+    $('url').value = ''
+  }
 })
 function statusTone(status) {
   if (/failed|error|expired|timed_out|disconnected/i.test(status)) return 'error'
@@ -106,7 +113,8 @@ function renderUsage() {
     }
     if (!limit.primary && !limit.secondary) lines.push('No window data')
   }
-  $('usage').textContent = lines.join('\n') || 'Usage unavailable'
+  if (workspaceHost.showUsage) workspaceHost.showUsage(lines)
+  else $('usage').textContent = lines.join('\n') || 'Usage unavailable'
 }
 setInterval(renderUsage, 15000)
 click('cancelLogin', () => local('localCancel'))

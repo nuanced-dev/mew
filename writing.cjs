@@ -6,6 +6,27 @@ const normalize = text => text.replaceAll('\r\n', '\n')
 function validate(text) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > 2000000) throw Error()
 }
+// Review drafts stay inside the existing private document record. A reply
+// keeps its original thread and edit even after that review has closed.
+function validateDrafts(review, fileId) {
+  if (review.noteDrafts === undefined) return
+  if (!Array.isArray(review.noteDrafts)) throw Error()
+  for (const draft of review.noteDrafts) {
+    if (!draft || draft.fileId !== fileId || !draft.text) throw Error()
+    validate(draft.text)
+    if (draft.kind === 'comment') {
+      validate(draft.source)
+      const { from, to, quote } = draft.passage
+      if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from >= to || to > draft.source.length ||
+          draft.source.slice(from, to) !== quote) throw Error()
+    } else if (draft.kind === 'reply') {
+      const thread = review.annotations?.find(t => t.id === draft.threadId)
+      if (!thread || typeof draft.threadId !== 'string' || !draft.threadId ||
+          (draft.editId !== undefined && (typeof draft.editId !== 'string' || !draft.editId ||
+          !thread.messages.some(m => m.edit?.id === draft.editId)))) throw Error()
+    } else throw Error()
+  }
+}
 function inspect(target, writable = false) {
   const stat = fs.lstatSync(target)
   if (!stat.isFile() || stat.size > 2000000) throw Error()
@@ -112,6 +133,7 @@ function writing(dialog, storage) {
       validate(args.draft)
       if (!Array.isArray(args.review?.comments) || args.review.comments.some(c =>
         typeof c.quote !== 'string' || !Array.isArray(c.messages) || c.messages.some(m => typeof m !== 'string'))) throw Error()
+      validateDrafts(args.review, file.key)
       put({ ...record, draft: args.draft, review: args.review, updated: Date.now() })
       return
     }

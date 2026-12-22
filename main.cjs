@@ -99,7 +99,7 @@ else app.whenReady().then(async () => {
       encrypted(path.join(root, documentPrefix() + key + '.bin')).write(records[key])
     }
   }
-  let api, supervisor, history
+  let api, supervisor, history, signingOut = false
   function saveHome(value) {
     const session = store.read()
     if (!session) throw Error()
@@ -148,7 +148,7 @@ else app.whenReady().then(async () => {
   win.webContents.on('will-navigate', event => event.preventDefault())
   win.webContents.session.setPermissionRequestHandler((_wc, _permission, reply) => reply(false))
   ipcMain.handle('mew', async (event, action, args) => {
-    if (event.senderFrame !== win.webContents.mainFrame || typeof action !== 'string' ||
+    if (signingOut || event.senderFrame !== win.webContents.mainFrame || typeof action !== 'string' ||
         (runtime && event.senderFrame.url !== runtime.start)) return { error: true }
     try {
       if (isolated) return { value: await isolated(action, args) }
@@ -169,17 +169,23 @@ else app.whenReady().then(async () => {
         }
       }
       if (action === 'logout') {
-        supervisor?.stop()
-        supervisor = history = undefined
-        agent.stop()
-        await edit('clear')
-        if (runtime) await win.webContents.session.clearStorageData()
+        // Revoke file handles before yielding to asynchronous browser cleanup.
+        // No chooser, draft or retry may race sign-out and recreate the library.
+        signingOut = true
+        try {
+          supervisor?.stop()
+          supervisor = history = undefined
+          agent.stop()
+          await edit('clear')
+          if (runtime) await win.webContents.session.clearStorageData()
+          return { value: await api('logout') }
+        } finally { signingOut = false }
       }
       if (action.startsWith('home') && (await api('state')).connected) {
         supervisor ??= require('./home.cjs').home(root, dialog, history && { ...history }, saveHome)
         return { value: await supervisor.invoke(action, args, shared) }
       }
-      if (action.endsWith('Markdown') && (await api('state')).connected)
+      if (action.endsWith('Markdown') && (await api('state')).connected && !signingOut)
         return { value: await edit(action, args) }
       if (['localState', 'localLogin', 'localCancel', 'localCheck'].includes(action) && (await api('state')).connected)
         return { value: await agent.invoke(action, args) }

@@ -1,6 +1,6 @@
 # Verify the shared Mac build
 
-This path assembles the Mew application with its local and cloud services and the [public UI package](https://github.com/nuanced-dev/ui/tree/2385626325a5cebb34379dfdac8ce77a71b08959). It requires a clean committed checkout on Apple silicon, Node 26.12.1, npm 11.20.0 and the macOS command line tools. Use fresh output directories. No sibling repository, npm credential, global dependency or developer identity is required.
+This path assembles the Mew application with its local and cloud services and the [public UI package](https://github.com/nuanced-dev/ui/tree/230fed50feab778eca687fde4db4b060e041ed04). It requires a clean committed checkout on Apple silicon, Node 26.12.1, npm 11.20.0 and the macOS command line tools. Use fresh output directories. No sibling repository, npm credential, global dependency or developer identity is required.
 
 ## Stage the release
 
@@ -46,10 +46,20 @@ The verifier rebuilds to a fresh directory and compares file bytes, executable b
 
 ## Package and host boundary
 
-- [The lock](ui.lock.json) selects GitHub source for `@nuanced/ui` 0.1.1. The package is marked private to npm. It provides `HomeThreads`, chat and priorities, `FileEditor`, editor history and selection APIs, the split view, footer, settings primitives, Detent and styles. Use one React and React DOM 19.2.4 pair and one CodeMirror state and view. No source edits or deep imports are needed.
+- [The lock](ui.lock.json) selects GitHub source for `@nuanced/ui` 0.1.2. The package is marked private to npm. It provides `HomeThreads`, chat and priorities, `FileEditor`, editor history and selection APIs, the split view, footer, settings primitives, Detent and styles. Use one React and React DOM 19.2.4 pair and one CodeMirror state and view. No source edits or deep imports are needed.
 - Mew supplies selection, projects, recent work, execution settings, local prompts and follow-ups, cloud request IDs, recovery, file permissions and storage. The shared entry omits the standalone renderer. The [standalone build](../README.md#verify-the-standalone-renderer-without-signing) remains a separate explicit target.
 - The renderer serves inventoried assets from its local origin. Scripts are local, dynamic editor styles require a per-load nonce and renderer network connections are blocked. Signed-in service calls use the main process. Unsupported attachments, skills and diagram rendering are off.
 - Keep the Mew license, UI license, Detent and other component notices, dependency notices and Electron licenses. The full upstream notices include optional packages. The browser module receipt identifies the actual graph. Exclude Mermaid and its layout dependencies, including both versions of layout-base, from shipped code while attribution remains unresolved. Never distribute the source staging directory or dependency cache with the app. Nuanced artwork stays outside the code license.
+
+## Verify the host integration
+
+The [UI consumer guide](https://github.com/nuanced-dev/ui/blob/230fed50feab778eca687fde4db4b060e041ed04/README.md) describes the public interfaces. The lock's `archiveSha256` covers the GitHub source download. For this pin the npm 11.20.0 pack has SHA-256 `0093eb2347ae9086982f5cc601f114b97c21089681ee5ad0d8564ed4b9964fab`. The build checks the decompressed tar against `packSha256` to account for different gzip encoders.
+
+Home uses the public view handle to preserve focus, transcript position and the current selection. Mew pairs positions with conversation keys and restores selection offsets across remounts only for the original draft. The host still authorizes the destination, model and file access on each action.
+
+Docs stores unsent comments and replies in the same encrypted document record as the local draft. The host matches the exact document and passage or review and edit IDs. It uses the same passage checks to disable stale edits and to authorize a final replacement. Sign-out invalidates open handles and removes the local review records.
+
+Run `npm run design:check` for the headless host checks. With Playwright and its headless Chromium available, run `node test/document-restart.cjs out/shared-mac` after the verification build. This exercises the bundled renderer and document handler in separate browser and Node processes across restarts. The test uses a disposable profile, a local file, simulated provider output and a test replacement for the OS key store. The hidden Electron launch check remains separate.
 
 ## Before distribution
 

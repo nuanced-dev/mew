@@ -15,7 +15,7 @@ function renderConversation(state) {
   lastRender = fingerprint
   remember(destination(state).repository)
   for (const link of $('repos').children)
-    link.setAttribute('aria-pressed', String(link.title === destination().repository))
+    link.setAttribute('aria-pressed', String(link.title === state.repository))
   for (const run of state.runs) {
     let view = localViews.get(run.id)
     if (!view) {
@@ -27,14 +27,16 @@ function renderConversation(state) {
     describe(view)
     reviewReply(run)
   }
+  orderRuns()
   filterRuns()
   workspaceHost.refresh()
 }
 function describe(row) {
   const project = row.name || row.project.replace('https://github.com/', '')
   const title = (row.prompt || row.id).replace(/\s+/g, ' ').trim()
-  const subtitle = [project, row.status].filter(Boolean).join(' · ')
-  const signature = JSON.stringify([title, subtitle, row.at])
+  const route = row.project.startsWith('https://github.com/') ? 'Cloud' : 'Local'
+  const subtitle = [project, route, runLabel(row)].filter(Boolean).join(' · ')
+  const signature = JSON.stringify([title, subtitle, row.at, Math.floor(Date.now() / 60000)])
   if (row.lastLabel === signature) return
   row.lastLabel = signature
   row.link.replaceChildren()
@@ -42,19 +44,37 @@ function describe(row) {
   element(row.link, 'span', title)
   if (row.at) {
     const at = new Date(row.at)
-    const stamp = element(row.link, 'time', at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))
+    const minutes = Math.max(0, Math.floor((Date.now() - at.getTime()) / 60000))
+    const elapsed = !minutes ? 'Now' : minutes < 60 ? minutes + 'm' : minutes < 1440 ? Math.floor(minutes / 60) + 'h'
+      : at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+    const stamp = element(row.link, 'time', elapsed)
     stamp.dateTime = at.toISOString()
     stamp.title = at.toLocaleString()
   }
   element(row.link, 'small', subtitle)
 }
 async function openRun(run) {
+  $('runWarning').textContent = ''
   if (run.project.startsWith('https://github.com/')) return choose(run.project)
+  const project = localHome.projects.find(item => item.id === run.project)
+  if (!project) throw Error('The local project is no longer available.')
+  if (project.repository && !localHome.runs.some(item => item.active && item.project === project.id)) {
+    $('runWarning').textContent = project.name + ' currently uses cloud messages. Choose the local folder in Manage project to open this thread.'
+    return
+  }
   const group = localHome.threadBooks?.[run.project]
-  if (group && run.group && !run.automation && group.current !== run.group)
-    await syncHome('homeRestoreThread', { id: run.project, current: group.current, thread: run.group })
+  const thread = run.group || run.project
+  if (group && !run.automation && group.current !== thread)
+    await syncHome('homeRestoreThread', { id: run.project, current: group.current, thread })
   await selectProject('homeSelect', run.project)
   closePane()
+}
+function orderRuns() {
+  const rows = [...cards.values(), ...localViews.values()].sort((a,b) => (b.at || 0) - (a.at || 0))
+  const box = $('runs')
+  for (const [index, row] of rows.entries()) {
+    if (box.children[index] !== row.link) box.insertBefore(row.link,box.children[index] || null)
+  }
 }
 function filterRuns() {
   const query = $('runSearch').value.trim().toLowerCase()
@@ -67,7 +87,10 @@ function filterRuns() {
   }
   $('matches').textContent = count + (count === 1 ? ' match' : ' matches')
 }
-$('runSearch').oninput = filterRuns
+$('runSearch').oninput = () => {
+  $('runWarning').textContent = ''
+  filterRuns()
+}
 function show(run) {
   if (cards.has(run.id)) return cards.get(run.id)
   if (typeof run.project !== 'string' || !run.project.startsWith('https://github.com/')) return
@@ -76,6 +99,7 @@ function show(run) {
   row.link = element($('runs'), 'button', '', () => openRun(row))
   describe(row)
   cards.set(run.id, row)
+  orderRuns()
   filterRuns()
   workspaceHost.refresh()
   return row
@@ -158,12 +182,14 @@ async function start(args, retrying = false) {
 click('again', () => start(pending, true))
 click('forget', async () => retry((await call('discard')).pending))
 
+const localFailure = 'Check the local connection in Settings. Cloud projects remain available.'
 async function local(action) {
   const previouslyActive = active
   try {
     const state = await call(action)
     displayLocal(state)
     workspaceHost.setProvider(state)
+    if (state.accountLabel && $('notice').textContent === localFailure) $('notice').textContent = ''
     if (previouslyActive && !state.active && action !== 'localCheck') return local('localCheck')
   } catch (e) {
     workspaceHost.setProvider(null)
@@ -173,7 +199,7 @@ async function local(action) {
       renderUsage()
     }
     if (e.message !== 'Session changed')
-      throw Error('Check the local connection in Settings. Cloud projects remain available.')
+      throw Error(localFailure)
   }
 }
 

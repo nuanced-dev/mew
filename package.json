@@ -9,6 +9,7 @@
     "start": "node tools/run.cjs",
     "mew": "node tools/run.cjs",
     "test": "node --test test/*.test.cjs",
+    "design:check": "node --test test/design.test.cjs",
     "preview": "node test/preview.cjs",
     "package:mac": "bash package-mac.sh",
     "test:package": "node test/package.cjs"

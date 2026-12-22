@@ -5,7 +5,6 @@ import {
   HomeThreads,
   ThreadUiRoot,
   ChatComposer,
-  BackToHome,
   createHomeSelection,
   GLOBAL_HOME_WORKSPACE_ID,
   CommandButton,
@@ -50,9 +49,9 @@ function Header({ adapter }) {
       </CommandButton>
       <CommandButton
         variant="icon"
-        aria-label="Writing"
+        aria-label="Open document"
         aria-controls="Writing"
-        title="Writing"
+        title="Open document"
         onClick={() => adapter.toggle('Writing')}
       >
         <Icon name="doc" />
@@ -88,33 +87,77 @@ function mountHome(container, adapter) {
   const selection = createHomeSelection(adapter.target())
   const host = { ...adapter.host, selection }
   const root = createRoot(container, { onUncaughtError: adapter.error })
-  const paint = ({ title, cloud, models, reasoning, needsConnection }) => {
+  const positions = new Map()
+  let view, transition
+  function focus() {
+    if (transition) {
+      transition.focus = true
+      return
+    }
+    if (!view?.focusComposer()) return
+    const key = view.conversationKey
+    const saved = positions.get(key)
+    if (!saved) return
+    positions.delete(key)
+    if (!view.restorePosition(saved.position)) return
+    // A remounted composer may no longer own the selection. Restore offsets
+    // only when this host still holds the very same draft object.
+    const field = document.activeElement
+    if (saved.draft && adapter.drafts.read(key) === saved.draft && container.contains(field) &&
+        field instanceof HTMLTextAreaElement && field.value === saved.draft.text) {
+      const { start, end, direction, scrollTop } = saved.position.selection
+      field.setSelectionRange(start, end, direction)
+      field.scrollTop = scrollTop
+    }
+  }
+  const viewOptions = {
+    preserveComposerFocus: true,
+    preserveTranscriptPosition: true,
+    ref(next) {
+      view = next
+      if (!view || !transition || transition.from === view.conversationKey) return
+      const requested = transition.focus
+      transition = undefined
+      if (requested && (document.activeElement === document.body || container.contains(document.activeElement))) focus()
+    }
+  }
+  const paint = ({ title, cloud, models, reasoning, needsConnection, waiting }) => {
     const selected = adapter.target()
     container.toggleAttribute('data-home', selected.workspaceId === home.workspaceId)
     const current = selection.current()
-    if (current.workspaceId !== selected.workspaceId || current.threadId !== selected.threadId)
+    if (current.workspaceId !== selected.workspaceId || current.threadId !== selected.threadId) {
+      const position = view?.capturePosition()
+      if (position) {
+        const key = position.conversationKey
+        positions.set(key, { position, draft: adapter.drafts.read(key) })
+        if (positions.size > 100) positions.delete(positions.keys().next().value)
+        transition = { from: key, focus: false }
+      }
       selection.select(selected)
+    }
     const composer = {
       attachments: false,
       skills: false,
       diagrams: false,
       allowFollowUp: !cloud,
+      renderArtifact(message) {
+        const file = adapter.artifact(message)
+        return file ? <CommandButton variant="quiet" className="mew-artifact" title={file.hint} onClick={file.open}>
+          <Icon name="doc" />{file.name}
+        </CommandButton> : null
+      },
       allowQuestionDismiss: false,
       placeholder: needsConnection
         ? 'Connect ChatGPT in Settings for local work'
         : cloud
           ? 'Message cloud worker…'
-          : 'Message…',
+          : waiting ? 'Draft a follow-up…' : 'Message…',
       settings: cloud || !models ? [] : reasoning ? ['model', 'reasoning'] : ['model'],
       destination:
-        selected.workspaceId !== home.workspaceId || needsConnection ? (
+        selected.workspaceId !== home.workspaceId || needsConnection || waiting ? (
           <>
-            {selected.workspaceId !== home.workspaceId && (
-              <>
-                <span title={title}>{title}</span>
-                <BackToHome className="icon-button home-return" onClick={() => adapter.navigate(home)} />
-              </>
-            )}
+            {waiting && <label className="mew-draft-label" htmlFor="chat-composer-input">Follow-up draft</label>}
+            {selected.workspaceId !== home.workspaceId && <span title={title}>{title}</span>}
             {needsConnection && (
               <CommandButton className="connect-local" variant="quiet" onClick={() => adapter.open('Settings')}>
                 Connect ChatGPT
@@ -133,13 +176,14 @@ function mountHome(container, adapter) {
         toolbar={false}
         actions={header}
         drafts={adapter.drafts}
+        view={viewOptions}
         composer={composer}
         openThread={adapter.navigate}
       />
       </>
     )
   }
-  return { paint, current: selection.current }
+  return { paint, focus, showLatest: () => view?.scrollToBottom(), current: selection.current }
 }
 
 function mountFile(container, store) {
@@ -147,6 +191,9 @@ function mountFile(container, store) {
   const history = createEditorHistory()
   let current,
     fileId,
+    drafts,
+    reveal,
+    revision,
     text = '',
     threads = []
   const view = () => {
@@ -154,9 +201,9 @@ function mountFile(container, store) {
     if (!node) throw Error('Open a document first.')
     return EditorView.findFromDOM(node)
   }
-  function persist(next) {
+  function persist(next, notes) {
     threads = next
-    store.annotations(threads)
+    store.annotations(threads, notes)
     paint()
   }
   function paint() {
@@ -164,23 +211,31 @@ function mountFile(container, store) {
     function assertCurrent() {
       if (!owner || owner !== current) throw Error('The document changed. Select the passage again.')
     }
-    function change(id, apply) {
+    function change(id, apply, notes) {
       assertCurrent()
+      if (!threads.some(t => t.id === id && !t.detached && t.status === 'open')) throw Error('This review has closed.')
       persist(
         threads.map(t =>
           t.id === id ? { ...t, ...apply(t), updatedAt: new Date().toISOString(), version: t.version + 1 } : t
-        )
+        ),
+        notes
       )
     }
     const suggestions = {
-      list: threads,
+      drafts,
+      reveal,
+      getEditDisabledReason: candidate => store.unavailable(owner, candidate),
+      list: threads.filter(t => !t.detached),
+      contentHash: revision,
       onCreate: async (range, message) => {
         assertCurrent()
         if (range.content !== text || range.from < 0 || range.to > text.length || range.to <= range.from)
           throw Error('Select the passage again.')
         const id = crypto.randomUUID(),
           at = new Date().toISOString()
-        const anchor = captureAnchor(text, range, id)
+        const anchor = captureAnchor(text, range, revision)
+        const passage = { from: range.from, to: range.to, quote: anchor.text }
+        const remaining = drafts.afterPost({ kind: 'comment', fileId, passage }, message)
         persist([
           ...threads,
           {
@@ -194,16 +249,23 @@ function mountFile(container, store) {
             createdAt: at,
             updatedAt: at
           }
-        ])
+        ], remaining)
         return id
       },
       onReply: async (id, message) => {
+        assertCurrent()
+        const thread = threads.find(t => t.id === id)
+        const editId = thread?.messages.findLast(m => m.edit?.status === 'pending')?.edit.id
+        const remaining = drafts.afterPost({ kind: 'reply', fileId, threadId: id, editId }, message)
         change(id, t => ({
           messages: [...t.messages, { from: 'user', text: message, at: new Date().toISOString() }]
-        }))
+        }), remaining)
         return true
       },
-      onComplete: id => change(id, () => ({ status: 'completed' })),
+      onComplete: id => {
+        change(id, () => ({ status: 'completed' }))
+        store.reviewed(id)
+      },
       onReanchor: (docId, movements) => {
         if (docId !== fileId || owner !== current) return
         const quotes = new Map(movements.map(m => [m.threadId, m.quote]))
@@ -238,11 +300,12 @@ function mountFile(container, store) {
         onChange={(next, ranges = []) => {
           if (owner !== current) return
           text = next
+          revision = crypto.randomUUID()
           const spans = new Map(ranges.map(r => [r.threadId, r]))
           threads = threads.map(t => {
             const span = spans.get(t.id)
             if (!span) return t
-            const anchor = span.gone ? { ...t.anchor, gone: true } : captureAnchor(text, span, t.id)
+            const anchor = span.gone ? { ...t.anchor, gone: true } : captureAnchor(text, span, revision)
             return { ...t, quote: span.gone ? t.quote : anchor.text, anchor }
           })
           store.edit(threads)
@@ -254,13 +317,39 @@ function mountFile(container, store) {
     open(file) {
       current = file.id
       fileId = file.key
+      drafts = store.drafts(file)
+      reveal = undefined
       text = file.draft ?? file.original
-      threads = file.review?.annotations ?? []
+      revision = crypto.randomUUID()
+      // Never let context matching move an uncertain passage to a duplicate.
+      // File retains detached threads without exposing them to inline editing.
+      threads = (file.review?.annotations ?? []).map(thread => {
+        const range = store.recoverRange(thread, text)
+        return range ? { ...thread, anchor: captureAnchor(text, range, revision) } : { ...thread, detached: true }
+      })
+      if (file.review?.annotations) file.review.annotations = threads
       flushSync(paint)
     },
+    refreshReview: paint,
+    reveal(id) {
+      const thread = threads.find(t => t.id === id && !t.detached && t.status === 'open')
+      if (!thread) return
+      const owner = current
+      view().dispatch({ selection: { anchor: thread.anchor.from } })
+      reveal = { id, at: Date.now() }
+      flushSync(paint)
+      requestAnimationFrame(() => {
+        if (owner !== current || !view().hasFocus) return
+        container.querySelector(`[data-thread="${CSS.escape(id)}"] .sg-reply-input`)?.focus()
+      })
+    },
+    reject(id) {
+      persist(threads.map(t => t.id === id ? { ...t, status: 'completed' } : t))
+    },
     suggest(passage, range) {
-      if (threads.some(t => t.id === passage.id)) return
-      const anchor = captureAnchor(text, range, passage.id)
+      const existing = threads.find(t => t.id === passage.id)
+      if (existing) return !existing.detached && existing.status === 'open'
+      const anchor = captureAnchor(text, range, revision)
       if (anchor.text !== passage.quote) throw Error('Select the passage again.')
       const at = new Date().toISOString()
       const edit = { id: crypto.randomUUID(), find: passage.quote, replace: passage.reply, status: 'pending' }
@@ -278,6 +367,7 @@ function mountFile(container, store) {
           updatedAt: at
         }
       ])
+      return true
     },
     focus() {
       if (current) view().focus()
@@ -332,12 +422,13 @@ function chrome(split, top, footer, close, expand, menu) {
   const actions = document.getElementById('selectionActions')
   return function update({ open, title, content, saveState, error, expanded, menuOpen }) {
     divider.render(
-      open && !expanded ? createPortal(<HomeDivider close={close} stackBelow={650} />, split.parentElement) : null
+      open && !expanded ? createPortal(<HomeDivider close={close} stackBelow={height => height * 0.44 < 510 ? 540 : 650} />, split.parentElement) : null
     )
     heading.render(
       open
         ? createPortal(
             <BesideToolbar title={title} expanded={expanded} expand={expand} close={close}>
+              <Control node={actions} />
               <CommandButton
                 variant="quiet"
                 id="fileToggle"
@@ -347,7 +438,6 @@ function chrome(split, top, footer, close, expand, menu) {
               >
                 File
               </CommandButton>
-              <Control node={actions} />
             </BesideToolbar>,
             top.parentElement
           )
@@ -435,15 +525,19 @@ function sessionComposer(container, change, submit, recipient) {
           </CommandButton>)}
       </div>
     )
-    root.render(<ThreadUiRoot options={{ attachments:false, skills:false, settings:[], destination }}>
-      <ChatComposer key={state.session} chatDraft={state.text} onChatDraftChange={change}
+    const content = <ThreadUiRoot options={{ attachments:false, skills:false, settings:[], destination }}>
+      <ChatComposer preserveFocus key={state.session} chatDraft={state.text} onChatDraftChange={change}
         imageAttachments={[]} fileAttachments={[]} onImageAttachmentsChange={none} onFileAttachmentsChange={none}
         composerPlaceholder={state.placeholder} availableModels={[]} effectiveReasoningOptions={[]}
         canEditModelSelection={false} canEditReasoningSelection={false} canEditServiceTierSelection={false}
         isModelRefreshing={false} isLoggedIn hasSelectedWorkspace canSend={state.canSend}
         isStreaming={false} isSubmitPending={false} isInputLocked={state.locked}
         onSubmit={submit} onCancelStream={none} />
-    </ThreadUiRoot>)
+    </ThreadUiRoot>
+    // The session owns keyboard focus once on open. Subsequent feed updates
+    // must never move focus or reset a selection.
+    if (state.focus) flushSync(() => root.render(content))
+    else root.render(content)
   }
 }
 

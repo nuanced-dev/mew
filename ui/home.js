@@ -59,6 +59,8 @@ function threadControls(row, item, state) {
 }
 async function syncHome(action = 'homeState', args) {
   if (action === 'homeState' && mutations) return
+  if (['homeSelect','homeRepository','homeExecution','homeAdd','homeTree','homeRestoreThread','homeNewThread','homeRemove'].includes(action))
+    await workspaceHost.beforeDestination?.()
   const current = ++revision
   if (action !== 'homeState') mutations++
   let state
@@ -79,7 +81,7 @@ async function syncHome(action = 'homeState', args) {
   localHome = state
   remember(state.repository)
   renderJobs(state.automations || [])
-  const signature = JSON.stringify([state.projects, state.selected, state.repository, state.threadBooks, state.runs.filter(r => r.active).map(r => r.project)])
+  const signature = JSON.stringify([state.projects, state.selected, state.repository, state.threadBooks, state.runs.map(r => [r.project, r.group, r.id, r.active, r.status])])
   if (signature !== projectList) {
     projectList = signature
     const list = $('localProjects')
@@ -93,7 +95,7 @@ async function syncHome(action = 'homeState', args) {
       if (item.path) {
         element(row, 'small', item.branch || item.path)
         if (!item.source) executionSettings(row, item, state)
-        threadControls(row, item, state)
+        if (!workspaceHost.prepareProject) threadControls(row, item, state)
         if (!item.source) element(row, 'button', 'New worktree', () => selectProject('homeTree', item.id))
         element(row, 'button', item.source ? 'Remove clean worktree' : 'Forget folder',
           () => selectProject('homeRemove', item.id))
@@ -144,6 +146,7 @@ function editJob(job = {}) {
     option.selected = project.id === (job.project || localHome.selected)
   }
   $('jobName').value = job.name || ''
+  $('jobName').focus()
   $('jobModel').value = job.model ?? $('childModel').value
   $('jobPrompt').value = job.prompt || ''
   $('frequency').value = job.schedule?.kind || 'manual'
@@ -153,7 +156,7 @@ function editJob(job = {}) {
   days.forEach((box, i) => { box.checked = (job.schedule?.days || [1,2,3,4,5]).includes(i) })
 }
 click('newJob', () => editJob())
-click('dismissJob', () => { $('jobEditor').hidden = true })
+click('dismissJob', () => { $('jobEditor').hidden = true; $('newJob').focus() })
 click('saveJob', async () => {
   if (!$('jobProject').value) throw Error('Add a local repository under Projects first.')
   const kind = $('frequency').value
@@ -164,6 +167,7 @@ click('saveJob', async () => {
     id: editing, name: $('jobName').value, project: $('jobProject').value,
     model: $('jobModel').value, prompt: $('jobPrompt').value, schedule })
   $('jobEditor').hidden = true
+  $('newJob').focus()
 })
 function renderJobs(jobs) {
   const signature = JSON.stringify([jobs, localHome.automationModel])

@@ -1,0 +1,163 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const vm = require('node:vm')
+const { randomBytes, randomUUID } = require('node:crypto')
+const { startHost } = require('./fixtures/document-host.cjs')
+const helpers = {}
+vm.runInNewContext(fs.readFileSync(require.resolve('../ui/passages.js'), 'utf8'), helpers)
+const { carryPassage, documentDrafts, reviewUnavailable } = helpers
+
+test('a late cloud draft restore is still addressed to the original project', async () => {
+  const saved = []
+  const controls = { retryDraft:{}, notice:{} }
+  const context = {
+    crypto:{ randomUUID }, setTimeout,
+    $:id => controls[id],
+    call:async (name, args) => {
+      if (name === 'composerDrafts') return []
+      assert.equal(name, 'saveComposerDraft')
+      saved.push(args)
+    }
+  }
+  vm.runInNewContext(fs.readFileSync(require.resolve('../shared/drafts.js'), 'utf8'), context)
+  const original = 'https://github.com/example/first'
+  let visible = original
+  const drafts = context.composerStorage(() => visible, () => {})
+  await drafts.load()
+  drafts.store.write('first', { text:'Review this' })
+  drafts.store.write('first', { text:'' })
+  visible = 'https://github.com/example/second'
+  drafts.store.write('second', { text:'Review this' })
+  drafts.retain({ project:original, prompt:'Review this', requestId:'unconfirmed' })
+  drafts.store.write('first', { text:'Review this' })
+  await drafts.leave()
+  assert.equal(saved.length,4)
+  assert.equal(saved[2].entry[2], visible)
+  assert.equal(saved[2].restore, undefined)
+  assert.equal(saved[3].entry[2], original)
+  assert.equal(saved[3].restore, 'unconfirmed')
+})
+
+test('review availability and final validation require the original occurrence, replacement and live file', () => {
+  const source = '🍎\nReview\nReview'
+  const from = source.lastIndexOf('Review')
+  const range = { from, to:source.length }
+  const passage = { ...range, id:'thread', source, quote:'Review', reply:'Check' }
+  const edit = { id:'edit', status:'pending', find:passage.quote, replace:passage.reply }
+  const thread = { id:passage.id, status:'open', messages:[{edit}] }
+  const file = { id:'current', review:{annotations:[thread]} }
+  const candidate = { threadId:passage.id, editId:edit.id, range, content:source, replacement:passage.reply }
+  const unavailable = overrides => reviewUnavailable(file, passage, file.id, { ...candidate, ...overrides })
+  assert.equal(unavailable(), undefined)
+  assert.ok(unavailable({ range:{from:3, to:9} }))
+  assert.ok(unavailable({ content:source + '\nReview' }))
+  assert.ok(unavailable({ content:source.replace('Review', 'Remove') }))
+  assert.ok(unavailable({ replacement:'Changed' }))
+  assert.ok(unavailable({ threadId:'other' }))
+  assert.ok(unavailable({ editId:'older' }))
+  edit.status = 'rejected'
+  assert.ok(unavailable({ editId:undefined }))
+  edit.status = 'pending'
+  thread.detached = true
+  assert.ok(unavailable())
+  thread.detached = false
+  assert.ok(reviewUnavailable(file, passage, 'previous', candidate))
+  file.conflict = true
+  assert.ok(unavailable())
+  assert.equal(carryPassage('First\r\nSecond', { from:6, to:12, quote:'Second' }, 'A\nFirst\nSecond').span.from, 8)
+})
+
+test('unposted text is bound to one passage, thread and pending edit, including on dismissal', () => {
+  let content = 'Review\nReview'
+  const thread = { id:'thread', status:'open', messages:[{edit:{id:'v1', status:'pending'}}] }
+  const file = { key:'file', review:{ annotations:[thread] } }
+  const store = documentDrafts(file, () => content, drafts => { file.review.noteDrafts = drafts })
+  const comment = { kind:'comment', fileId:file.key, passage:{from:7, to:13, quote:'Review'} }
+  const reply = { kind:'reply', fileId:file.key, threadId:thread.id, editId:'v1' }
+  store.write(comment, 'Unsent')
+  store.write(reply, 'My reply')
+  assert.equal(store.read({ ...comment }), 'Unsent')
+  assert.equal(store.read({ ...comment, passage:{from:0, to:6, quote:'Review'} }), undefined)
+  assert.equal(store.read({ ...reply, editId:undefined }), undefined)
+  assert.equal(store.read({ ...reply, fileId:'other' }), undefined)
+  assert.throws(() => store.write({ ...reply, threadId:'other' }, 'No'))
+  content = 'Review\nReview\nReview'
+  assert.equal(store.read({ ...comment }), undefined)
+  assert.equal(store.read(reply), 'My reply')
+  assert.equal(store.afterPost(reply, 'Older text').length, 2)
+  assert.equal(store.afterPost(reply, 'My reply').length, 1)
+  thread.messages[0].edit.id = 'v2'
+  assert.equal(store.read(reply), undefined)
+  assert.equal(store.read({ ...reply, editId:'v2' }), undefined)
+  content = undefined
+  assert.throws(() => store.write(comment, 'Old callback'))
+  assert.equal(store.read(comment), undefined)
+  assert.equal(file.review.noteDrafts.length, 2)
+})
+
+test('process restart, refused saves and sign-out never redirect or disclose private review drafts', async t => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'mew-notes-'))
+  const key = randomBytes(32)
+  const source = 'Review\r\nReview'
+  const draft = source.replaceAll('\r\n', '\n')
+  const disk = path.join(profile, 'Release.md')
+  fs.writeFileSync(disk, source)
+  let host
+  const stop = async () => { await host?.stop(); host = undefined }
+  t.after(async () => { await stop(); fs.rmSync(profile, { recursive:true, force:true }) })
+  const boot = async seed => {
+    host = await startHost(profile, key, seed)
+    assert.ok((await host.call('state')).value.connected)
+  }
+  await boot(true)
+  const { id, key:fileId } = (await host.call('openMarkdown')).value
+  const threadId = randomUUID(), editId = randomUUID()
+  const review = {
+    comments:[], annotations:[{ id:threadId, quote:'Review', status:'open',
+      messages:[{text:'Suggestion', edit:{id:editId, status:'pending'}}] }],
+    noteDrafts:[
+      {kind:'comment', fileId, source:draft, passage:{from:7,to:13,quote:'Review'}, text:'Unposted comment'},
+      {kind:'reply', fileId, threadId, editId, text:'Unposted suggestion reply'}
+    ]
+  }
+  const save = next => host.call('draftMarkdown', { id, draft, review:next })
+  assert.ok(!(await save(review)).error)
+  const root = path.join(profile, 'dev.nuanced.mew')
+  const record = path.join(root, fs.readdirSync(root).find(name => name.startsWith('writing-')))
+  assert.equal(fs.statSync(record).mode & 0o777, 0o600)
+  const bytes = fs.readFileSync(record)
+  assert(!bytes.includes('Unposted'))
+  assert(!fs.readFileSync(path.join(root, 'session.bin')).includes('Unposted'))
+  for (const note of [{ ...review.noteDrafts[0], fileId:randomUUID() },
+      { ...review.noteDrafts[0], source:'Changed' }, { ...review.noteDrafts[1], editId:randomUUID() },
+      { ...review.noteDrafts[1], threadId:randomUUID() }])
+    assert.ok((await save({ ...review, noteDrafts:[note] })).error)
+  await host.call('failStorage', true)
+  assert.ok((await save({ ...review, noteDrafts:[] })).error)
+  assert.deepEqual(fs.readFileSync(record), bytes)
+  const pid = host.pid
+  await stop()
+  await boot(false)
+  assert.notEqual(host.pid, pid)
+  const recovered = (await host.call('openMarkdown')).value
+  assert.equal(recovered.key, fileId)
+  assert.notEqual(recovered.id, id)
+  assert.deepEqual(recovered.review, review)
+  assert.ok((await save(review)).error)
+  assert.deepEqual((await host.call('searchMarkdown', {query:'Unposted'})).value, [])
+  await host.call('blockChooser')
+  const open = host.call('openMarkdown')
+  assert.equal((await host.call('logout')).value.connected, false)
+  await host.call('releaseChooser')
+  assert.equal((await open).value, undefined)
+  assert(!fs.existsSync(record))
+  assert.ok((await host.call('draftMarkdown', { id:recovered.id, draft, review })).error)
+  await stop()
+  await boot(true)
+  assert.ok((await host.call('recoverMarkdown', {key:fileId})).error)
+  assert.equal((await host.call('openMarkdown')).value.review, undefined)
+  assert.equal(fs.readFileSync(disk, 'utf8'), source)
+})

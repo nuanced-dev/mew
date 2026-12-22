@@ -7,6 +7,7 @@ const browserPanel = name => name === 'Projects' || name === 'Recent'
 function panelChanged(name) {
   const browse = browserPanel(name)
   activePanel = name
+  if (name !== 'Recent') $('runWarning').textContent = ''
   menuOpen = false
   aside.dataset.panel = name
   $('workspace').classList.toggle('full-settings', name === 'Settings')
@@ -16,7 +17,7 @@ function panelChanged(name) {
     const open = button.getAttribute('aria-controls')?.split(' ').includes(name)
     button.setAttribute('aria-expanded', String(!!open))
   }
-  if (name === 'Settings') $('close').focus({ preventScroll: true })
+  if (name === 'Settings' || name === 'RunReview') $('close').focus({ preventScroll: true })
   if (name === 'Writing' && file)
     requestAnimationFrame(() => {
       if (activePanel === 'Writing') draft.focus()
@@ -28,24 +29,109 @@ function togglePane(name) {
   if (name === 'Writing' && !file) $('openFile').focus()
 }
 
+function disclosure(control) {
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  icon.setAttribute('viewBox', '0 0 16 16')
+  icon.setAttribute('aria-hidden', 'true')
+  icon.classList.add('mew-chevron')
+  for (const d of ['M6 4l4 4-4 4', 'M4 6l4 4 4-4']) {
+    const path = document.createElementNS(icon.namespaceURI, 'path')
+    path.setAttribute('d', d)
+    icon.append(path)
+  }
+  control.prepend(icon)
+}
+
+function runLabel(row) {
+  if (!row) return 'New'
+  if (row.active) return /question/i.test(row.status) ? 'Question' : 'Running'
+  if (/^(success|succeeded|done|complete|completed)$/i.test(row.status)) return 'Completed'
+  if (/^cancel(l)?ed$/i.test(row.status)) return 'Cancelled'
+  const status = row.status || ''
+  return status.charAt(0).toUpperCase() + status.slice(1).replaceAll('_', ' ')
+}
+const expandedProjects = new Set()
 function prepareProject(row, button, item, state) {
   button.textContent = item.name
+  button.className = 'project-name'
   row.dataset.project = item.id
-  if (!item.path) return
+  const id = item.id
   const controls = [...row.children].slice(1)
-  const group = state.threadBooks?.[item.id]
-  const title = group?.entries.find(entry => entry.id === group.current)?.name
-  const active = state.runs.find(r => r.project === item.id && r.active)
-  const summary = active?.status || (item.repository ? 'Cloud' : title || 'Local')
-  element(button, 'small', summary)
-  const details = element(row, 'details', '')
-  element(details, 'summary', 'Manage project')
-  details.append(...controls)
+  const line = element(row, 'div', '')
+  line.className = 'project-row'
+  line.append(button)
+  if (!item.path) return
+  const group = state.threadBooks?.[id] || { current:id, entries:[{id, name:'Original thread'}] }
+  const rows = state.runs.filter(r => r.project === id && !r.automation)
+  const active = rows.find(r => r.active)
+  const cloud = !active && item.repository
+  const info = element(button, 'small', cloud ? 'Cloud' : group.entries.length + (group.entries.length === 1 ? ' thread' : ' threads'))
+  if (active) {
+    info.classList.add('running')
+    info.setAttribute('aria-label', 'Running · ' + info.textContent)
+  }
+  const tree = element(row, 'div', '')
+  tree.className = 'project-threads'
+  tree.id = 'threads-' + id
+  const toggle = element(line, 'button', '', () => expand(tree.hidden))
+  line.prepend(toggle)
+  disclosure(toggle)
+  toggle.setAttribute('aria-controls', tree.id)
+  function expand(open) {
+    if (open) expandedProjects.add(id)
+    else expandedProjects.delete(id)
+    toggle.setAttribute('aria-label', (open ? 'Collapse ' : 'Expand ') + item.name)
+    toggle.setAttribute('aria-expanded', String(open))
+    tree.hidden = !open
+  }
+  expand(expandedProjects.has(id))
+  const current = group.entries.find(entry => entry.id === group.current)
+  const change = (action, extra) => syncHome(action, { id, current:group.current, ...extra })
+  if (cloud) {
+    element(tree, 'small', 'Cloud messages go to ' + item.repository.replace('https://github.com/', '') +
+      '. Use the local folder in Manage project to open local threads.')
+  } else {
+    for (const entry of group.entries) {
+      const latest = rows.findLast(run => (run.group || id) === entry.id)
+      const title = latest && /^(Original thread|Thread \d+)$/.test(entry.name) ? latest.prompt : entry.name
+      const link = element(tree, 'button', '', async () => {
+        if (entry !== current) await change('homeRestoreThread', { thread:entry.id })
+        await selectProject('homeSelect', id)
+        closePane()
+      })
+      link.className = 'thread-link'
+      link.disabled = !!active && entry !== current
+      if (entry === current && state.selected === id && !state.repository) link.setAttribute('aria-current', 'page')
+      link.title = link.disabled ? 'Finish the active task before changing threads.' : title
+      element(link, 'span', title)
+      element(link, 'small', runLabel(latest))
+    }
+    if (!active && rows.some(run => (run.group || id) === group.current)) {
+      element(tree, 'button', '+ New thread', async () => {
+        await change('homeNewThread')
+        await selectProject('homeSelect', id)
+        closePane()
+      }).className = 'new-thread'
+    } else if (active) info.title = 'Finish this task before starting a new thread.'
+  }
+  const manage = element(tree, 'details', '')
+  disclosure(element(manage, 'summary', 'Manage project'))
+  manage.append(...controls)
+  for (const summary of manage.querySelectorAll('details > summary')) {
+    if (!summary.querySelector('svg')) disclosure(summary)
+  }
+  if (!active && !cloud && current) {
+    const name = element(manage, 'input', '')
+    name.setAttribute('aria-label', 'Thread name')
+    name.value = current.name
+    name.maxLength = 100
+    element(manage, 'button', 'Rename thread', () => change('homeRenameThread', { thread:current.id, name:name.value }))
+  }
 }
 
 function selectModel(id, value) {
   const select = $(id)
-  if (value && ![...select.options].some(item => item.value === value)) select.add(new Option(value, value))
+  if (value && ![...select.options].some(item => item.value === value)) select.add(new Option(value.replace(/^gpt-/i, 'GPT-'), value))
   select.value = value || ''
 }
 function populateModels(state) {
@@ -57,6 +143,17 @@ function populateModels(state) {
     $(id).replaceChildren(new Option('Codex default', ''))
     for (const model of modelList) $(id).add(new Option(model.name || model.id, model.id))
     selectModel(id, value)
+  }
+}
+function showUsage(lines) {
+  const usage = $('usage')
+  usage.replaceChildren()
+  if (!lines.length) usage.textContent = 'Usage unavailable'
+  for (const line of lines) {
+    const row = element(usage, 'span', '')
+    const [label, detail] = line.split(' · ', 2)
+    element(row, 'span', label)
+    if (detail) element(row, 'strong', detail)
   }
 }
 function onConnection(state) {
@@ -73,10 +170,46 @@ function hideFileMenu() {
   menuOpen = false
   workspaceHost.updateFileTools()
 }
+function showUnsentNotes() {
+  const list = $('unsentList')
+  const notes = file.review?.noteDrafts ?? []
+  $('unsentNotes').hidden = !notes.length
+  list.replaceChildren()
+  for (const note of notes) {
+    const card = element(list, 'div', '')
+    const reply = note.kind === 'reply'
+    const thread = reply && file.review.annotations?.find(t => t.id === note.threadId)
+    element(card, 'strong', reply ? thread?.quote || 'Earlier reply' : note.passage.quote)
+    element(card, 'p', note.text)
+    const placed = reply ? thread?.status === 'open' && !thread.detached && pendingEdit(thread)?.id === note.editId
+      : note.source === draft.value
+    if (placed) {
+      element(card, 'button', reply ? 'Open reply' : 'Select passage to comment', () => {
+        hideFileMenu()
+        showSource()
+        draft.focus()
+        if (reply) draft.reveal(note.threadId)
+        else if (draft.value === note.source) draft.setSelectionRange(note.passage.from, note.passage.to)
+      })
+    } else {
+      element(card, 'small', 'Original passage or review changed. Copy this text to keep working.')
+      element(card, 'button', 'Discard draft…', () => {
+        if (!confirm('Discard this unsent draft?')) return
+        file.review.noteDrafts = file.review.noteDrafts.filter(item => item !== note)
+        checkpoint()
+        showUnsentNotes()
+        $('newFile').focus()
+      })
+    }
+  }
+}
 function toggleFileMenu() {
   menuOpen = !menuOpen
   workspaceHost.updateFileTools()
-  if (menuOpen) $('newFile').focus()
+  if (menuOpen) {
+    showUnsentNotes()
+    $('newFile').focus()
+  }
   else draft.focus()
 }
 function renderPanels(chrome) {
@@ -128,6 +261,27 @@ function fileUpdated() {
 }
 
 function configurePanels() {
+  for (const summary of document.querySelectorAll('#Settings summary,#conflict summary,#fileMenu summary'))
+    disclosure(summary)
+  const add = $('addProject')
+  add.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || !add.open) return
+    event.preventDefault()
+    add.open = false
+    add.querySelector('summary').focus()
+  })
+  $('fileEditor').addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.isComposing) return
+    const marker = event.target.closest('.sg-dot-row')?.querySelector('button[aria-expanded]')
+    if (marker && !event.defaultPrevented) {
+      if (event.target === marker && marker.getAttribute('aria-expanded') === 'true') {
+        event.preventDefault()
+        marker.click()
+      } else if (event.target.closest('[role=dialog]')) marker.focus({ preventScroll: true })
+    }
+    if (event.defaultPrevented && event.target.matches('.cm-content') &&
+        document.activeElement === document.body && !$('fileEditor').querySelector('[role=dialog],[role=menu]')) closePane()
+  })
   $('homeView').addEventListener(
     'scroll',
     event => {
@@ -157,6 +311,11 @@ function configurePanels() {
   })
   $('fileMenu').addEventListener('click', event => {
     if (event.target.closest('#history,#preview,#save,#saveCopy')) hideFileMenu()
+  })
+  $('versions').addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+    event.preventDefault()
+    $('versions').querySelector('button').click()
   })
   document.addEventListener(
     'keydown',

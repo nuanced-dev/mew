@@ -57,7 +57,9 @@ function composerStorage(owner, publish) {
       const last = lastTarget.get(key)
       const restore =
         returning && returning.project === last && returning.prompt === text.trim() ? returning : undefined
-      const project = restore?.project ?? owner(key)
+      // A rejected send can restore an old key after another project opens.
+      // Its destination belongs to the key, never to the newly visible panel.
+      const project = lastTarget.has(key) ? last : owner(key)
       if (restore) returning = undefined
       if (text) lastTarget.set(key, project)
       const entry = [key, text, project, crypto.randomUUID()]

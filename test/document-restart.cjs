@@ -1,0 +1,247 @@
+// Usage: node test/document-restart.cjs <verification directory containing Mew.app>
+// Separate host and browser processes. Synthetic provider, chooser and OS key store.
+const assert = require('node:assert/strict')
+const { randomBytes } = require('node:crypto')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const { chromium } = require('playwright')
+const { startHost } = require('./fixtures/document-host.cjs')
+
+const app = path.resolve(process.argv[2], 'Mew.app/Contents/Resources/app')
+const ui = path.join(app, 'ui')
+const target = process.env.CAPTURES
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'mew-review-'))
+const key = randomBytes(32)
+const disk = path.join(profile, 'Release.md')
+const phrase = 'Check the keyboard order.'
+const replacement = 'Check both keyboard layouts.'
+const comment = 'Confirm the wording with the team.'
+const reply = 'Include external keyboards too.'
+const lines = ['# Release notes', 'Confirm the final title.', ...Array(11).fill(phrase)]
+const source = lines.join('\n\n')
+const crlf = text => text.replaceAll('\n', '\r\n')
+const errors = []
+const hosts = new Set(), browsers = new Set()
+let host, browser, page, calls = 0
+
+async function stop() {
+  await browser?.close()
+  await host?.stop()
+  browser = host = undefined
+}
+async function open(seed, colorScheme) {
+  await stop()
+  host = await startHost(profile, key, seed, app)
+  hosts.add(host.pid)
+  browser = await chromium.launchPersistentContext(path.join(profile, 'browser'), {
+    headless:true, executablePath:process.env.CHROME,
+    viewport:{ width:1080, height:760 }, colorScheme, reducedMotion:'reduce',
+    args:['--disable-background-networking', '--disable-component-update'], serviceWorkers:'block'
+  })
+  const cdp = await browser.browser().newBrowserCDPSession()
+  browsers.add((await cdp.send('SystemInfo.getProcessInfo')).processInfo.find(p => p.type === 'browser').id)
+  page = browser.pages()[0]
+  page.setDefaultTimeout(7000)
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url())
+    if (url.origin !== 'http://localhost' || !/^\/(chunks\/)?[\w.-]+\.(js|css|html|png|svg)$/.test(url.pathname)) {
+      errors.push('Unexpected URL')
+      return route.abort()
+    }
+    const file = path.join(ui, url.pathname)
+    if (url.pathname !== '/index.html') return route.fulfill({ path:file })
+    return route.fulfill({ contentType:'text/html', body:fs.readFileSync(file, 'utf8')
+      .replaceAll('__EDITOR_NONCE__', randomBytes(24).toString('base64')) })
+  })
+  const state = {
+    selected:'home', projects:[{id:'home',name:'Home'}], today:{items:[],revision:1},
+    runs:[{id:'release',name:'Home',project:'home',prompt:'Open the release notes',
+      output:'Review the checklist in `Release.md`.',status:'completed',at:Date.now()}]
+  }
+  await page.exposeFunction('mew', async (action, args) => {
+    if (action === 'list') return {value:[]}
+    if (action === 'localCheck' || action === 'localState')
+      return {value:{accountLabel:'Connected',status:'Connected',models:[{id:'gpt-5.5',name:'GPT-5.5',efforts:['high']}]}}
+    if (action === 'homeStart') {
+      calls++
+      assert(args.revisionId && !args.writable && args.id === 'home')
+      state.runs.push({ ...args, project:'home', name:'Home', id:'edit', output:replacement,
+        status:'completed', at:Date.now() })
+      return {value:state}
+    }
+    if (action === 'homeState') return {value:state}
+    return host.call(action,args)
+  })
+  await page.goto('http://localhost/index.html')
+  await page.click('.mew-artifact')
+  await page.waitForSelector('.cm-content:focus')
+}
+async function capture(name) {
+  if (!target) return
+  fs.mkdirSync(target, {recursive:true})
+  const file = path.join(target, name + '.png')
+  assert(!fs.existsSync(file))
+  await page.screenshot({path:file})
+}
+async function select(line, index) {
+  await page.locator('.cm-line').filter({hasText:line}).nth(index).click()
+  await page.keyboard.press('Meta+ArrowLeft')
+  await page.keyboard.press('Meta+Shift+ArrowRight')
+  await page.waitForSelector('#suggest:visible')
+  assert.equal(await page.evaluate(() => selection().quote),line)
+}
+async function saved(count) {
+  await page.waitForFunction(n => !pendingWrite && !dirty && (file.review?.noteDrafts?.length || 0) === n, count)
+}
+const editor = () => page.locator('#fileEditor')
+const accept = () => editor().getByRole('button', {name:/^Accept( edit)?$/}).first()
+const commentInput = () => page.getByLabel('Comment on this passage')
+const replyInput = () => page.getByLabel('Reply in thread: Suggested revision',{exact:true})
+async function openNotes() {
+  await page.click('#fileToggle')
+  const notes = page.locator('#unsentNotes')
+  await notes.waitFor()
+  if (!await notes.evaluate(n => n.open)) await notes.locator('summary').click()
+}
+async function checkStale() {
+  // Keep the original quote at the same apparent position, but change which
+  // occurrence it belongs to. Neither inline nor popover may offer Accept.
+  await page.locator('.cm-content').press('Meta+Home')
+  await page.keyboard.insertText(phrase+'\n\n')
+  await page.waitForFunction(() => ![...document.querySelectorAll('#fileEditor button')].some(button =>
+    /^(Accept|Accept edit)$/.test(button.textContent.trim()) && !button.disabled))
+  const marker = page.getByRole('button', { name:'Comment: Suggested revision', exact:true })
+  if (await marker.isVisible()) await marker.click()
+  await editor().getByText(/passage changed/i).first().waitFor()
+  assert.equal(await editor().getByRole('button',{name:/^Accept/,disabled:false}).count(),0)
+  const disabled = editor().locator('button.sg-edit-accept, .sg-edit button.is-primary')
+  assert(await disabled.count() >= 2, 'Both inline and popover controls are covered')
+  for (const node of await disabled.all()) {
+    assert(await node.isDisabled())
+    await node.evaluate(n => { n.focus(); n.click() })
+    assert(!await node.evaluate(n => n === document.activeElement))
+  }
+  assert(await page.locator('#replace').isHidden())
+  assert.equal(await page.evaluate(() => draft.value), phrase+'\n\n'+source)
+  await capture('stale-review')
+  await marker.click()
+  await page.click('#undo')
+  await page.waitForFunction(text => draft.value === text, source)
+  await accept().waitFor()
+  assert(await accept().isEnabled())
+}
+
+async function run() {
+  fs.writeFileSync(disk,crlf(source))
+  await open(true,'light')
+  const fileKey = await page.evaluate(() => file.key)
+  await select(phrase,5)
+  await page.click('#suggest')
+  await page.waitForSelector('#homeView .composer-send:enabled')
+  await page.locator('#homeView .composer-textarea').press('Enter')
+  await accept().waitFor()
+  await checkStale()
+  const marker = page.getByRole('button',{name:'Comment: Suggested revision', exact:true})
+  if (await marker.getAttribute('aria-expanded') === 'false') await marker.click()
+  await replyInput().fill(reply)
+  await saved(1)
+  await capture('reply-draft')
+  await select(lines[1],0)
+  await page.getByRole('button',{name:'Add comment'}).click()
+  await host.call('failStorage',true)
+  await commentInput().fill('Confirm')
+  await page.waitForSelector('#checkpoint[data-tone=error]')
+  assert.equal(await commentInput().inputValue(),'Confirm')
+  await host.call('failStorage',false)
+  await commentInput().fill(comment)
+  await saved(2)
+  await capture('comment-draft')
+  assert.equal(fs.readFileSync(disk,'utf8'),crlf(source))
+  await open(false,'dark')
+  assert.equal(hosts.size,2)
+  assert.equal(browsers.size,2)
+  assert.equal(await page.evaluate(() => file.key),fileKey)
+  await saved(2)
+  await openNotes()
+  assert.equal(await page.locator('#unsentList p').count(),2)
+  await capture('both-recovered')
+  await page.getByText('Select passage to comment',{exact:true}).click()
+  await page.getByRole('button',{name:'Add comment'}).click()
+  assert.equal(await commentInput().inputValue(),comment)
+  await capture('comment-restored')
+  await commentInput().press('Enter')
+  await saved(1)
+  await openNotes()
+  await page.getByText('Open reply',{exact:true}).click()
+  await page.waitForSelector('#fileEditor .sg-reply-input:focus')
+  assert.equal(await replyInput().inputValue(),reply)
+  assert(await page.locator('#selectionActions').isHidden())
+  await capture('reply-restored')
+  await replyInput().press('Enter')
+  await saved(0)
+  await accept().click()
+  const expected = lines.with(7,replacement).join('\n\n')
+  await page.waitForFunction(text => draft.value === text,expected)
+  assert.equal(fs.readFileSync(disk,'utf8'),crlf(source))
+  await page.keyboard.press('Meta+s')
+  await page.waitForFunction(() => !switching && file.original === draft.value)
+  assert.equal(fs.readFileSync(disk,'utf8'),crlf(expected))
+  await open(false,'light')
+  assert.equal(hosts.size,3)
+  assert.equal(browsers.size,3)
+  await saved(0)
+  const posted = await page.evaluate(() => file.review.annotations.flatMap(t => t.messages.map(m => m.text)))
+  assert.equal(posted.filter(t => t === reply).length,1)
+  assert.equal(posted.filter(t => t === comment).length,1)
+  assert.equal(await editor().getByRole('button',{name:/^Accept/}).count(),0)
+  await capture('saved-reopened')
+  await page.keyboard.press('Meta+,')
+  page.once('dialog', async prompt => {
+    assert.match(prompt.message(),/Signing out removes/)
+    await prompt.accept()
+  })
+  await page.click('#out')
+  await page.waitForSelector('#sign:visible')
+  assert.equal((await host.call('state')).value.connected,false)
+  assert(!fs.readdirSync(path.join(profile,'dev.nuanced.mew')).some(n => n.startsWith('writing-')))
+  assert.equal(fs.readFileSync(disk,'utf8'),crlf(expected))
+  await open(true,'dark')
+  assert.notEqual(await page.evaluate(() => file.key),fileKey)
+  assert.equal(await page.evaluate(() => file.review),undefined)
+  assert((await host.call('recoverMarkdown',{key:fileKey})).error)
+  assert.equal(calls,1)
+  // A fresh account can reject even when Accept is invalid. The skipped
+  // Accept action must not be reachable from the keyboard or by a stale click.
+  await select(phrase,1)
+  await page.click('#suggest')
+  await page.waitForSelector('#homeView .composer-send:enabled')
+  await page.locator('#homeView .composer-textarea').press('Enter')
+  await accept().waitFor()
+  await page.locator('.cm-content').press('Meta+Home')
+  await page.keyboard.insertText(phrase+'\n\n')
+  const reject = editor().locator('button.sg-edit-reject')
+  await reject.waitFor()
+  assert.equal(await editor().getByRole('button',{name:/^Accept/,disabled:false}).count(),0)
+  await reject.focus()
+  await page.keyboard.press('Shift+Tab')
+  assert(!await page.evaluate(() => document.activeElement.matches('.sg-edit-accept, .sg-edit button.is-primary')))
+  await reject.press('Enter')
+  await page.waitForFunction(() => !passage && file.review.annotations[0].messages[0].edit.status === 'rejected')
+  await saved(0)
+  assert.equal(await page.evaluate(() => draft.value), phrase+'\n\n'+expected)
+  assert.equal(fs.readFileSync(disk,'utf8'),crlf(expected))
+  assert.equal(calls,2)
+  await capture('keyboard-rejected')
+  assert.deepEqual(errors,[])
+  console.log(JSON.stringify({ revision:require(path.join(app,'package.json')).revision,
+    hosts:hosts.size, browsers:browsers.size, isolatedStorage:true, restored:['comment','suggestion reply'],
+    storageFailureRecovered:true, staleAcceptBlocked:true, keyboardReject:true, crlfPreserved:true,
+    exactOccurrence:6, total:11, signOutCleared:true, errors }))
+}
+run().catch(error => { console.error(error); process.exitCode = 1 }).finally(async () => {
+  await stop()
+  fs.rmSync(profile,{recursive:true,force:true})
+})

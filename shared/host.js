@@ -29,6 +29,7 @@ const workspaceHost = (() => {
     view.paint({
       title: thread.record.title,
       cloud,
+      waiting: thread.ui.pendingPrompt?.kind === 'user_input',
       models: thread.modelState.models.length > 0,
       reasoning: thread.modelState.reasoningOptions.length > 0,
       needsConnection: !cloud && serverStatus.authState === 'unauthenticated'
@@ -42,6 +43,26 @@ const workspaceHost = (() => {
     return localHome.runs.filter(r =>
       equals(t, home) ? r.project === 'home' : r.project === t.workspaceId && (r.group || r.project) === t.threadId
     )
+  }
+  // A filename is a hint for the user. Only a local conversation can
+  // offer an existing document or the normal authorized file chooser.
+  let openedArtifact
+  function artifact(message) {
+    const current = target()
+    if (message.role !== 'assistant' || !equals(view?.current(), current) || destination().repository) return
+    const name = message.content?.match(/`([^`/\\\r\n]+\.(?:md|markdown))`/i)?.[1]
+    if (!name || !turns(current).some(run => run.id + '-output' === message.id)) return
+    const known = () => file?.name === name && openedArtifact?.id === file.id &&
+      openedArtifact.message === message.id && equals(openedArtifact.target, current)
+    return { name, hint: known() ? 'Show open document' : 'Choose this Markdown file…', open() {
+      if (destination().repository || !equals(current, target()) || !equals(current, view.current())) return
+      if (known()) return pane('Writing')
+      const previous = file?.id
+      openDocument('openMarkdown').then(() => {
+        if (file?.name === name && file.id !== previous && equals(current, target()))
+          openedArtifact = { id:file.id, message:message.id, target:current }
+      }).catch(report)
+    } }
   }
   function models() {
     return (provider?.models || []).map((m, i) => ({
@@ -233,17 +254,32 @@ const workspaceHost = (() => {
     if (a.action === 'input') {
       const run = turns(a.target).find(r => r.active)
       const pending = run && localHome.questions?.[run.id]
-      if (!pending || pending.token !== a.requestId || busy || mutations || repos.has(a.target.workspaceId))
+      if (!pending || pending.token !== a.requestId || !equals(a.target, target()) || busy || mutations || repos.has(a.target.workspaceId))
         throw Error('This question changed. Review it again.')
       const responses = pending.questions.map(q => a.answers?.[q.id]?.answers?.[0])
       if (responses.some(text => typeof text !== 'string' || !text.trim()))
         throw Error('Answer each question before continuing.')
+      const field = document.activeElement
       busy = true
       try {
         await syncHome('homeAnswer', { id: run.id, token: pending.token, responses })
+      } catch (error) {
+        if (error.message === 'Session changed' || error.message.startsWith('Session expired')) throw error
+        // The inline error grows below the answer. Keep it in view only
+        // while this question still owns focus.
+        requestAnimationFrame(() => {
+          if (equals(a.target, target()) && field.isConnected &&
+              (field === document.activeElement || field.closest('[data-testid=chat-inline-disambiguation]')?.contains(document.activeElement)))
+            view.showLatest()
+        })
+        throw Error('Could not confirm your answer. Check the question and try again.')
       } finally {
         busy = false
       }
+      if (field.closest('[data-testid=chat-inline-disambiguation]')) requestAnimationFrame(() => {
+        if (document.activeElement === document.body && equals(a.target, target()))
+          view?.focus()
+      })
       return {}
     }
     const t = target()
@@ -342,6 +378,7 @@ const workspaceHost = (() => {
       view = MewUI.mountHome($('homeView'), {
         host,
         target,
+        artifact,
         open: pane,
         toggle: togglePane,
         drafts: storage.store,
@@ -356,13 +393,28 @@ const workspaceHost = (() => {
       checking = !!state?.active
       publish()
     },
+    async beforeDestination() {
+      if (busy || mutations) throw Error('Finish the current action before changing projects.')
+      await storage.leave()
+      if (busy || mutations) throw Error('The destination changed. Select it again.')
+    },
     leave: storage.leave,
     confirmed: storage.confirmed,
     unsaved: storage.unsaved,
     focus() {
-      document.querySelector('#homeView .composer-textarea')?.focus({ preventScroll: true })
+      if ($('sessions')?.hasAttribute('open')) {
+        const review = $('reviewSource')
+        return (review.hidden || review.disabled ? $('leave') : review).focus()
+      }
+      view?.focus()
     },
     keydown(event) {
+      if (event.key.toLowerCase() === 'b' && !event.altKey && !event.shiftKey) {
+        event.preventDefault()
+        togglePane('Projects')
+        if (!aside.hidden) $('browserTabs').querySelector('button').focus()
+        return
+      }
       if (event.key.toLowerCase() === 's' && !aside.hidden && !$('Writing').hidden && file) {
         event.preventDefault()
         $('save').click()
@@ -385,8 +437,10 @@ const workspaceHost = (() => {
     updateFileTools,
     populateModels,
     prepareProject,
+    disclosure,
     panelChanged,
     onConnection,
+    showUsage,
     fileUpdated,
     previewChanged: hideFileMenu,
     passage(message) {
