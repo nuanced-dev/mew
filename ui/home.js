@@ -119,10 +119,8 @@ async function syncHome(action = 'homeState', args) {
     const group = state.threadBooks?.[run.project]
     view.box.hidden = !!group && !run.automation && (run.group ?? run.project) !== group.current
     updateText(view.box.firstChild, run.prompt)
-    const tone = statusTone(run.status)
-    if (view.label.dataset.tone !== tone) view.label.dataset.tone = tone
-    updateText(view.label, run.name + ' · Local · ' + run.status)
     updateText(view.result, run.output || run.progress || '')
+    describeRun(view, run.name + ' · Local', run.status)
     if (!run.active && document.activeElement === view.cancel) $('prompt').focus({ preventScroll: true })
     view.cancel.hidden = !run.active
     showQuestion(view, run, state.questions?.[run.id])

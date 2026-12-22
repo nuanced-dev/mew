@@ -103,6 +103,19 @@ function card(prompt, at) {
   const result = element(box, 'div', '')
   return { box, label, details, events, result }
 }
+function describeRun(view, project, status) {
+  const tone = statusTone(status)
+  view.description = project + ' · ' + status
+  if (view.label.dataset.tone !== tone) view.label.dataset.tone = tone
+  let text = view.description
+  if (tone === 'success' && terminal.test(status)) {
+    const hasReply = view.result.textContent.trim() || view.events.textContent.trim()
+    text = hasReply ? '' : 'No reply returned.'
+  }
+  const hidden = !text
+  if (view.label.hidden !== hidden) view.label.hidden = hidden
+  updateText(view.label, text)
+}
 function openRun(view) {
   pane('')
   view.box.scrollIntoView({ block: 'start' })
@@ -114,7 +127,7 @@ function filterRuns() {
   let count = 0
   for (const view of [...localViews.values(), ...cards.values()]) {
     view.link.hidden = view.box.hidden || !!query && ![view.link.textContent, view.box.firstChild.textContent,
-      view.label.textContent, view.result.textContent].join(' ').toLowerCase().includes(query)
+      view.description, view.result.textContent].join(' ').toLowerCase().includes(query)
     if (!view.link.hidden) count++
   }
   $('matches').textContent = count + (count === 1 ? ' match' : ' matches')
@@ -124,12 +137,13 @@ function show(run) {
   if (cards.has(run.id)) return cards.get(run.id)
   remember(run.project)
   const view = card(run.prompt, run.at)
-  view.label.textContent = run.project + ' · Cloud · Connecting'
+  const project = run.project + ' · Cloud'
+  describeRun(view, project, 'Connecting')
   view.cancel = element(view.box, 'button', 'Cancel run', async () => {
     view.cancel.disabled = true
     try {
       await call('cancel', { id: run.id })
-      view.label.textContent = run.project + ' · Cloud · Cancellation requested'
+      describeRun(view, project, 'Cancellation requested')
     } finally { view.cancel.disabled = false }
     await refresh(run.id)
   })
@@ -158,14 +172,12 @@ async function refresh(id) {
     view.details.hidden = !lines.size
     if (done && !view.done && run.result) view.details.open = false
     updateText(view.result, typeof run.result === 'string' ? run.result : JSON.stringify(run.result ?? '', null, 2).replace(/^""$/, ''))
-    view.label.dataset.tone = statusTone(run.status)
-    updateText(view.label, view.project + ' · Cloud · ' + run.status)
+    describeRun(view, view.project + ' · Cloud', run.status)
     view.cancel.hidden = view.done = done
     view.status = run.status
     renderWork()
   } catch (e) {
-    view.label.dataset.tone = 'warn'
-    updateText(view.label, view.project + ' · Cloud · Reconnecting… ' + e.message)
+    describeRun(view, view.project + ' · Cloud', 'Reconnecting… ' + e.message)
   } finally { view.busy = false; filterRuns() }
 }
 async function reconnect() {

@@ -28,4 +28,4 @@ jobs:
       - run: npm run test:package
       - run: npx playwright install chromium --only-shell
       - run: node test/theme.cjs
-      - run: node test/routing.cjs
+      - run: node test/routing.cjs out/Mew-darwin-arm64/Mew.app/Contents/Resources/app

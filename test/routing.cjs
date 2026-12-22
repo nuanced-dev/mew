@@ -34,7 +34,7 @@ async function check() {
         return { value: await (action.startsWith('home') ? app.invoke(action, args) : api(action, args)) }
       } catch { return { error: true } }
     })
-    await page.goto(pathToFileURL(resolve('ui/index.html')).href)
+    await page.goto(pathToFileURL(resolve(process.argv[2] || '.', 'ui/index.html')).href)
     const prompt = page.locator('#prompt')
     const send = async text => {
       await prompt.fill(text)
@@ -146,6 +146,16 @@ async function check() {
     await page.click('#send')
     await page.locator('#notice', { hasText: 'Writing passages stay local' }).waitFor()
     assert.equal(posts.length, 4)
+    app.complete = true
+    await page.evaluate(() => syncHome())
+    const reply = page.locator('#messages > div').first()
+    await reply.getByText('Three pear trees', { exact: true }).waitFor()
+    assert.equal(await reply.locator('small:visible').count(), 0)
+    assert.equal(await page.locator('#messages img, #messages .mark').count(), 0)
+    await page.click('[data-pane=Recent]')
+    await page.fill('#runSearch', 'completed')
+    await page.locator('#runs button:visible', { hasText: 'Plan today' }).waitFor()
+    await page.keyboard.press('Escape')
     page.on('dialog', dialog => dialog.accept())
     await page.click('[data-pane=Settings]')
     await page.click('#out')
