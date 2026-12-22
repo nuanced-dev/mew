@@ -39,7 +39,7 @@ class NativeConsumer extends EventEmitter {
   expected = ''
 }
 
-async function upgrade(dir: string) {
+function previousReader(dir: string) {
   execFileSync('git',['merge-base','--is-ancestor',baseline,'HEAD'])
   const old = JSON.parse(prior('package.json').toString()) as {version:string}
   const ui = JSON.parse(prior('tools/ui.lock.json').toString()) as {version:string,revision:string}
@@ -55,7 +55,13 @@ async function upgrade(dir: string) {
   }
   const channel = require(path.join(dir,'channel.cjs')) as {
     eligible(current:Identity, data:Manifest, version:string):Manifest
+    verifyArchive(file:string, update:Manifest):Promise<void>
   }
+  return {reader, channel, old, ui, previous}
+}
+
+async function upgrade(dir: string) {
+  const {reader, channel, old, ui, previous} = previousReader(dir)
   const file = 'Mew-mac-arm64.zip'
   const zip = path.join(dir,file)
   execFileSync('/usr/bin/ditto', ['-c','-k','--sequesterRsrc','--keepParent',bundle,zip])
@@ -94,7 +100,7 @@ async function run() {
   assert.equal(pkg.localOnly,false)
   assert.equal(pkg.verificationOnly,false)
   assert.equal(pkg.revision,process.env.MEW_REVISION)
-  if (process.argv[3] === '--signed-archive') {
+  if (process.argv[3] === '--signed-archive' || process.argv[3] === '--published') {
     const channel = require('../channel.cts') as {verifyArchive(file:string, update:Manifest):Promise<void>}
     const release = require('../release.cts') as {validate(data:unknown, version:string): Manifest}
     const update = release.validate(JSON.parse(fs.readFileSync('out/delivery/mew-update.json','utf8')),pkg.version)
@@ -103,6 +109,16 @@ async function run() {
     assert.equal(update.size,fs.statSync(file).size)
     assert.equal(update.sha256,sha(fs.readFileSync(file)))
     await channel.verifyArchive(file,update)
+    const dir = fs.mkdtempSync(path.resolve('out/feed-check-'))
+    try {
+      const prior = previousReader(dir)
+      prior.channel.eligible(prior.previous,update,pkg.version)
+      await prior.channel.verifyArchive(file,update)
+      if (process.argv[3] === '--published') {
+        assert.deepEqual(await prior.reader.latest(prior.old.version,fetch),update)
+        assert.equal(await prior.reader.latest(pkg.version,fetch),undefined)
+      }
+    } finally { fs.rmSync(dir,{recursive:true,force:true}) }
     return
   }
   const dir = fs.mkdtempSync(path.resolve('out/release-check-'))

@@ -16,9 +16,14 @@ for (const file of ['tsconfig.json', 'tsconfig.browser.json', 'tsconfig.ui.json'
 
 const commands = new Set(['tools/ui.cjs', 'tools/standalone.cjs', 'tools/shared.cjs', 'test/package.cjs', 'test/shared-package.cjs'])
 const files = execFileSync('git', ['ls-files', '-z'], { encoding:'utf8' }).split('\0')
+const tracked = new Set(files)
+for (const file of commands) {
+  const target = file.replace(/\.cjs$/, '.cts')
+  if (!tracked.has(file) || !tracked.has(target) || !checked.has(target) ||
+      fs.readlinkSync(file) !== path.basename(target) || !fs.lstatSync(target).isFile())
+    throw Error('Unexpected command target ' + file)
+}
 for (const file of files) {
-  if (!fs.existsSync(file) || !/\.[cm]?[jt]sx?$/.test(file)) continue
-  if (commands.has(file)) {
-    if (fs.readlinkSync(file) !== path.basename(file, '.cjs') + '.cts') throw Error('Unexpected command target ' + file)
-  } else if (!checked.has(file)) throw Error('Outside strict TypeScript projects: ' + file)
+  if (!/\.[cm]?[jt]sx?$/.test(file) || commands.has(file)) continue
+  if (!checked.has(file) || !fs.lstatSync(file).isFile()) throw Error('Outside strict TypeScript projects: ' + file)
 }

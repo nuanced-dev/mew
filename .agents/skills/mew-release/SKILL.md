@@ -1,38 +1,36 @@
 ---
 name: mew-release
-description: Prepare a Mew Mac app release with the authorized operator, verify the public arm64 source package, write versioned release notes and check the Mew GitHub Releases update feed.
+description: Run an authorized Mac release from protected public main, verify the signed arm64 draft and qualify the GitHub Releases update feed.
 ---
 
 # Mew Mac release
 
-The public workflow checks the shared release app and an explicit standalone development build. The authorized hosted operator owns signing, notarization, tags and publication. Never publish a local package or put credentials in this repository.
-
-Only prepare the requested release steps. Code shipping alone does not authorize a release.
+Use the [Mac release workflow](../../../docs/mac-release.md) in the public Mew repository. A main push runs source checks only. Explicitly authorized signing and publication use separate operations of the same workflow. Never publish a local package or put credentials in the repository. Shipping source alone does not authorize a release.
 
 ## Choose the release
 
-Fetch main. Compare the source SHA to `gh api repos/nuanced-dev/mew/commits/main --jq .sha`. Review the diff, runtime files and lockfile. Check public releases and coordinate unfinished drafts or active releases with the operator. Choose a stable three-part version higher than all shipped builds, including local builds being upgraded. Never reuse a published version.
+Fetch main. Compare its SHA to `gh api repos/nuanced-dev/mew/commits/main --jq .sha`. Review the diff, runtime files, notices and lockfiles. Check public releases, tags, unfinished drafts and active dispatches. Choose a stable three-part version higher than all shipped builds, including local builds being upgraded. Never reuse a published version.
 
 Add user-facing notes since the last release under `## vX.Y.Z - YYYY-MM-DD` in [the release notes](../../../RELEASE_NOTES.md). For a notes-only request, stop here.
 
 ## Align release inputs
 
-For authorized version preparation, update both [Mac jobs](../../../.github/workflows/mac.yml) and the package manifests together. Require reviewed changes to land and confirm Mac source checks passed on the selected SHA before handoff.
+For authorized version preparation, update both [Mac jobs](../../../.github/workflows/mac.yml), [the release workflow](../../../.github/workflows/mac-release.yml) and package manifests together. Require reviewed changes to land and confirm both Mac source checks passed on one main push and attempt.
 
 ## Rehearse
 
-Use a clean checkout on Apple silicon with Node 26.12.1 and npm 11.20.0 for shared staging. Match the version in `package.json`, `package-lock.json`, release notes and CI. Run the commands in [the shared build guide](../../../tools/shared.md#stage-the-release) with a fresh output directory. The separate Node 24 standalone job remains a compatibility check. Require both Mac jobs on the same main push and attempt.
+Use a clean checkout on Apple silicon with Node 26.12.1 and npm 11.20.0 for the [shared build](../../../tools/shared.md#stage-the-release). Verify the tracked command symlinks, compile TypeScript and use the compiled fixtures. The separate Node 24 standalone job remains a compatibility check. Require the production shared renderer, `dev.nuanced.mew` and executable `Mew`. Reject local and verification builds.
 
-The shared package test rebuilds the app, launches it hidden with disposable storage and verifies recovery from altered assets. Keep the live profile closed to tests. Changing signer can require Keychain approval even with the same app name. If decryption fails, preserve the encrypted file and stop the switch.
+The shared package test rebuilds the app, launches it hidden with disposable storage and verifies recovery from altered assets. Keep the live profile closed to tests. If decryption fails, preserve the encrypted file and stop the switch.
 
-## Hand off
+## Sign once
 
-Give the hosted operator the public SHA, version, notes and CI run. Rebuild the shared release app from those inputs and compare the unsigned bundle hash, renderer receipt and runtime inventory. Reject local, verification-only and standalone packages. Preserve `dev.nuanced.mew` and executable `Mew`.
+Check protected main, active dispatches, drafts and tags again. Require the exact successful push SHA, run ID and attempt. Dispatch `signed-draft` once for this revision. The main-only environment signs unattended. Leave branch controls and bypass protection in place. Do not request approval, change access, retry a running job or sign in another pipeline.
 
-Verify nested Developer ID signatures, hardened runtime, timestamp, notarization, stapling and Gatekeeper. Require a native upgrade and restart test from an older signed build in a disposable macOS account with synthetic data. Use a lower-version signed fixture for the first release.
+Follow the public run through the independent rebuild, packaged launch, compiled compatibility tests and isolated signing. Compare both build receipts and inspect `signed.json` against the actual draft assets. Require Developer ID, hardened runtime, timestamp, notarization, stapling, Gatekeeper, checksums and both updater readers. Keep any incomplete or superseded draft unpublished. Report a failed step with the public URL and SHA. Resolve its state before a new dispatch.
 
-## Verify publication
+## Qualify and publish
 
-Use the [developer guide asset contract](../../../docs/development.md#mac-release-builds) with shared manifest fields. Hash the final ZIP after signing and stapling. Keep the release in draft until all assets, tag target, manifest and notes match the handoff.
+Use the [independent qualification checks](../../../docs/mac-release.md#qualify-the-signed-draft) for the exact signed ZIP. Disposable simulations do not qualify native Keychain recovery or a deployed service. Never create a passing status to unblock publication.
 
-After publication check downloads and `SHA256SUMS`, then confirm an older signed build sees the update and the current version sees none. Stop on mismatches and report the failing step. Fix a published defect with a higher version.
+Only for an authorized release, dispatch `publish` with the same current SHA, push run, attempt and successful signed-draft run ID. It promotes the checked assets without rebuilding or re-signing. Follow public verification of the tag target, four downloads, final checksums, update discovery and current-version rejection. On failure check the actual release state before acting. Fix a published defect with a higher version. Installation requires independent authorization.

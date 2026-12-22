@@ -5,6 +5,7 @@ import unittest
 
 import package
 import policy
+import publish
 import sign
 
 
@@ -15,8 +16,9 @@ class Admission(unittest.TestCase):
                         GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/main",
                         GITHUB_WORKFLOW_REF=policy.REPO + "/.github/workflows/mac-release.yml@refs/heads/main",
                         MEW_RENDERER="shared", MEW_RELEASE_VERSION="0.1.3", MEW_OPERATION="verify",
-                        MEW_SOURCE_RUN="19", MEW_SOURCE_ATTEMPT="2", GITHUB_REF_PROTECTED="false")
-        self.branch = {"commit": {"sha": sha}, "protected": False}
+                        MEW_SOURCE_RUN="19", MEW_SOURCE_ATTEMPT="2", GITHUB_REF_PROTECTED="true",
+                        GITHUB_WORKFLOW_SHA=sha, GITHUB_RUN_ATTEMPT="1", RUNNER_ENVIRONMENT="github-hosted")
+        self.branch = {"commit": {"sha": sha}, "protected": True}
         self.run = dict(id=19, run_attempt=2, head_branch="main", event="push", head_sha=sha,
                         head_repository={"full_name": policy.REPO}, workflow_id=8,
                         status="completed", conclusion="success")
@@ -62,26 +64,117 @@ class Admission(unittest.TestCase):
         self.tags[0]["name"] = "0.1.10"
         self.rejects()
 
-    def test_signing_requires_protected_ref_environment_and_approval(self):
+    def signing(self):
         self.env["MEW_OPERATION"] = "signed-draft"
-        self.rejects()
-        self.branch["protected"] = True
-        self.rejects()
-        self.env["GITHUB_REF_PROTECTED"] = "true"
         config = dict(can_admins_bypass=False, deployment_branch_policy=dict(protected_branches=False, custom_branch_policies=True),
-                      protection_rules=[])
+                      protection_rules=[dict(type="branch_policy")])
         self.api["/environments/desktop-release"] = config
         policies = dict(total_count=1, branch_policies=[dict(type="branch",name="main")])
         self.api["/environments/desktop-release/deployment-branch-policies"] = policies
-        self.rejects()
-        config["protection_rules"].append(dict(type="required_reviewers", reviewers=[{}]))
+        return config, policies
+
+    def test_unattended_signing_requires_dispatch_and_main_only_environment(self):
+        config, policies = self.signing()
         policy.admit(self.env, self.api.__getitem__)
         self.rejects(RUNNER_DEBUG="1")
+        self.rejects(GITHUB_REF_PROTECTED="false")
+        self.rejects(GITHUB_EVENT_NAME="push")
+        self.rejects(GITHUB_RUN_ATTEMPT="2")
+        self.rejects(MEW_CANDIDATE_RUN="27")
+        self.rejects(RUNNER_ENVIRONMENT="self-hosted")
+        self.rejects(GITHUB_WORKFLOW_SHA="1" * 40)
+        self.branch["protected"] = False
+        self.rejects()
+        self.branch["protected"] = True
         config["can_admins_bypass"] = True
         self.rejects()
         config["can_admins_bypass"] = False
         policies["branch_policies"][0]["type"] = "tag"
         self.rejects()
+
+    def test_only_retain_an_already_signed_draft_on_a_fast_forward(self):
+        self.signing()
+        self.env["GITHUB_JOB"] = "candidate"
+        sha = self.env["MEW_REVISION"]
+        tip = self.branch["commit"]["sha"] = "9" * 40
+        compare = dict(status="ahead", ahead_by=2, behind_by=0, base_commit=dict(sha=sha), merge_base_commit=dict(sha=sha))
+        self.api[f"/compare/{sha}...{tip}?per_page=1"] = compare
+        self.rejects()
+        policy.admit(self.env, self.api.__getitem__, retain_draft=True)
+        compare["merge_base_commit"]["sha"] = "2" * 40
+        with self.assertRaises(SystemExit):
+            policy.admit(self.env, self.api.__getitem__, retain_draft=True)
+        self.env.update(GITHUB_JOB="publish", MEW_OPERATION="publish", MEW_CANDIDATE_RUN="27")
+        self.rejects()
+        with self.assertRaises(SystemExit):
+            policy.admit(self.env, self.api.__getitem__, retain_draft=True)
+
+    def test_publish_needs_one_matching_draft_and_current_main(self):
+        self.signing()
+        self.env.update(GITHUB_JOB="publish", MEW_OPERATION="publish", MEW_CANDIDATE_RUN="27")
+        self.rejects()
+        draft = dict(draft=True, tag_name="v0.1.3", target_commitish=self.env["MEW_REVISION"])
+        self.releases.append(draft)
+        self.assertEqual(policy.admit(self.env, self.api.__getitem__), draft)
+        self.rejects(MEW_CANDIDATE_RUN="")
+        self.rejects(GITHUB_JOB="source")
+        self.releases.append(dict(draft))
+        self.rejects()
+        self.releases.pop()
+        draft["target_commitish"] = "9" * 40
+        self.rejects()
+
+    def test_only_a_successful_complete_signing_run_can_be_promoted(self):
+        sha = self.env["MEW_REVISION"]
+        run = dict(self.run, id=27, event="workflow_dispatch", run_attempt=1, workflow_id=18, updated_at="2026-12-22T02:00:00Z")
+        jobs = [dict(run, run_id=27, name=name) for name in ("source", "build", "compatibility", "candidate")]
+        jobs.append(dict(run, run_id=27, name="publish", conclusion="skipped"))
+        api = {"/actions/runs/27":run,
+               "/actions/workflows/mac-release.yml":dict(id=18, path=".github/workflows/mac-release.yml", state="active"),
+               "/actions/runs/27/attempts/1/jobs?per_page=100":dict(total_count=5,jobs=jobs)}
+        self.assertEqual(publish.successful_candidate(api.__getitem__, sha, 27), run["updated_at"])
+        for obj, key, value in [(run, "run_attempt", 2), (run, "conclusion", "failure"), (run, "event", "push"),
+                                (jobs[2], "conclusion", "failure"), (jobs[3], "conclusion", "skipped"),
+                                (jobs[3], "head_sha", "8" * 40), (jobs[4], "conclusion", "success")]:
+            before = obj[key]
+            obj[key] = value
+            with self.assertRaises(SystemExit):
+                publish.successful_candidate(api.__getitem__, sha, 27)
+            obj[key] = before
+
+    def test_independent_checks_are_bound_to_the_signed_archive(self):
+        sha = self.env["MEW_REVISION"]
+        archive = "1" * 64
+        stamp = "2026-12-22T02:00:00Z"
+        results = [dict(context=name, state="success", description=f"run 27 sha256 {archive}", updated_at=stamp)
+                   for name in publish.GATES]
+        status = dict(sha=sha, total_count=2, statuses=results)
+        publish.qualifications(status, sha, 27, archive, stamp)
+        for obj, key, value in [(status,"sha","6"*40), (status,"total_count",3), (results[0],"state","failure"),
+                                (results[1],"state","pending"), (results[1],"updated_at","2026-12-21T01:10:00Z"),
+                                (results[0],"context","other"), (results[0],"description","approved")]:
+            before = obj[key]
+            obj[key] = value
+            with self.assertRaises(SystemExit):
+                publish.qualifications(status, sha, 27, archive, stamp)
+            obj[key] = before
+
+    def test_receipt_rejects_replaced_or_added_assets(self):
+        self.env["MEW_CANDIDATE_RUN"] = "27"
+        names = {p.name:"1"*64 for p in publish.FILES}
+        data = dict(id=5, assets=[dict(name=k, size=200, state="uploaded", digest="sha256:"+v) for k,v in names.items()])
+        receipt = dict(revision=self.env["MEW_REVISION"], version="0.1.3", sourceRun=19, sourceAttempt=2, run=27,
+                       attempt=1, draft=5, developerID=True, notarized=True, stapled=True, gatekeeper=True,
+                       updaterVerified=True, assets=names)
+        publish.match_receipt(receipt, data, self.env)
+        for edit in [dict(draft=9), dict(run=22), dict(sourceAttempt=1), dict(notarized=False), dict(gatekeeper=False)]:
+            with self.assertRaises(SystemExit):
+                publish.match_receipt(dict(receipt, **edit), data, self.env)
+        with self.assertRaises(SystemExit):
+            publish.match_receipt(receipt, dict(data, assets=data["assets"]*2), self.env)
+        data["assets"][0]["digest"] = "sha256:" + "9"*64
+        with self.assertRaises(SystemExit):
+            publish.match_receipt(receipt, data, self.env)
 
 
 class Integrity(unittest.TestCase):

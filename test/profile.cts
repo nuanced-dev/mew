@@ -14,7 +14,8 @@ async function migration(app:string) {
   const storage = { getSelectedStorageBackend: () => 'fixture', isEncryptionAvailable: () => true,
     encryptString: (text:string) => Buffer.from('fixture:' + text),
     decryptString: (bytes:Buffer) => { assert(bytes.toString().startsWith('fixture:')); return bytes.toString().slice(8) } }
-  async function boot(renderer?:string) {
+  // Model a standalone package even when the parent job is staging a shared release.
+  async function boot(renderer = 'standalone') {
     type Handler = (event:{senderFrame:object},action:string,args:object)=>Promise<{value:unknown}>
     type Home = {selected:string, repository?:string, childModel?:string}
     interface Results {
@@ -50,7 +51,8 @@ async function migration(app:string) {
     const load = createRequire(entry)
     vm.runInNewContext(fs.readFileSync(entry, 'utf8'), {
       require: (name:string) => name === 'electron' ? electron : load(name),
-      process: renderer ? { env: { MEW_RENDERER: renderer } } : process, __dirname: app, setInterval() {}, clearInterval() {}
+      process: { env: { MEW_RENDERER: renderer }, platform: process.platform, argv: [] },
+      __dirname: app, setInterval() {}, clearInterval() {}
     })
     await startup
     assert.equal(loaded, 'ui/index.html')

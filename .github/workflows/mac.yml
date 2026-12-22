@@ -27,6 +27,8 @@ jobs:
       - run: python3 -B tools/mac-release/test_release.py
       - run: npm run typecheck
       - run: npm test
+      - name: Verify rollback under the release job environment
+        run: MEW_RENDERER=shared node --test out/build/test/recovery.test.cjs
       - run: npm run package:mac
       - run: npm run test:package
       - run: npx playwright install chromium --only-shell
