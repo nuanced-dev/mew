@@ -177,6 +177,20 @@ async function checkCommentTargets() {
   const suggestion = 'Suggested revision'
   const extra = 'Check the wording too.'
   await add.waitFor()
+  const original = await page.evaluate(() => selection())
+  await page.locator('#homeView .composer-textarea').focus()
+  // The selection ends beside the replacement, even as it wraps. A stale
+  // comment button here would appear to belong to an earlier occurrence.
+  for (const [width,height] of [[544,448],[1080,760]]) {
+    await page.setViewportSize({width,height})
+    await page.waitForFunction(() => {
+      const box = document.querySelector('.selection-comment')?.getBoundingClientRect()
+      const last = [...document.querySelectorAll('.cm-line .sg-ins')].at(-1)?.getBoundingClientRect()
+      return box && last && Math.abs(box.y + box.height/2 - last.y - last.height/2) < 2
+    })
+    assert.deepEqual(await page.evaluate(() => selection()),original)
+    assert(await page.locator('#homeView .composer-textarea:focus').isVisible())
+  }
   await marker(suggestion).click()
   await replyInput().waitFor()
   await marker(suggestion).click()
@@ -420,6 +434,18 @@ async function run() {
   assert.equal(fs.readFileSync(disk,'utf8'),crlf(expected))
   assert.equal(calls,2)
   await capture('keyboard-rejected')
+  // Select and remove the text in one frame, before the old endpoint can
+  // be measured. Undo must preserve the draft without touching the file.
+  await page.evaluate(() => {
+    draft.setSelectionRange(0,draft.value.length)
+    draft.replace(0,draft.value.length,'')
+  })
+  await editor().locator('.sg-dot-row.is-detached .sg-dot').first().waitFor()
+  assert.equal(await page.evaluate(() => draft.value),'')
+  await page.click('#undo')
+  await page.waitForFunction(text => draft.value === text,phrase+'\n\n'+expected)
+  await saved(0)
+  assert.equal(fs.readFileSync(disk,'utf8'),crlf(expected))
   assert.deepEqual(errors,[])
   console.log(JSON.stringify({ revision:require(path.join(app,'package.json')).revision,
     hosts:hosts.size, browsers:browsers.size, isolatedStorage:true, restored:['comment','suggestion reply'],

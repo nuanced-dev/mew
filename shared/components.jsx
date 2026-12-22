@@ -211,6 +211,14 @@ function mountFile(container, store) {
     if (!node) throw Error('Open a document first.')
     return EditorView.findFromDOM(node)
   }
+  // FileEditor measures Add comment on a selection transaction. Reuse the
+  // exact selection (including direction) after wrapping changes its line.
+  const reflow = new ResizeObserver(([entry]) => {
+    if (!entry.contentRect.width || !container.querySelector('.selection-comment')) return
+    const editor = view()
+    if (!editor.composing && !editor.state.selection.main.empty)
+      editor.dispatch({ selection: editor.state.selection })
+  })
   function persist(next, notes) {
     threads = next
     store.annotations(threads, notes)
@@ -309,6 +317,14 @@ function mountFile(container, store) {
         onError={store.error}
         onChange={(next, ranges = []) => {
           if (owner !== current) return
+          if (next.length < text.length) {
+            // A selection can be deleted before the next animation frame.
+            // Replace FileEditor's pending measurement for the old endpoint
+            // using its frame key, leaving other CodeMirror measures intact.
+            const editor = view()
+            if (editor.state.selection.main.empty)
+              editor.requestMeasure({ key: editor.dom.parentElement, read: () => {} })
+          }
           text = next
           revision = crypto.randomUUID()
           const spans = new Map(ranges.map(r => [r.threadId, r]))
@@ -325,6 +341,7 @@ function mountFile(container, store) {
   }
   return {
     open(file) {
+      reflow.disconnect()
       current = file.id
       fileId = file.key
       drafts = store.drafts(file)
@@ -339,6 +356,7 @@ function mountFile(container, store) {
       })
       if (file.review?.annotations) file.review.annotations = threads
       flushSync(paint)
+      reflow.observe(view().dom)
     },
     refreshReview: paint,
     reveal(id) {

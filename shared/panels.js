@@ -302,7 +302,10 @@ function watchCommentMarkers(editor) {
   // Read the component's inline offsets, never the adjusted screen position.
   new MutationObserver(changes => {
     if (!changes.some(({ target }) => target === editor || target.matches('.editor,.sg-layer.is-quiet,.sg-dot-row'))) return
-    const rows = [...editor.querySelectorAll('.sg-layer.is-quiet > .sg-dot-row:not(.is-detached)')]
+    const rows = [...editor.querySelectorAll('.sg-layer.is-quiet > .sg-dot-row')]
+    // Detached comments appear last in the DOM and at the top of the gutter.
+    if (rows.some(row => row.classList.contains('is-detached')))
+      rows.sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top))
     const tops = rows.map(row => parseFloat(row.style.top))
     const positions = markerPositions(tops)
     rows.forEach((row, i) => {
