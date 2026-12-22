@@ -1,16 +1,18 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="welcome.css">
+<link rel="icon" href="mark.png">
 <title>Mew</title>
 <link rel="stylesheet" href="style.css">
 <body>
 <div id="drag"></div>
 <section id="welcome" class="mew-welcome">
   <section>
+    <img class="mark" src="mark.png" alt="">
     <h1>Welcome to Mew</h1>
     <p>Start a conversation in Home. Add a project when you want to work with its files.</p>
     <div class="line">Nuanced account <span id="account">Signed out</span></div>
@@ -24,7 +26,7 @@
     <nav><button data-pane="Projects">Projects</button><button data-pane="Recent">Recent</button>
       <button data-pane="Writing">Writing</button><button data-pane="Settings" aria-label="Settings">⚙</button></nav>
     <div id="feed">
-      <section id="empty"><div class="mark">✳</div><h1>What shall we work on?</h1></section>
+      <section id="empty"><img class="mark" src="mark.png" alt=""><h1>What shall we work on?</h1></section>
       <section id="messages"></section>
     </div>
     <footer>

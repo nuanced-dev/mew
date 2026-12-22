@@ -16,3 +16,13 @@ The session, cloud prompts and pending submission use Electron safeStorage with 
 Run `npm test` for contract tests. Use `npm run preview` at http://127.0.0.1:4178 for a simulated browser walkthrough. It has no access to the desktop bridge, credentials, files or cloud. For recorded tests install Playwright Chromium and run `node test/browser.cjs`.
 
 MIT. Electron and Playwright have their own licenses. The local installer includes Electron's license files.
+
+### Mac branding
+
+Mew retains its name and `dev.nuanced.mew` identifier. The glossy lowercase n is Nuanced artwork, excluded from the MIT code license. The Mac icon uses the original Nuanced iPhone artwork adapted for macOS. Only finished assets are included.
+
+- `assets/Mew.icns` supplies Finder and the packaged Dock icon.
+- `assets/Mew.png` is the matching Nuanced app tile for the development Dock icon.
+- `ui/mark.png` is the transparent Nuanced brand mark for welcome, sign-in, the empty workspace and the preview favicon.
+
+To build without installing, run `bash package-mac.sh node_modules/electron/dist /path/to/new/Mew.app` from a clean checkout with dependencies available. The bundle includes the committed app files from HEAD.

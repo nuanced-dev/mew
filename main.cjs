@@ -10,6 +10,7 @@ fs.mkdirSync(root, { recursive: true, mode: 0o700 })
 app.setPath('userData', root)
 if (!app.requestSingleInstanceLock()) app.quit()
 else app.whenReady().then(() => {
+  if (!app.isPackaged && app.dock) app.dock.setIcon(path.join(__dirname, 'assets', 'Mew.png'))
   const file = path.join(root, 'session.bin')
   function check() {
     if (!safeStorage.isEncryptionAvailable() ||

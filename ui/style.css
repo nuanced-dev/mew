@@ -13,7 +13,10 @@ button:disabled {opacity:.45;cursor:default}
 .primary:enabled:hover {background:var(--primary-hover);color:var(--text-on-accent)}
 #workspace,#welcome {height:100dvh;display:flex}
 #welcome,#empty {align-items:center;justify-content:center}
-.mark {font:46px Georgia;color:var(--home-accent)}
+.mark {display:block;width:60px;height:auto}
+#welcome .mark {width:76px;margin-bottom:18px}
+#welcome {padding:24px 16px}
+#welcome section {margin:auto}
 h1 {font-size:26px;letter-spacing:-.8px;margin:10px 0}
 p,span,small,:where(#project,#notice) {color:var(--text-secondary)}
 .line,nav {display:flex;align-items:center;justify-content:space-between;gap:5px}
