@@ -18,7 +18,7 @@ const objectives = [1,2].map(() => ({kind:'checkpoint',runId:randomUUID(),checkp
 history.push(...objectives.map(record=>({record})))
 const second = randomUUID()
 let deniedRead, missingRoute, legacy, nextTitle, saved = '', title, invited, joined, revoked, drop, offline
-let agentAvailable = true, viewOnly = false
+let agentAvailable = true, viewOnly = false, loseAgentRequest = false, loseAgentResponse = false
 const service = http.createServer(async (req,res) => {
   const index = req.headers.authorization === 'Bearer sam' ? 0 : 1
   assert.equal(req.headers.authorization, index ? 'Bearer lee' : 'Bearer sam')
@@ -31,9 +31,11 @@ const service = http.createServer(async (req,res) => {
   assert.equal(req.headers['content-type'],'application/json')
   if (missingRoute) return res.writeHead(404).end()
   requests.push(data)
+  if (loseAgentRequest && data.op === 'invoke') { loseAgentRequest = false; return res.destroy() }
   const send = (response, code = 200) => {
     if (data.requestId && code === 200) receipts.set(data.requestId, response)
     if (drop && data.op === 'message') { drop = false; return res.destroy() }
+    if (loseAgentResponse && data.op === 'invoke') { loseAgentResponse = false; return res.destroy() }
     res.writeHead(code, {'Content-Type':'application/json'}).end(JSON.stringify(response))
   }
   if (data.op === 'projects' || data.op === 'members') {
@@ -155,6 +157,7 @@ async function client(engine, width, height, mobile) {
     await page.exposeFunction('privateStorage',(action,args)=>composer(store,action,args))
     await page.addInitScript(() => {
       window.mew = async (action,args) => {
+        if (window.storageOffline && action === 'saveSessionCache') return {error:true}
         if (['saveSessionCache','sessionCache','preference','preferences','composerDrafts','saveComposerDraft','saveComposerDrafts'].includes(action))
           return {value:await window.privateStorage(action,args)}
         if (action === 'session') return window.sessionCall(args)
@@ -293,13 +296,100 @@ async function run() {
   agentAvailable = true
   await a.waitForFunction(() => !document.getElementById('mode').options[1].disabled)
   assert.equal(await a.inputValue('#mode'),'')
+  // The latest project binding can change between ordinary refreshes.
+  await a.getByRole('button',{name:'Ask agent'}).click()
+  await a.selectOption('#objective',chosen.checkpointId)
+  const beforeSend = 'Review the displayed revision only'
+  await privateDraft.fill(beforeSend)
+  const originalPin = chosen.pin
+  chosen.pin = 'octocat/hello-world@' + '3'.repeat(40)
+  await privateDraft.press('Enter')
+  await a.locator('#recipientWarning').getByText(/Choose a recipient/).waitFor()
+  assert.equal(await privateDraft.inputValue(),beforeSend)
+  assert.equal(await a.inputValue('#mode'),'')
+  assert(!JSON.stringify(requests).includes(beforeSend))
+  chosen.pin = originalPin
+  await a.reload()
+  await a.locator('.shared-resume').click()
+  await a.locator('#recipientWarning').getByText(/Choose a recipient/).waitFor()
+  // A lost request may have no receipt. A retry with the same ID must
+  // never address a new run behind the original checkpoint.
+  await a.getByRole('button',{name:'Ask agent'}).click()
+  await a.selectOption('#objective',chosen.checkpointId)
+  const interrupted = 'Only for the chosen run'
+  await privateDraft.fill(interrupted)
+  loseAgentRequest = true
+  await privateDraft.press('Enter')
+  await a.locator('#refreshSession').click()
+  await a.locator('#retrySession').waitFor()
+  const first = requests.find(item => item.text === interrupted)
+  assert(first?.requestId && !receipts.has(first.requestId))
+  chosen.runId = randomUUID()
+  await a.locator('#retrySession').press('Enter')
+  await a.locator('#keepSessionDraft').waitFor()
+  assert.equal(requests.filter(item => item.text === interrupted).length,1)
+  await a.reload()
+  await a.locator('.shared-resume').click()
+  const keep = a.locator('#keepSessionDraft')
+  await keep.waitFor()
+  assert(await a.locator('#retrySession').isHidden())
+  assert(await a.locator('#retrySession').isDisabled())
+  await a.locator('#retrySession').evaluate(n => n.click())
+  assert.equal(await privateDraft.inputValue(),interrupted)
+  assert(await a.locator('#objective').isHidden())
+  assert.equal(await a.locator('#docsComposer [aria-pressed=true]').count(),0)
+  await a.setViewportSize({width:680,height:560})
+  await a.emulateMedia({colorScheme:'dark'})
+  await capture(a,'retry-target-changed')
+  await a.evaluate(() => { window.storageOffline = true })
+  await keep.click()
+  await a.locator('#status').getByText(/original request is still pending/).waitFor()
+  const sessionKey = projectId + ':' + sessionId
+  const cached = () => a.evaluate(key => window.privateStorage('sessionCache',{key}),sessionKey)
+  assert.deepEqual((await cached()).body,first)
+  await a.evaluate(() => { window.storageOffline = false })
+  await keep.press('Enter')
+  await a.waitForSelector('#recipientWarning:focus')
+  await privateDraft.press('Enter')
+  assert.equal((await cached()).body,undefined)
+  assert.equal(await privateDraft.inputValue(),interrupted)
+  assert.equal(await a.inputValue('#mode'),'')
+  assert.equal(requests.filter(item => item.text === interrupted).length,1)
+  assert.equal(events.length,0)
+  await a.setViewportSize({width:1080,height:760})
+  await a.emulateMedia({colorScheme:'light'})
+  await capture(a,'retry-draft-kept')
+  chosen.runId = authorized
+  await a.reload()
+  await a.locator('.shared-resume').click()
+  await a.locator('#recipientWarning').getByText(/Choose a recipient/).waitFor()
+  assert.equal(await privateDraft.inputValue(),interrupted)
+  assert.equal(await a.inputValue('#mode'),'')
   await a.getByRole('button',{name:'Ask agent'}).click()
   await a.selectOption('#objective', objectives[0].checkpointId)
   await privateDraft.fill('')
   await a.click('#context summary')
   assert.match(await a.locator('#included').textContent(),/Sam.*wire decoding.*\nLee.*decoded COPY/)
   await capture(a,'recipient')
-  await message(a,'Check the overlapping copy example.','invoke')
+  // An accepted instruction can lose just its response. The same target
+  // can still recover its receipt with the original request ID.
+  const instruction = 'Check the overlapping copy example.'
+  loseAgentResponse = true
+  await privateDraft.fill(instruction)
+  await privateDraft.press('Enter')
+  await a.locator('#refreshSession').click()
+  await a.locator('#retrySession').waitFor()
+  assert.equal(events.filter(item => item.kind === 'invoke').length,1)
+  await a.reload()
+  await a.locator('.shared-resume').click()
+  await a.locator('#retrySession').waitFor()
+  assert.equal(requests.filter(item => item.text === instruction).length,1)
+  await a.locator('#retrySession').press('Enter')
+  await a.waitForFunction(() => !document.querySelector('#docsComposer textarea')?.value)
+  const attempts = requests.filter(item => item.text === instruction)
+  assert.equal(attempts.length,2)
+  assert.deepEqual(attempts[0],attempts[1])
+  assert.equal(events.filter(item => item.kind === 'invoke').length,1)
   assert.equal(await a.inputValue('#mode'),'message')
   assert.deepEqual(Object.keys(requests.find(r=>r.op==='invoke')).sort(),['checkpointId','op','projectId','requestId','sessionId','text'])
   await b.getByText('Stop',{exact:true}).waitFor()
@@ -498,7 +588,8 @@ async function run() {
   assert(await returned.locator('#findProjects').isVisible())
   assert(!JSON.stringify(requests).includes('Private unsent'))
   await capture(returned,'read-denied')
-  assert.equal(requests.filter(x=>x.op==='invoke').length,2)
+  assert.equal(requests.filter(x=>x.op==='invoke').length,4)
+  assert.equal(requests.filter(item => item.text === interrupted).length,1)
   assert.equal(requests.filter(x=>x.op==='message').length,4)
   if (process.argv.includes('--compare-stdin')) {
     const fixture = JSON.parse(read(0))
@@ -517,6 +608,8 @@ async function run() {
   assert.deepEqual(errors,[])
   console.log(JSON.stringify({revision:JSON.parse(read(mac+'/package.json')).revision, messages:messages.length,
     actions:events.map(e=>e.kind),legacy:true,manualRetryAfterReload:true,duplicateMessages:0,
+    agentRetry:{changedPinBeforeSendBlocked:true,changedRunBlocked:true,storageFailurePreservedId:true,
+      unchangedRequestReused:true,duplicateInvocations:0},
     recipientChangesBlocked:['checkpoint','credentials','steer','unaddressed'],viewOnlyCleared:true,accessCleared:true,errors}))
 }
 run().finally(async()=>{ for (const b of browsers) await b.close(); service.close() })

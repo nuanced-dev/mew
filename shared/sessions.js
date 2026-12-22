@@ -58,7 +58,11 @@
       <div id="receipts" tabindex="0" aria-label="Worker receipts"></div>
     </details>
     <div id="status" role="status"></div>
-    <div class="row"><button id="retrySession">Retry same request</button><button id="refreshSession">Reconnect</button></div>
+    <div class="row">
+      <button id="retrySession">Retry same request</button>
+      <button id="keepSessionDraft" aria-describedby="recipientWarning" hidden>Stop retrying and keep draft</button>
+      <button id="refreshSession">Reconnect</button>
+    </div>
     <div id="compose" class="compose">
       <div id="running" class="row"></div>
       <details id="context"><summary>Includes up to 12 latest shared messages at send time</summary><div id="included"></div></details>
@@ -142,6 +146,31 @@
     const target = chosen(mode.value)
     return target && recipient && target.mode === recipient.mode && target.run === recipient.run &&
       target.checkpointId === recipient.checkpointId && target.pin === recipient.pin
+  }
+  const agentRequest = body => body?.op === 'invoke' || body?.op === 'steer'
+  // An idempotency key protects a request that reached the service. It cannot
+  // bind an undelivered request to the original run behind a checkpoint ID.
+  function sameAgent(body, data) {
+    if (!room || room.role === 'viewer' || body.sessionId !== room.sessionId || body.projectId !== projectId ||
+        body.op !== recipient?.mode || body.text !== input.value.trim() || !recipient.run) return false
+    if (body.op === 'steer') return body.run === recipient.run && body.run === running
+    if (data?.projectId !== projectId || !recipient.pin || body.checkpointId !== recipient.checkpointId) return false
+    const matches = data.history.filter(({record}) =>
+      record.kind === 'checkpoint' && record.checkpointId === body.checkpointId)
+    const point = matches[0]?.record
+    return matches.length === 1 && point.command === 'mew-agent' &&
+      point.runId === recipient.run && point.pin === recipient.pin
+  }
+  async function confirmAgent(body) {
+    if (!online || !execute || !sameAgent(body, project)) return false
+    const ids = scope()
+    const [data, latest] = await Promise.all([
+      body.op === 'invoke' ? recover(ids) : undefined,
+      api({ ...ids, op:'history', after:events.at(-1)?.seq || 0 })
+    ])
+    if (!latest.execute || !latest.credentials || latest.more || !sameAgent(body, data)) return false
+    return body.op !== 'steer' || !latest.events.some(event => event.run === body.run &&
+      ['cancelling','cancelled','completed','failed'].includes(event.kind))
   }
   function chooseRecipient(value) {
     if (!room || restoring || pending || busy || room.role === 'viewer') return
@@ -284,8 +313,18 @@
     el('leave').disabled = false
     if (!mobile) el('leave').disabled = busy
     if (!pending && el('leave').textContent !== 'Discard draft') el('leave').textContent = 'Done'
-    el('retrySession').disabled = busy
-    show('retrySession', pending && !busy)
+    const agent = agentRequest(pending?.body)
+    if (agent && online && !busy && (!execute || !sameAgent(pending.body, project))) pending.blocked = true
+    const blocked = !!pending?.blocked
+    const reconnect = agent && !online && !blocked
+    el('retrySession').disabled = busy || blocked || reconnect
+    show('retrySession', pending && !busy && !blocked && !reconnect)
+    el('keepSessionDraft').disabled = busy || !blocked
+    show('keepSessionDraft', blocked && !busy)
+    if (reconnect && !busy) {
+      el('refreshSession').disabled = false
+      show('refreshSession', true)
+    }
     show('back', room)
     show('reviewSource', room)
     el('reviewSource').disabled = busy || !online
@@ -309,12 +348,14 @@
       if (input.value) keepDraft()
     }
     const needsChoice = !mode.value && room && room.role !== 'viewer'
-    const warning = needsChoice ? 'Choose a recipient before sending. Your draft is private.' : ''
+    const warning = blocked ? 'The original run or checkpoint is unavailable. Check history before sending again.'
+      : needsChoice ? 'Choose a recipient before sending.' : ''
     if (el('recipientWarning').textContent !== warning) el('recipientWarning').textContent = warning
-    show('objective', mode.value === 'invoke')
-    el('objective').parentElement.classList.toggle('choosing',mode.value === 'invoke')
-    show('context', mode.value === 'invoke')
-    if (mode.value === 'invoke') {
+    const invoking = mode.value === 'invoke' && !blocked && (!pending || stillSelected())
+    show('objective', invoking)
+    el('objective').parentElement.classList.toggle('choosing',invoking)
+    show('context', invoking)
+    if (invoking) {
       el('included').textContent = messages.slice(-12).map(m => m.login + ' · ' + m.text).join('\n') || 'No shared discussion yet.'
     }
     input.readOnly = locked
@@ -326,7 +367,7 @@
       !input.value.trim() || !stillSelected()
     paint?.({
       session: room && cacheKey(), text:input.value, locked, focus, canSend:!el('send').disabled,
-      mode:mode.value, placeholder:input.placeholder,
+      mode:blocked ? '' : mode.value, placeholder:input.placeholder,
       choices:Array.from(mode.options, o => ({ label:o.text, value:o.value, disabled:o.disabled }))
     })
   }
@@ -570,7 +611,11 @@
     if (error.status === 400 || error.status === 409) {
       pending = null
       status('Request declined. Check the details before sending again.')
-    } else { el('refreshSession').textContent = 'Reconnect'; status(pending ? 'Delivery unconfirmed. Retry with the same request ID.' : 'Connection interrupted. Your draft is private.') }
+    } else {
+      el('refreshSession').textContent = 'Reconnect'
+      status(agentRequest(pending?.body) ? 'Delivery unconfirmed. Reconnect to verify the original destination.'
+        : pending ? 'Delivery unconfirmed. Retry with the same request ID.' : 'Connection interrupted. Your draft is private.')
+    }
     show('refreshSession', !pending)
   }
   async function refresh() {
@@ -637,7 +682,7 @@
       show('refreshSession', false)
       controls(!!initial || reconnecting)
       if (initial || reconnecting) focusDraft(initial?.previous)
-      status(pending ? 'Delivery unconfirmed. Retry the same request.' :
+      status(pending?.blocked ? 'Delivery unconfirmed.' : pending ? 'Delivery unconfirmed. Retry the same request.' :
         room.role === 'viewer' ? 'View only' : !execute ? 'Agent unavailable · Messages go to people only' : '')
       if (!document.hidden && Date.now() - lastSeen > 25000) {
         await api({ ...ids, op:'presence', online:true })
@@ -820,24 +865,57 @@
   async function write(fields, done) {
     if (busy || pending) return
     pending = { body:fields.op === 'project' ? fields : { ...fields, requestId:requestId() }, done }
-    return retry()
+    return retry(true)
   }
-  async function retry() {
-    if (busy || !pending) return
+  async function retry(first = false) {
+    if (busy || !pending || pending.blocked) return
     clearTimeout(timer)
     const ticket = ++generation
     const { body, done } = pending
     busy = true
     controls()
-    try {
-      if (!await saveDraft()) {
+    if (agentRequest(body)) {
+      let allowed = false
+      try { allowed = await confirmAgent(body) }
+      catch (error) {
+        if (ticket !== generation) return
         busy = false
-        pending = null
+        if (!first && [400,409].includes(error.status)) {
+          pending.blocked = true
+          status('Delivery unconfirmed.')
+        } else {
+          if (first) pending = null
+          failed(error)
+        }
+        if (room) timer = setTimeout(refresh, 3000)
         controls()
-        status('Could not save the request. Nothing sent.')
         return
       }
       if (ticket !== generation) return
+      if (!allowed) {
+        busy = false
+        if (first) {
+          pending = recipient = undefined
+          mode.value = ''
+          keepDraft()
+        } else pending.blocked = true
+        controls()
+        status(first ? 'Agent target changed. Nothing sent.' : 'Delivery unconfirmed.')
+        timer = setTimeout(refresh, 3000)
+        return
+      }
+    }
+    try {
+      const saved = await saveDraft()
+      if (ticket !== generation) return
+      if (!saved) {
+        busy = false
+        if (first) pending = null
+        controls()
+        status(first ? 'Could not save the request. Nothing sent.' : 'Could not save the retry. Delivery remains unconfirmed.')
+        if (room) timer = setTimeout(refresh, 3000)
+        return
+      }
       const result = await api(body)
       if (ticket !== generation) return
       pending = null
@@ -934,7 +1012,27 @@
   el('back').onclick = () => { rememberSelection(); lookup() }
   el('leave').onclick = close
   el('refreshSession').onclick = () => room ? refresh() : lookup()
-  el('retrySession').onclick = retry
+  el('retrySession').onclick = () => retry()
+  el('keepSessionDraft').onclick = async () => {
+    if (busy || !pending?.blocked || !room) return
+    clearTimeout(timer)
+    const ticket = ++generation, request = pending, original = recipient
+    busy = true
+    controls()
+    pending = recipient = undefined
+    const saved = await saveDraft()
+    if (ticket !== generation) return
+    busy = false
+    if (saved) mode.value = ''
+    else {
+      pending = request
+      recipient = original
+    }
+    controls(true)
+    if (saved) el('recipientWarning').focus()
+    status(saved ? 'Draft kept. Check history before sending again.' : 'Could not save the draft. Your original request is still pending.')
+    timer = setTimeout(refresh, 3000)
+  }
   mode.onchange = () => chooseRecipient(mode.value)
   el('objective').onchange = () => chooseRecipient('invoke')
   input.oninput = () => {
