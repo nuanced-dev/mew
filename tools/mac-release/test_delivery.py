@@ -358,6 +358,20 @@ class PrivateDraft(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 select(records)
 
+    def test_handoff_requires_a_complete_snapshot_even_when_the_name_is_present(self):
+        item = dict(name="sealed-delivery", expired=False,
+                    workflow_run=dict(id=10, head_sha=HEAD, head_branch="main"))
+        partial = dict(total_count=2, artifacts=[dict(item, id=1)])
+        complete = dict(total_count=1, artifacts=[dict(item, id=2)])
+        with patch.dict(os.environ, GITHUB_RUN_ID="10", GITHUB_SHA=HEAD), patch.object(
+                handoff, "github", side_effect=[partial, complete, partial]), patch.object(
+                handoff, "current_jobs", return_value={"jobs":[]}), patch.object(handoff.time, "sleep") as pause:
+            result = handoff.artifacts(["sealed-delivery"], ["publish"], 900)
+            self.assertEqual(result["sealed-delivery"]["id"], 2)
+            pause.assert_called_once()
+            with self.assertRaisesRegex(SystemExit, "Incomplete handoff listing"):
+                handoff.artifacts(["sealed-delivery"], ["publish"], 0)
+
     def test_incomplete_or_failed_verifier_stops_the_writer(self):
         for conclusion in ("failure","cancelled","skipped",None):
             jobs = {"jobs":[dict(name="native-migration",status="completed",conclusion=conclusion)]}

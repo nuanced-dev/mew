@@ -97,16 +97,18 @@ def artifacts(names, peers, timeout):
     while True:
         response = github(f"/actions/runs/{identifier}/artifacts?per_page=100")
         rows = response["artifacts"]
-        require(response["total_count"] == len(rows), "Incomplete handoff listing")
+        # Concurrent uploads can change the count during a listing. Never
+        # consume a partial snapshot, even if it contains the requested name.
+        complete = response["total_count"] == len(rows)
         records = {row["name"]: row for row in rows if row["name"] in names}
         require(len(records) == sum(row["name"] in names for row in rows), "Duplicate handoff")
-        if records.keys() == set(names):
+        if complete and records.keys() == set(names):
             for record in records.values():
                 source = record["workflow_run"]
                 require(source["id"] == identifier and source["head_sha"] == os.environ["GITHUB_SHA"] and
                         source["head_branch"] == "main" and not record["expired"], "Wrong handoff run")
             return records
-        require(time.monotonic() < end, "Missing delivery artifact")
+        require(time.monotonic() < end, "Missing delivery artifact" if complete else "Incomplete handoff listing")
         require(not any(job["name"] in peers and job["status"] == "completed" and job["conclusion"] != "success"
                         for job in current_jobs()["jobs"]), "A required delivery job stopped")
         time.sleep(10)
