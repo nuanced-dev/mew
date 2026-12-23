@@ -18,7 +18,7 @@ class Admission(unittest.TestCase):
         self.env = dict(MEW_REVISION=sha, GITHUB_SHA=sha, GITHUB_REPOSITORY=policy.REPO,
                         GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/main",
                         GITHUB_WORKFLOW_REF=policy.REPO + "/.github/workflows/mac-release.yml@refs/heads/main",
-                        MEW_RENDERER="shared", MEW_RELEASE_VERSION="0.1.4", MEW_OPERATION="signed-draft", GITHUB_JOB="candidate",
+                        MEW_RENDERER="shared", MEW_RELEASE_VERSION="0.1.7", MEW_OPERATION="signed-draft", GITHUB_JOB="candidate",
                         MEW_SOURCE_RUN="19", MEW_SOURCE_ATTEMPT="2", GITHUB_REF_PROTECTED="true",
                         GITHUB_WORKFLOW_SHA=sha, GITHUB_RUN_ATTEMPT="1", RUNNER_ENVIRONMENT="github-hosted")
         self.branch = {"commit": {"sha": sha}, "protected": True}
@@ -64,18 +64,28 @@ class Admission(unittest.TestCase):
                    target_commitish="1" * 40, name="Mew 0.1.4", body="Earlier notes",
                    assets=[dict(id=i, name=str(i), state="uploaded", size=10, digest=str(i)*64) for i in range(4)])
         api = self.api.__getitem__
-        check = lambda: policy.check_history(api, "0.1.5")
-        self.releases.append(old)
+        second = dict(old, id=21, tag_name="v0.1.5", name="Mew 0.1.5", target_commitish="2"*40,
+                      assets=[dict(asset, id=asset["id"]+10) for asset in old["assets"]])
+        check = lambda: policy.check_history(api, "0.1.6")
+        self.releases.extend([old, second])
         with self.assertRaises(SystemExit):
             check()
-        with patch.object(policy, "PRESERVED", policy.preserved_digest(old)):
-            release.check_predecessor(api, "0.1.4")
-            with self.assertRaises(SystemExit):
-                policy.check_history(api, "0.1.4", old["target_commitish"])
+        pins = {item["tag_name"]: policy.preserved_digest(item) for item in self.releases}
+        with patch.object(policy, "PRESERVED", pins):
+            release.check_predecessor(api, "0.1.5")
+            for item in (old, second):
+                with self.assertRaises(SystemExit):
+                    policy.check_history(api, item["tag_name"][1:], item["target_commitish"])
+                self.releases.remove(item)
+                with self.assertRaises(SystemExit):
+                    release.check_predecessor(api, "0.1.5")
+                self.releases.append(item)
             check()
             old["assets"].reverse()
             check()
-            for obj, key, value in [(old, "id", 12), (old, "draft", False), (old, "body", "Changed"),
+            for obj, key, value in [(second, "id", 99), (second, "prerelease", True),
+                                    (second["assets"][0], "digest", "altered"), (second, "draft", False),
+                                    (second, "target_commitish", "4"*40), (old, "id", 12), (old, "draft", False), (old, "body", "Changed"),
                                     (old, "target_commitish", "2"*40), (old, "published_at", "today"),
                                     (old["assets"][0], "digest", "other"), (old["assets"][0], "id", 99),
                                     (old, "assets", old["assets"][:-1])]:
@@ -84,26 +94,35 @@ class Admission(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     check()
                 obj[key] = original
-            self.tags.append(dict(name="v0.1.4"))
-            with self.assertRaises(SystemExit):
-                check()
-            self.tags.clear()
+            for tag in ("v0.1.4", "0.1.5", "v0.1.6", "v0.1.7"):
+                self.tags.append(dict(name=tag))
+                with self.assertRaises(SystemExit):
+                    check()
+                self.tags.clear()
+            for draft in (True, False):
+                self.releases.append(dict(second, tag_name="v0.1.7", draft=draft))
+                with self.assertRaises(SystemExit):
+                    check()
+                self.releases.pop()
             self.releases.append(dict(old))
             with self.assertRaises(SystemExit):
                 check()
             self.releases.pop()
             sha = "3" * 40
-            new = dict(id=22, draft=True, tag_name="v0.1.5", target_commitish=sha, prerelease=False)
+            new = dict(id=22, draft=True, tag_name="v0.1.6", target_commitish=sha, prerelease=False)
             self.releases.append(new)
             with self.assertRaises(SystemExit):
                 check()
-            self.assertIs(policy.check_history(api, "0.1.5", sha), new)
+            self.assertIs(policy.check_history(api, "0.1.6", sha), new)
             new["draft"] = False
-            self.tags.append(dict(name="v0.1.5", commit=dict(sha=sha)))
-            self.assertIs(policy.check_history(api, "0.1.5", sha, published=True), new)
+            self.tags.append(dict(name="v0.1.6", commit=dict(sha=sha)))
+            self.assertIs(policy.check_history(api, "0.1.6", sha, published=True), new)
+            # A read-only token can see only the published record.
+            self.releases[:] = [new]
+            self.assertIs(policy.check_history(api, "0.1.6", sha, published=True), new)
             self.releases.append(dict(old, tag_name="v0.1.2"))
             with self.assertRaises(SystemExit):
-                policy.check_history(api, "0.1.5", sha, published=True)
+                policy.check_history(api, "0.1.6", sha, published=True)
 
     def test_duplicate_release_or_version(self):
         self.signing()
@@ -112,7 +131,7 @@ class Admission(unittest.TestCase):
         self.releases.append(dict(draft=True, tag_name="v0.1.2"))
         self.rejects()
         self.releases.clear()
-        self.tags.append(dict(name="v0.1.4"))
+        self.tags.append(dict(name="v0.1.7"))
         self.rejects()
         self.tags[0]["name"] = "0.1.10"
         self.rejects()
@@ -164,10 +183,10 @@ class Admission(unittest.TestCase):
     def test_publish_needs_one_matching_draft_and_current_main(self):
         self.signing()
         sha = self.env["MEW_REVISION"]
-        check = lambda: policy.check_history(self.api.__getitem__, "0.1.4", sha)
+        check = lambda: policy.check_history(self.api.__getitem__, "0.1.7", sha)
         with self.assertRaises(SystemExit):
             check()
-        draft = dict(draft=True, tag_name="v0.1.4", target_commitish=sha)
+        draft = dict(draft=True, tag_name="v0.1.7", target_commitish=sha)
         self.releases.append(draft)
         self.assertEqual(check(), draft)
         self.rejects()
@@ -226,7 +245,7 @@ class Admission(unittest.TestCase):
         self.env["MEW_CANDIDATE_RUN"] = "27"
         names = {p.name:"1"*64 for p in publish.FILES}
         data = dict(id=5, assets=[dict(name=k, size=200, state="uploaded", digest="sha256:"+v) for k,v in names.items()])
-        receipt = dict(revision=self.env["MEW_REVISION"], version="0.1.4", sourceRun=19, sourceAttempt=2, run=27,
+        receipt = dict(revision=self.env["MEW_REVISION"], version=self.env["MEW_RELEASE_VERSION"], sourceRun=19, sourceAttempt=2, run=27,
                        attempt=1, draft=5, developerID=True, notarized=True, stapled=True, gatekeeper=True,
                        updaterVerified=True, assets=names)
         publish.match_receipt(receipt, data, self.env)

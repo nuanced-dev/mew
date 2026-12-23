@@ -73,9 +73,12 @@ def manifests(candidate):
     notes(candidate)
 
 
-# The original signing receipt pins one unpublished predecessor. Compare the
+# Original signing receipts verified both unpublished predecessors. Compare the
 # complete identity and uploaded asset set without exposing the draft in logs.
-PRESERVED = "bf6db30dfc4dd251fd94f16d1aa7a2121e904caba8a91acdfeb1c4f1f7f841bf"
+PRESERVED = {
+    "v0.1.4": "bf6db30dfc4dd251fd94f16d1aa7a2121e904caba8a91acdfeb1c4f1f7f841bf",
+    "v0.1.5": "cbf6de89fc856a2c005551beb84163c6810f45a0a2a716f1b587995901553c89",
+}
 
 
 def preserved_digest(item):
@@ -90,21 +93,25 @@ def preserved_digest(item):
 
 
 def preserved(item):
-    return (item.get("tag_name") == "v0.1.4" and item.get("draft") is True and
+    return (item.get("tag_name") in PRESERVED and item.get("draft") is True and
             item.get("published_at") is None and item.get("prerelease") is False and
-            preserved_digest(item) == PRESERVED)
+            preserved_digest(item) == PRESERVED[item["tag_name"]])
 
 
 def check_history(api, candidate, selected=None, *, published=False):
     drafts, releases, tags = [], [], []
-    predecessor = False
+    require("v" + candidate not in PRESERVED, "The superseded drafts cannot be selected")
+    seen = set()
+    recovery = candidate == "0.1.6"
     for item in pages(api, "/releases"):
-        if candidate == "0.1.4":
-            require(not preserved(item), "The superseded draft cannot be selected")
-        if item.get("tag_name") == "v0.1.4" and version(candidate) > version("0.1.4"):
-            require(not predecessor and preserved(item), "Reconcile the preserved draft")
-            predecessor = True
+        tag = item.get("tag_name")
+        if tag in PRESERVED:
+            require(version(candidate) > version(tag[1:]) and tag not in seen and preserved(item),
+                    "Reconcile the preserved draft")
+            seen.add(tag)
             continue
+        if recovery:
+            require(tag == "v" + candidate, "Unexpected competing release")
         if item["draft"]:
             drafts.append(item)
             continue
@@ -114,11 +121,14 @@ def check_history(api, candidate, selected=None, *, published=False):
         require(item["tag_name"] != "v" + candidate, "Release already exists")
         if not item["prerelease"] and re.fullmatch(r"v\d+\.\d+\.\d+", item["tag_name"]):
             require(version(item["tag_name"][1:]) < version(candidate), "Version does not upgrade every release")
-    if candidate == "0.1.5":
-        require(predecessor, "Missing preserved draft")
+    # The post-publication reader may only see public releases. All writers
+    # must see both originals before signing, creating or promoting a draft.
+    if recovery and (not published or seen):
+        require(seen == set(PRESERVED), "Missing preserved draft")
     for item in pages(api, "/tags"):
-        if predecessor:
-            require(item["name"].removeprefix("v") != "0.1.4", "Unexpected tag for the preserved draft")
+        require("v" + item["name"].removeprefix("v") not in PRESERVED, "Unexpected tag for the preserved draft")
+        if recovery:
+            require(published and item["name"] == "v" + candidate, "Unexpected competing tag")
         if published and item["name"] == "v" + candidate:
             tags.append(item)
             continue

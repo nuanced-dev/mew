@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from policy import REPO, check_history, github, pages, preserved, project_version, require, sha, version
+from policy import REPO, check_history, github, project_version, require, sha, version
 
 METADATA = ("package.json", "package-lock.json", "RELEASE_NOTES.md")
 
@@ -65,10 +65,8 @@ def branch(api):
 
 
 def check_predecessor(api, current):
-    if current == "0.1.4":
-        records = list(pages(api, "/releases"))
-        require(len(records) == 1 and preserved(records[0]) and not list(pages(api, "/tags")),
-                "Expected only the verified unpublished predecessor")
+    if current == "0.1.5":
+        check_history(api, "0.1.6")
     else:
         require(api("/releases/latest")["tag_name"] == "v" + current,
                 "Review the existing version first. Resume any pending release.")
