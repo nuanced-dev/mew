@@ -1,5 +1,11 @@
 # Mew release notes
 
+## v0.1.6 - 2026-12-23
+
+- Review commands and edits inline, answer questions and see each step in order when you reopen a local thread.
+- Attach images and text files, choose local skills and steer a running conversation.
+- Keep your document beside the conversation in a compact window without a top bar.
+
 ## v0.1.5 - 2026-12-22
 
 - Review commands and edits inline, answer questions and see each step in order when you reopen a local thread.
