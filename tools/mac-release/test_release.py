@@ -201,16 +201,25 @@ class Admission(unittest.TestCase):
 
     def test_only_a_successful_complete_signing_run_can_be_promoted(self):
         sha = self.env["MEW_REVISION"]
-        run = dict(self.run, id=27, event="workflow_dispatch", run_attempt=1, workflow_id=18, updated_at="2026-12-22T02:00:00Z")
+        run = dict(self.run, id=27, event="workflow_dispatch", run_attempt=1, workflow_id=18, completed_at="2026-12-22T02:00:00Z")
         jobs = [dict(run, run_id=27, name=name) for name in ("source", "build", "compatibility", "candidate")]
         jobs.append(dict(run, run_id=27, name="publish", conclusion="skipped"))
         api = {"/actions/runs/27":run,
                "/actions/workflows/mac-release.yml":dict(id=18, path=".github/workflows/mac-release.yml", state="active"),
                "/actions/runs/27/attempts/1/jobs?per_page=100":dict(total_count=5,jobs=jobs)}
-        self.assertEqual(publish.successful_candidate(api.__getitem__, sha, 27), run["updated_at"])
-        for obj, key, value in [(run, "run_attempt", 2), (run, "conclusion", "failure"), (run, "event", "push"),
+        self.assertEqual(publish.successful_candidate(api.__getitem__, sha, 27), run["completed_at"])
+        for conclusion in ("failure", "cancelled"):
+            run["conclusion"] = conclusion
+            jobs[4]["conclusion"] = conclusion
+            publish.successful_candidate(api.__getitem__, sha, 27)
+        run.update(status="in_progress", conclusion=None)
+        publish.successful_candidate(api.__getitem__, sha, 27, current=True)
+        with self.assertRaises(SystemExit):
+            publish.successful_candidate(api.__getitem__, sha, 27)
+        run.update(status="completed", conclusion="success")
+        for obj, key, value in [(run, "run_attempt", 2), (run, "conclusion", "neutral"), (run, "event", "push"),
                                 (jobs[2], "conclusion", "failure"), (jobs[3], "conclusion", "skipped"),
-                                (jobs[3], "head_sha", "8" * 40), (jobs[4], "conclusion", "success")]:
+                                (jobs[3], "head_sha", "8" * 40), (jobs[4], "name", "candidate")]:
             before = obj[key]
             obj[key] = value
             with self.assertRaises(SystemExit):
@@ -254,6 +263,8 @@ class Admission(unittest.TestCase):
                 publish.match_receipt(dict(receipt, **edit), data, self.env)
         with self.assertRaises(SystemExit):
             publish.match_receipt(receipt, dict(data, assets=data["assets"]*2), self.env)
+        with self.assertRaises(SystemExit):
+            publish.match_receipt(receipt, dict(data, assets=data["assets"][:-1]), self.env)
         data["assets"][0]["digest"] = "sha256:" + "9"*64
         with self.assertRaises(SystemExit):
             publish.match_receipt(receipt, data, self.env)

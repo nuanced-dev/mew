@@ -4,6 +4,8 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
+import textwrap
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -102,6 +104,8 @@ class Prepare(unittest.TestCase):
                     route.unsigned(api, HEAD, 9)
             job["steps"] = [dict(name="Sign, notarize and staple",conclusion="skipped")]
             route.unsigned(api,HEAD,9)
+            with self.assertRaises(SystemExit):
+                route.unsigned(lambda _: dict(total_count=0, jobs=[]), HEAD, 9)
 
 
 class Handoff(unittest.TestCase):
@@ -138,7 +142,9 @@ class Handoff(unittest.TestCase):
                    run_attempt=1,conclusion="success",head_repository={"full_name":policy.REPO},workflow_id=33)
         jobs = [dict(run,name=name,run_id=10,conclusion="success" if name=="source" else "skipped")
                 for name in ("source","build","compatibility","candidate")]
-        api = {"/actions/runs/10":run,"/actions/workflows/mac-release.yml":{"id":33},
+        run.update(status="in_progress", conclusion=None)
+        api = {"/actions/runs/10":run,"/actions/workflows/mac-release.yml":{
+                   "id":33,"path":".github/workflows/mac-release.yml","state":"active"},
                "/actions/runs/10/attempts/1/jobs?per_page=100":dict(total_count=4,jobs=jobs)}
         check = lambda: publish.trigger(api.__getitem__,HEAD,10,9)
         check()
@@ -160,6 +166,14 @@ class Handoff(unittest.TestCase):
             policy.check_history(api,"1.2.3",SOURCE)
         verify_only = lambda: policy.check_history(api,"1.2.3",SOURCE,published=True)
         self.assertEqual(verify_only(), release_record)
+        tag = tags.pop()
+        with self.assertRaises(SystemExit):
+            verify_only()
+        tags.append(tag)
+        records.clear()
+        with self.assertRaises(SystemExit):
+            verify_only()
+        records.append(release_record)
         tags[0]["commit"]["sha"] = HEAD
         with self.assertRaises(SystemExit):
             verify_only()
@@ -287,8 +301,45 @@ class Handoff(unittest.TestCase):
                 self.assertEqual(verify.checkpoint(data + b"\nnative-prompt:visible"),
                                  stage + ", SecurityAgent window visible")
 
+    def test_completion_requires_every_expected_job_and_public_step(self):
+        workflow = Path(".github/workflows/mac-release.yml").read_text()
+        final = workflow.split("\n  complete:\n")[1]
+        script = textwrap.dedent(final.split("        run: |\n")[1])
+        names = final.split("needs: [")[1].split("]")[0].split(", ")
+
+        def passes():
+            env = dict(os.environ, JOBS=json.dumps(jobs), RUN="10", ATTEMPT="1")
+            result = subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=env, capture_output=True)
+            self.assertIn(result.returncode, (0, 1), result.stderr)
+            return result.returncode == 0
+
+        for resume, published in [(False, False), (True, False), (True, True)]:
+            jobs = {name: dict(result="success", outputs={}) for name in names}
+            jobs["source"]["outputs"] = dict(candidate="9" if resume else "none", version="1.2.3")
+            jobs["select"]["outputs"] = dict(candidate="9" if resume else "10", version="1.2.3",
+                                             published=str(published).lower())
+            if resume:
+                for name in ("build", "compatibility", "candidate"):
+                    jobs[name]["result"] = "skipped"
+            if published:
+                for name in ("native-migration", "signed-updater", "publish"):
+                    jobs[name]["result"] = "skipped"
+            else:
+                jobs["publish"]["outputs"]["promoted"] = "success"
+            jobs["public"]["outputs"]["verified"] = "success"
+            self.assertTrue(passes())
+            for name, job in jobs.items():
+                for result in {"failure", "skipped", "cancelled", "success"} - {job["result"]}:
+                    with patch.dict(job, result=result):
+                        self.assertFalse(passes(), (resume, published, name, result))
+            for name in ("public", "publish") if not published else ("public",):
+                with patch.dict(jobs[name], outputs={}):
+                    self.assertFalse(passes())
+            with patch.dict(jobs["select"]["outputs"], version="1.2.4"):
+                self.assertFalse(passes())
+
     def test_delivery_is_independent_of_external_fixtures(self):
-        delivery = Path(".github/workflows/mac-delivery.yml").read_text()
+        delivery = Path(".github/workflows/mac-release.yml").read_text()
         optional = Path(".github/workflows/cloud-integration.yml").read_text()
         self.assertEqual(publish.GATES, {"native-migration":"MEW_NATIVE", "signed-updater":"MEW_UPDATER"})
         for marker in ("MEW_LEGACY_", "MEW_CLOUD_PROBE", "deployed-cloud"):
@@ -301,7 +352,10 @@ class Handoff(unittest.TestCase):
 
     def test_signing_is_isolated_and_delivery_has_no_dispatch(self):
         signer = Path(".github/workflows/mac-release.yml").read_text()
-        delivery = Path(".github/workflows/mac-delivery.yml").read_text()
+        self.assertFalse(Path(".github/workflows/mac-delivery.yml").exists())
+        self.assertNotIn("workflow_run:", signer)
+        signer, delivery = signer.split("\n  select:\n")
+        self.assertEqual(signer.count("workflow_dispatch:"), 1)
         self.assertEqual(signer.count("environment: desktop-release"),1)
         self.assertNotIn("workflow_dispatch:",delivery)
         self.assertNotIn("  push:",signer+delivery)
@@ -318,7 +372,7 @@ class Handoff(unittest.TestCase):
         self.assertEqual(delivery.count("handoff.py seal"),1)
         paths = [l.strip() for l in delivery.splitlines() if l.strip().startswith("path: ")]
         self.assertEqual(set(paths),{"path: out/checked.age","path: out/recipient.txt","path: out/qualification.txt"})
-        self.assertIn("github.event.workflow_run.head_sha == github.sha",delivery)
+        self.assertIn("if: always()",delivery.split("\n  complete:\n")[1])
         for name in verify.CREDENTIALS:
             self.assertNotIn(name,delivery)
             self.assertEqual(signer.count("secrets."+name+" "),1)

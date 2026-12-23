@@ -51,11 +51,10 @@ def intent(head, candidate, resume):
 
 
 def active(api):
-    for workflow in ("mac-release.yml", "mac-delivery.yml"):
-        result = api(f"/actions/workflows/{workflow}/runs?branch=main&per_page=100")
-        for run in result["workflow_runs"]:
-            if run["status"] != "completed":
-                return run["html_url"]
+    result = api("/actions/workflows/mac-release.yml/runs?branch=main&per_page=100")
+    for run in result["workflow_runs"]:
+        if run["status"] != "completed":
+            return run["html_url"]
 
 
 def branch(api):
@@ -137,14 +136,14 @@ def main():
         head, candidate = prepare(github, head, current, args.notes)
     require(git("rev-parse", "HEAD") == head == branch(github) and not git("status", "--porcelain"),
             "Reviewed checkout changed before dispatch")
-    require(not active(github), "Follow the existing Mac release")
+    require(not active(github), "Follow the existing Release Mew run")
     pin = intent(head, candidate, args.resume)
-    # Never retry an ambiguous POST. Inspect both workflow histories first.
+    # Never retry an ambiguous POST. Inspect the Release Mew history first.
     result = subprocess.run(["gh", "api", "--method", "POST",
                              f"repos/{REPO}/actions/workflows/mac-release.yml/dispatches",
                              "-f", "ref=main", "-f", "inputs[request]=" + pin], capture_output=True, timeout=60)
     require(result.returncode == 0, "Check Actions before any retry. Dispatch result unknown.")
-    print("Requested Mew", candidate, head, f"https://github.com/{REPO}/actions/workflows/mac-release.yml")
+    print("Requested Release Mew", candidate, head, f"https://github.com/{REPO}/actions/workflows/mac-release.yml")
 
 
 if __name__ == "__main__":

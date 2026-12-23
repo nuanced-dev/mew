@@ -21,43 +21,52 @@ FILES = (DMG, ZIP, MANIFEST, DELIVERY / "SHA256SUMS")
 GATES = {"native-migration": "MEW_NATIVE", "signed-updater": "MEW_UPDATER"}
 
 
-def successful_candidate(api, revision, selected):
+def dispatch_jobs(api, revision, selected, *, current):
     workflow = api("/actions/workflows/mac-release.yml")
-    candidate = api(f"/actions/runs/{selected}")
+    row = api(f"/actions/runs/{selected}")
     require(workflow["path"] == ".github/workflows/mac-release.yml" and workflow["state"] == "active"
-            and candidate["id"] == selected and candidate["workflow_id"] == workflow["id"]
-            and candidate["head_repository"]["full_name"] == REPO and candidate["event"] == "workflow_dispatch"
-            and candidate["head_sha"] == revision and candidate["head_branch"] == "main"
-            and candidate["run_attempt"] == 1 and candidate["status"] == "completed"
-            and candidate["conclusion"] == "success", "Signed candidate failed or changed")
+            and row["id"] == selected and row["workflow_id"] == workflow["id"]
+            and row["head_repository"]["full_name"] == REPO and row["event"] == "workflow_dispatch"
+            and row["head_sha"] == revision and row["head_branch"] == "main" and row["run_attempt"] == 1,
+            "Untrusted release dispatch")
+    # A later delivery failure must not invalidate an already completed signer.
+    if current:
+        require(row["status"] == "in_progress" and row["conclusion"] is None, "Expected the active dispatch")
+    else:
+        require(row["status"] == "completed" and row["conclusion"] in ("success", "failure", "cancelled"),
+                "Reconcile the original release before resuming")
     result = api(f"/actions/runs/{selected}/attempts/1/jobs?per_page=100")
     jobs = {job["name"]: job for job in result["jobs"]}
     required = {"source", "build", "compatibility", "candidate"}
+    downstream = {"select", *GATES, "publish", "public", "complete"}
     require(len(jobs) == len(result["jobs"]) == result["total_count"] and required <= jobs.keys()
-            and jobs.keys() <= required | {"publish"} and all(
+            and jobs.keys() <= required | downstream and all(
                 job["head_sha"] == revision and job["run_id"] == selected and job["run_attempt"] == 1
-                and job["status"] == "completed" and job["conclusion"] == ("skipped" if key == "publish" else "success")
-                for key, job in jobs.items()), "Incomplete candidate checks")
-    return candidate["updated_at"]
+                for job in jobs.values()), "Incomplete release jobs")
+    return {name: jobs[name] for name in required}
+
+
+def successful_candidate(api, revision, selected, *, current=False):
+    jobs = dispatch_jobs(api, revision, selected, current=current)
+    require(all(job["status"] == "completed" and job["conclusion"] == "success" for job in jobs.values())
+            and jobs["candidate"]["completed_at"], "Incomplete candidate checks")
+    return jobs["candidate"]["completed_at"]
 
 
 def trigger(api, head, dispatch, signer):
-    # workflow_run may have write access. Accept only the completed protected
-    # release entry point. A resume must have skipped every signing job.
-    if dispatch == signer:
-        return
-    row = api(f"/actions/runs/{dispatch}")
-    workflow = api("/actions/workflows/mac-release.yml")
-    require(row["workflow_id"] == workflow["id"] and row["id"] == dispatch and
-            row["head_repository"]["full_name"] == REPO and row["head_branch"] == "main" and
-            row["head_sha"] == head and row["event"] == "workflow_dispatch" and row["run_attempt"] == 1 and
-            row["status"] == "completed" and row["conclusion"] == "success", "Untrusted resume trigger")
-    result = api(f"/actions/runs/{dispatch}/attempts/1/jobs?per_page=100")
-    expected = {"source": "success", "build": "skipped", "compatibility": "skipped", "candidate": "skipped"}
-    require(len(result["jobs"]) == result["total_count"] == len(expected) and
-            {j["name"]: j["conclusion"] for j in result["jobs"] if j["run_id"] == dispatch and
-             j["head_sha"] == head and j["run_attempt"] == 1 and j["status"] == "completed"} == expected,
-            "Expected a successful resume without another signing job")
+    if dispatch != signer:
+        jobs = dispatch_jobs(api, head, dispatch, current=True)
+        require(all(job["status"] == "completed" and
+                    job["conclusion"] == ("success" if name == "source" else "skipped")
+                    for name, job in jobs.items()), "Expected a resume without another signing job")
+
+
+def signing_time(pin):
+    dispatch = int(os.environ["GITHUB_RUN_ID"])
+    current = dispatch == pin["candidate"]
+    require(not current or os.environ["GITHUB_SHA"] == pin["revision"], "Stale signing trigger")
+    trigger(github, os.environ["GITHUB_SHA"], dispatch, pin["candidate"])
+    return successful_candidate(github, pin["revision"], pin["candidate"], current=current)
 
 
 def extract_receipt(archive, record, revision):
@@ -94,10 +103,7 @@ def signed_proof():
     require(pin["revision"] == REVISION and pin["version"] == VERSION and
             pin["run"] == env["MEW_SOURCE_RUN"] and pin["attempt"] == env["MEW_SOURCE_ATTEMPT"] and
             pin["candidate"] == int(env["MEW_CANDIDATE_RUN"]), "Release selection changed")
-    dispatch = int(env["MEW_TRIGGER"])
-    require(dispatch != pin["candidate"] or env["GITHUB_SHA"] == REVISION, "Stale signing trigger")
-    trigger(github, env["GITHUB_SHA"], dispatch, pin["candidate"])
-    completed = successful_candidate(github, REVISION, pin["candidate"])
+    completed = signing_time(pin)
     receipt = read_receipt(github, pin)
     require(receipt["revision"] == REVISION and receipt["version"] == VERSION and
             receipt["sourceRun"] == int(pin["run"]) and receipt["sourceAttempt"] == int(pin["attempt"]) and
@@ -150,7 +156,7 @@ def match_receipt(receipt, data, env):
 
 
 def checked_draft():
-    require(os.environ["GITHUB_JOB"] == "publish", "Publication requires the independent delivery workflow")
+    require(os.environ["GITHUB_JOB"] == "publish", "Publication requires the publisher job")
     data, receipt, completed = admit()
     protected(github, github("/branches/main"), os.environ)
     require(data["draft"] and check_history(github, VERSION, REVISION)["id"] == data["id"],
@@ -232,11 +238,12 @@ def publish():
 
 def select():
     pin = resolve(os.environ, delivery=True)
-    trigger(github, os.environ["GITHUB_SHA"], int(os.environ["MEW_TRIGGER"]), pin["candidate"])
-    successful_candidate(github, pin["revision"], pin["candidate"])
+    signing_time(pin)
     # Read the public listing here. Only the existing writer job may rely on
     # the complete draft listing. The pinned receipt supplies the draft ID.
     published = any(item["tag_name"] == "v" + pin["version"] and not item["draft"] for item in pages(github, "/releases"))
+    require(not published or pin["candidate"] != int(os.environ["GITHUB_RUN_ID"]),
+            "Unexpected publication before independent checks")
     output(**pin, published=str(published).lower())
 
 
@@ -255,6 +262,7 @@ def public():
             "--retry", "3", "--max-filesize", "536870912", "--max-time", "240", "-o", file, url, timeout=300)
 
     receipt = read_json(SIGNED)
+    require(receipt["revision"] == REVISION and receipt["version"] == VERSION, "Wrong public receipt")
     DELIVERY.mkdir()
     with TemporaryDirectory(dir="out") as tmp:
         folder = Path(tmp)
@@ -266,9 +274,11 @@ def public():
             else:
                 verify_release(data, published=True)
                 match_receipt(receipt, data, os.environ)
+        print("Verified anonymous Latest and", TAG, "at", REVISION)
         for file in FILES:
             fetch(f"https://github.com/{REPO}/releases/download/{TAG}/{file.name}", file)
             require(digest(file.read_bytes()) == receipt["assets"][file.name], "Wrong public download")
+            print(file.name, receipt["assets"][file.name])
     inspect()
     verify_upload(data, *assets())
     print("Verified public Latest, tag, release, downloads, digests, signing, notarization and Gatekeeper")

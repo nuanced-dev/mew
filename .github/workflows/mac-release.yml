@@ -1,4 +1,4 @@
-name: Mac release
+name: Release Mew
 run-name: Release Mew from reviewed main
 
 on:
@@ -234,3 +234,285 @@ jobs:
           path: out/proof/signed.json
           if-no-files-found: error
           retention-days: 90
+
+  select:
+    needs: [source, build, compatibility, candidate]
+    if: >-
+      !cancelled() && needs.source.result == 'success' &&
+      ((needs.source.outputs.candidate == 'none' && needs.build.result == 'success' &&
+        needs.compatibility.result == 'success' && needs.candidate.result == 'success') ||
+       (needs.source.outputs.candidate != '' && needs.source.outputs.candidate != 'none' &&
+        needs.build.result == 'skipped' &&
+        needs.compatibility.result == 'skipped' && needs.candidate.result == 'skipped'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      revision: ${{ steps.pin.outputs.revision }}
+      version: ${{ steps.pin.outputs.version }}
+      run: ${{ steps.pin.outputs.run }}
+      attempt: ${{ steps.pin.outputs.attempt }}
+      candidate: ${{ steps.pin.outputs.candidate }}
+      published: ${{ steps.pin.outputs.published }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify this dispatch and the original signing jobs
+        id: pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/publish.py select
+
+  native-migration:
+    needs: select
+    if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.published == 'false' }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+    env:
+      MEW_REVISION: ${{ needs.select.outputs.revision }}
+      MEW_RELEASE_VERSION: ${{ needs.select.outputs.version }}
+      MEW_SOURCE_RUN: ${{ needs.select.outputs.run }}
+      MEW_SOURCE_ATTEMPT: ${{ needs.select.outputs.attempt }}
+      MEW_CANDIDATE_RUN: ${{ needs.select.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26.12.1
+          package-manager-cache: false
+      - name: Match the original signer and receipt without draft access
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/publish.py proof
+      - name: Create a one-use recipient for this runner
+        run: python3 -B tools/mac-release/handoff.py enroll
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: recipient-${{ github.job }}
+          path: out/recipient.txt
+          if-no-files-found: error
+          retention-days: 1
+      - name: Receive only the sealed signed files from this delivery
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/handoff.py receive
+      - name: Discard the runner's temporary identity
+        if: always()
+        run: python3 -I -B -c 'import os, pathlib; (pathlib.Path(os.environ["RUNNER_TEMP"]) / "mew-verifier.identity").unlink(missing_ok=True)'
+      - name: Verify all four files, signatures, notarization tickets and Gatekeeper
+        run: python3 -B tools/mac-release/publish.py inspect
+      - name: Prepare the pinned test driver outside the signed application
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify native-migration
+        id: probe
+        run: python3 -B tools/mac-release/verify.py native-migration
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: result-${{ github.job }}
+          path: out/qualification.txt
+          if-no-files-found: error
+          retention-days: 90
+
+  signed-updater:
+    needs: select
+    if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.published == 'false' }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+    env:
+      MEW_REVISION: ${{ needs.select.outputs.revision }}
+      MEW_RELEASE_VERSION: ${{ needs.select.outputs.version }}
+      MEW_SOURCE_RUN: ${{ needs.select.outputs.run }}
+      MEW_SOURCE_ATTEMPT: ${{ needs.select.outputs.attempt }}
+      MEW_CANDIDATE_RUN: ${{ needs.select.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26.12.1
+          package-manager-cache: false
+      - name: Match the original signer and receipt without draft access
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/publish.py proof
+      - name: Create a one-use recipient for this runner
+        run: python3 -B tools/mac-release/handoff.py enroll
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: recipient-${{ github.job }}
+          path: out/recipient.txt
+          if-no-files-found: error
+          retention-days: 1
+      - name: Receive only the sealed signed files from this delivery
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/handoff.py receive
+      - name: Discard the runner's temporary identity
+        if: always()
+        run: python3 -I -B -c 'import os, pathlib; (pathlib.Path(os.environ["RUNNER_TEMP"]) / "mew-verifier.identity").unlink(missing_ok=True)'
+      - name: Verify all four files, signatures, notarization tickets and Gatekeeper
+        run: python3 -B tools/mac-release/publish.py inspect
+      - name: Verify signed-updater
+        id: probe
+        run: python3 -B tools/mac-release/verify.py signed-updater
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: result-${{ github.job }}
+          path: out/qualification.txt
+          if-no-files-found: error
+          retention-days: 90
+
+  publish:
+    outputs:
+      promoted: ${{ steps.promote.outcome }}
+    # The existing writer can read the unpublished draft. The independent
+    # jobs have read-only tokens and never receive the writer credential.
+    needs: select
+    if: >-
+      !cancelled() && needs.select.result == 'success' && github.ref_protected && github.ref == 'refs/heads/main' && github.repository == 'nuanced-dev/mew' &&
+      needs.select.outputs.published == 'false'
+    runs-on: macos-15
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: write
+    env:
+      MEW_REVISION: ${{ needs.select.outputs.revision }}
+      MEW_RELEASE_VERSION: ${{ needs.select.outputs.version }}
+      MEW_SOURCE_RUN: ${{ needs.select.outputs.run }}
+      MEW_SOURCE_ATTEMPT: ${{ needs.select.outputs.attempt }}
+      MEW_CANDIDATE_RUN: ${{ needs.select.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26.12.1
+          package-manager-cache: false
+      - name: Match the protected signing receipt and download the checked draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/publish.py download
+      - name: Verify all four files, signatures, notarization tickets and Gatekeeper
+        run: python3 -B tools/mac-release/publish.py inspect
+      - name: Require compatible updater readers on the final signed bytes
+        run: |
+          node test/mac-release.cts out/Mew-darwin-arm64 --signed-archive
+          node tools/mac-release/readers.cts
+      - name: Seal only verified assets to both independent jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/handoff.py seal
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sealed-delivery
+          path: out/checked.age
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+      - name: Require both completed independent jobs and exact archive bindings
+        id: gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/publish.py ready
+      - name: Recheck source, qualifications, draft and history before one promotion
+        id: promote
+        if: success() && steps.gates.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/publish.py publish
+
+  public:
+    outputs:
+      verified: ${{ steps.anonymous.outcome }}
+    needs: [select, publish, native-migration, signed-updater]
+    if: >-
+      !cancelled() && needs.select.result == 'success' &&
+      ((needs.select.outputs.published == 'false' && needs.publish.result == 'success' &&
+        needs.publish.outputs.promoted == 'success' && needs.native-migration.result == 'success' &&
+        needs.signed-updater.result == 'success') ||
+       (needs.select.outputs.published == 'true' && needs.publish.result == 'skipped' &&
+        needs.native-migration.result == 'skipped' && needs.signed-updater.result == 'skipped'))
+    runs-on: macos-15
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+    env:
+      MEW_REVISION: ${{ needs.select.outputs.revision }}
+      MEW_RELEASE_VERSION: ${{ needs.select.outputs.version }}
+      MEW_SOURCE_RUN: ${{ needs.select.outputs.run }}
+      MEW_SOURCE_ATTEMPT: ${{ needs.select.outputs.attempt }}
+      MEW_CANDIDATE_RUN: ${{ needs.select.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26.12.1
+          package-manager-cache: false
+      - name: Resolve the published receipt without any release mutation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/mac-release/publish.py published
+      - name: Check public Latest, tag, signed DMG and ZIP, checksums and anonymous updater discovery
+        id: anonymous
+        shell: bash
+        run: |
+          python3 -B tools/mac-release/publish.py public
+          node test/mac-release.cts out/Mew-darwin-arm64 --published
+          node tools/mac-release/readers.cts --published
+
+  complete:
+    needs: [source, build, compatibility, candidate, select, native-migration, signed-updater, publish, public]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 5
+    steps:
+      - name: Require the exact release path and anonymous verification
+        env:
+          JOBS: ${{ toJSON(needs) }}
+          RUN: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
+        shell: bash
+        run: |
+          jq -e '
+            .source.outputs as $s | .select.outputs as $p |
+            ($s.candidate == "none") as $fresh |
+            ($p.published == "true") as $published |
+            $ENV.ATTEMPT == "1" and
+            (.source.result == "success" and .select.result == "success") and
+            ($s.version != null and $s.version != "" and $s.version == $p.version) and
+            ($p.candidate | test("^[1-9][0-9]*$")) and
+            (if $fresh then ($p.candidate == $ENV.RUN and $published == false)
+             else ($p.candidate == $s.candidate and $p.candidate != $ENV.RUN) end) and
+            ([.build, .compatibility, .candidate] | all(.result == (if $fresh then "success" else "skipped" end))) and
+            ($published or ($p.published == "false" and .publish.outputs.promoted == "success")) and
+            ([."native-migration", ."signed-updater", .publish] | all(.result == (if $published then "skipped" else "success" end))) and
+            .public.result == "success" and .public.outputs.verified == "success"
+          ' <<< "$JOBS"

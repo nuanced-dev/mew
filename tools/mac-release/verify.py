@@ -173,7 +173,7 @@ def native(receipt):
 
 
 def main(job):
-    trusted(os.environ, "mac-delivery.yml", "workflow_run")
+    trusted(os.environ, "mac-release.yml", "workflow_dispatch")
     require(job in GATES and os.environ["GITHUB_JOB"] == job and os.environ["RUNNER_OS"] == "macOS" and
             os.environ["RUNNER_ARCH"] == "ARM64" and not any(os.environ.get(k) for k in
             (*CREDENTIALS, "GH_TOKEN", "GITHUB_TOKEN")), "Use an isolated verification job")

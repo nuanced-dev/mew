@@ -101,7 +101,9 @@ def unsigned(api, revision, current):
         require(row["status"] == "completed" and row["run_attempt"] == 1,
                 "Reconcile the existing release attempt")
         result = api(f"/actions/runs/{int(row['id'])}/attempts/1/jobs?per_page=100")
-        require(len(result["jobs"]) == result["total_count"], "Incomplete prior release jobs")
+        require(len(result["jobs"]) == result["total_count"] and
+                sum(job["name"] == "candidate" for job in result["jobs"]) == 1,
+                "Incomplete prior release jobs")
         for job in result["jobs"]:
             if job["name"] == "candidate" and job["conclusion"] != "skipped":
                 steps = [step for step in job["steps"] if step["name"].startswith("Sign, notarize")]
@@ -117,10 +119,7 @@ def output(**fields):
 
 
 def resolve(env, api=github, *, delivery=False):
-    if delivery:
-        head = trusted(env, "mac-delivery.yml", "workflow_run")
-    else:
-        head = trusted(env, "mac-release.yml", "workflow_dispatch")
+    head = trusted(env, "mac-release.yml", "workflow_dispatch")
     branch = api("/branches/main")
     require(branch["protected"] and branch["commit"]["sha"] == head, "Review current protected main")
     candidate = project_version()

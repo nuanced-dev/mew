@@ -10,11 +10,11 @@ Use Git, Python 3.11 or newer and an authenticated GitHub CLI with the existing 
 python3 -B tools/mac-release/release.py "Recover unsent replies after restarting Mew."
 ~~~
 
-Replace the example with one to five short, public, user-facing sentences. The command checks for active runs, prepares the next patch version from the last released manifest, and adds a dated entry to [release notes](../RELEASE_NOTES.md). Only the notes, package version and two lockfile versions can change. It validates a single metadata commit and pushes it by fast-forward. If the current version is still pending, finish that release first. The 0.1.6 recovery requires exactly the two superseded unpublished drafts, 0.1.4 and 0.1.5, and no tags before preparation. The [history check](../tools/mac-release/policy.py) pins each ID, source, metadata and all four uploaded asset identities, sizes and digests verified against the signing receipts. Missing, altered or competing records block signing and promotion. Never publish, delete or replace either draft.
+Replace the example with one to five short, public, user-facing sentences. The command checks for active runs, prepares the next patch version from the last released manifest, and adds a dated entry to [release notes](../RELEASE_NOTES.md). Only the notes, package version and two lockfile versions can change. It validates a single metadata commit and pushes it by fast-forward. If the current version is still pending, finish that release first. The 0.1.6 recovery required exactly the two superseded unpublished drafts, 0.1.4 and 0.1.5, and no tags before preparation. The [history check](../tools/mac-release/policy.py) pins each ID, source, metadata and all four uploaded asset identities, sizes and digests verified against the signing receipts. Missing, altered or competing records block signing and promotion. Never publish, delete or replace either draft.
 
 Keep protected main at the new metadata commit until public verification completes. A fresh version requires the full build and signing path. If GitHub denies promotion, reconcile the release and tag state and stop. Do not bump again to retry a permission failure.
 
-The command sends one fingerprint of the reviewed tip, version and intent to [Mac release](../.github/workflows/mac-release.yml). The workflow recomputes it and locates the unique successful Mac push for that revision. Both the Node 24 standalone and Node 26.12.1 shared jobs must pass together on the same attempt. It waits up to 30 minutes for source CI. No run IDs, SHA or attempt numbers need to be entered.
+The command sends one fingerprint of the reviewed tip, version and intent to [Release Mew](../.github/workflows/mac-release.yml). The workflow recomputes it and locates the unique successful Mac push for that revision. Both the Node 24 standalone and Node 26.12.1 shared jobs must pass together on the same attempt. It waits up to 30 minutes for source CI. No run IDs, SHA or attempt numbers need to be entered.
 
 ## Build and sign once
 
@@ -34,7 +34,7 @@ The signer checks nested Developer ID signatures, secure timestamps, hardened ru
 
 ## Independent delivery checks
 
-[Mac delivery](../.github/workflows/mac-delivery.yml) starts automatically after the successful release workflow. It accepts only a protected main dispatch in this repository at the current workflow revision. It verifies the original signing job and receipt. Two independent hosted Macs run in parallel with read-only repository access. Each must match the signing receipt and establish its one-use transfer identity. Neither job has signing credentials or permission to publish or post statuses.
+In the same run, `select` checks the protected dispatch and requires successful source, build, compatibility and signing jobs on the signing attempt. It uses the signer’s completion time to reject stale results. A later failure can leave a valid receipt for recovery. Two independent hosted Macs run in parallel with read-only repository access. Each must match the signing receipt and establish its one-use transfer identity. Neither job has signing credentials or permission to publish or post statuses.
 
 GitHub restricts draft access. The existing publisher downloads the exact four files, checks hashes, signatures, notarization and Gatekeeper, and uses [pinned age tools](../tools/mac-release/handoff.py) to seal the files to two one-use recipients. Each verifier keeps its identity in runner temporary storage and deletes it after receipt. The run can share only public recipients, a one-day encrypted transfer and the result digests. Plaintext binaries, personal data, signing material and temporary identity files stay out of Actions artifacts.
 
@@ -56,11 +56,22 @@ The compiled adapter reads the deployed personal run before and after access den
 
 The validator is a **service prerequisite**. Its contract uses a separate same-origin qualification path under the Mew API. It must run the deployed destination and idempotency checks without accepting work, persisting messages or dispatching workers. Initial validation must return the selected run, pin, checkpoint, binding and target. Retry must preserve the binding. Changed and missing destinations must fail. Each result must match a fresh challenge and request ID, report zero dispatches and leave history unchanged. A missing or unsupported validator fails only this integration run. A successful local contract test provides no deployment evidence.
 
+## Check the release controls locally
+
+From the repository root with Python 3.11+, Bash, jq and Node 26.12.1, run these offline checks. They exercise the final workflow condition with synthetic job results and cannot qualify a live release.
+
+~~~sh
+python3 -B tools/mac-release/test_release.py
+node --test tools/mac-release/test_probes.cts
+~~~
+
 ## Publication and recovery
 
 The existing publisher requires both exact successful jobs, their archive bindings, successful original signing, green source, current protected main, an unchanged draft and no competing version or tag. It rechecks the uploaded hashes, downloaded files and updater before one promotion to Latest. No workflow moves a tag. A fresh read-only Mac downloads the public tag, release, Latest, DMG, ZIP, manifest and checksums anonymously. It verifies the actual downloads, previous-version discovery and no reoffer to the installed version.
 
-For an already authorized interrupted release, check both workflow histories, the draft, tags and public Latest first. Allow active runs to finish. After reconciling the failure, use the same command with the resume option from clean reviewed main.
+Follow one **Release Mew** run through `public` and `complete`. A successful dispatch only acknowledges the request. The final job always checks the expected job results, promotion step when required, and anonymous download and updater step. A published version can still have a failed run. Reconcile it before retrying. Never use GitHub’s re-run button. The retired 0.1.1 binary stays out of the release path. Its historical reader is used only for discovery compatibility.
+
+For an already authorized interrupted release, check the Release Mew history, the draft, tags and public Latest first. Allow active runs to finish. After reconciling the failure, use the same command with the resume option from clean reviewed main.
 
 ~~~sh
 python3 -B tools/mac-release/release.py --resume

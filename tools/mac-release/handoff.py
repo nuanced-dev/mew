@@ -148,7 +148,7 @@ def results(gates, *, wait):
 def main(operation):
     from publish import FILES, GATES, SIGNED
     env = os.environ
-    trusted(env, "mac-delivery.yml", "workflow_run")
+    trusted(env, "mac-release.yml", "workflow_dispatch")
     job = env["GITHUB_JOB"]
     require((operation == "seal" and job == "publish") or
             (operation in ("enroll", "receive") and job in GATES), "Unexpected transfer role")
