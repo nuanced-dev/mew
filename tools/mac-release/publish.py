@@ -214,10 +214,17 @@ def publish():
     require(hashes == receipt["assets"], "Unverified assets")
     verify_upload(data, files, hashes)
     require(github("/branches/main")["commit"]["sha"] == os.environ["GITHUB_SHA"], "Main moved before publication")
+    # Retain the explicit signed target without requesting a tag rename.
     result = subprocess.run(["gh", "api", "--method", "PATCH", f"repos/{REPO}/releases/{int(data['id'])}",
-                             "--input", "-"], input=json.dumps(dict(draft=False, target_commitish=REVISION,
-                             tag_name=TAG, prerelease=False, make_latest="true")).encode(), capture_output=True, timeout=90)
-    require(result.returncode == 0, "Check GitHub before any retry. Publication result unknown.")
+                             "--input", "-"], input=json.dumps(dict(draft=False, make_latest="true",
+                             target_commitish=REVISION)).encode(), capture_output=True, timeout=90)
+    if result.returncode:
+        # Never emit raw API data or retry a write after an ambiguous response.
+        status = re.search(rb"\(HTTP ([45][0-9]{2})\)", result.stderr)
+        reason = "HTTP " + status[1].decode("ascii") if status else "no HTTP status"
+        if b"Resource not accessible by integration" in result.stderr:
+            reason += ", integration access denied"
+        raise SystemExit(f"Publication result unknown ({reason}). Check GitHub before any retry.")
     saved = json.loads(result.stdout)
     verify_release(saved, published=True)
     verify_upload(saved, files, hashes)

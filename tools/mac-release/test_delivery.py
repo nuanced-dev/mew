@@ -186,11 +186,19 @@ class Handoff(unittest.TestCase):
              patch.object(publish,"github",return_value={"commit":{"sha":HEAD}}), \
              patch.dict(os.environ,GITHUB_SHA=HEAD), patch.object(publish.subprocess,"run") as post:
             post.return_value.returncode = 1
-            with self.assertRaisesRegex(SystemExit,"result unknown"):
+            post.return_value.stderr = b"private data"
+            with self.assertRaisesRegex(SystemExit, r"result unknown \(no HTTP status\)"):
                 publish.publish()
             post.assert_called_once()
             self.assertIn("PATCH",post.call_args.args[0])
-            self.assertEqual(json.loads(post.call_args.kwargs["input"])["make_latest"],"true")
+            self.assertEqual(json.loads(post.call_args.kwargs["input"]), {
+                "draft":False, "make_latest":"true", "target_commitish":publish.REVISION})
+            post.reset_mock()
+            post.return_value.stderr = b"gh: Resource not accessible by integration (HTTP 403) private"
+            with self.assertRaisesRegex(
+                    SystemExit, r"^Publication result unknown \(HTTP 403, integration access denied\). Check GitHub before any retry[.]$"):
+                publish.publish()
+            post.assert_called_once()
 
     def test_storage_items_are_distinct_and_bound_to_the_test_app(self):
         executable = Path("fixture/Mew.app/Contents/MacOS/Mew")
