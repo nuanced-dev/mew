@@ -1,7 +1,1 @@
-node_modules/
 evidence/
-.DS_Store
-/.demo/
-xcuserdata/
-*.xcuserstate
-out/

@@ -1,9 +1,0 @@
-{
-  "extends": "./tsconfig.browser.json",
-  "compilerOptions": {
-    "jsx": "react-jsx",
-    "paths": { "@nuanced/ui": ["./out/ui-source/dist/index.d.ts"] }
-  },
-  "include": ["browser.d.ts", "ui/**/*.ts", "shared/**/*.ts", "shared/**/*.tsx"],
-  "exclude": ["ui/work.ts"]
-}
